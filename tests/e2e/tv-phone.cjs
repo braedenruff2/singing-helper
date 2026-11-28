@@ -28,6 +28,10 @@ test('tv-phone', async ({ url, newPage, check, sleep }) => {
   check('ticking without an address: asks for it, stays off', !(await p.isChecked('#tv-on')) && /address first/.test(await p.textContent('#tv-status')), await p.textContent('#tv-status'));
   await p.fill('#tv-ip', '8.8.8.8'); await p.dispatchEvent('#tv-ip', 'change');
   check('an internet address is refused', /home-network/.test(await p.textContent('#tv-status')), await p.textContent('#tv-status'));
+  await p.fill('#tv-ip', '192.168.001.050'); await p.dispatchEvent('#tv-ip', 'change');
+  check('leading zeros are tidied (acks from 192.168.1.50 then match)', (await p.inputValue('#tv-ip')) === '192.168.1.50', await p.inputValue('#tv-ip'));
+  await p.fill('#tv-ip', '192.168.1.300'); await p.dispatchEvent('#tv-ip', 'change');
+  check('an impossible address is refused and the old one dropped', /home-network/.test(await p.textContent('#tv-status')) && (await p.evaluate(() => localStorage.getItem('tv_ip'))) === '192.168.1.50' && !(await p.isChecked('#tv-on')));
   await p.click('#tv-find');
   await p.waitForFunction(() => document.getElementById('tv-ip').value === '192.168.1.50');
   check('Find TV fills in the first TV that answered and says so', /Found AFTKA \(192\.168\.1\.50\)\. 1 more/.test(await p.textContent('#tv-status')), await p.textContent('#tv-status'));

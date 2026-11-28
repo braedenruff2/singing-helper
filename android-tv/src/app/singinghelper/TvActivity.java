@@ -112,6 +112,12 @@ public class TvActivity extends Activity {
         super.onStop();
     }
 
+    /** Back on the song list ends the Activity on Fire OS: free the WebView (a whole one per launch otherwise). */
+    @Override protected void onDestroy() {
+        if (web != null) { try { web.destroy(); } catch (Exception ignored) { } web = null; }
+        super.onDestroy();
+    }
+
     /** The remote's play/pause keys go to the page once per press (WebView may not pass media keys on, or pass them
      *  twice through the media session). */
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
