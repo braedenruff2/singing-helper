@@ -193,18 +193,38 @@ export function estimateLag(chart, frames, opts = {}) {
 // after a long gap); before, a line stayed until the next one's first note, all through an instrumental.
 export const HOLD = 1000;
 const lineDone = (l) => (l.words && l.words.length ? Math.min(l.end, l.words[l.words.length - 1].end + HOLD) : l.end);
+const wordsAt = (l, t) => (l.words && l.words.length ? l.words : [{ t: l.t, end: l.end, text: l.text }]).map((w) => ({
+  text: w.text,
+  frac: t <= w.t ? 0 : t >= w.end ? 1 : (t - w.t) / (w.end - w.t),
+}));
+// Duets (lines with a part): when another singer's line overlaps the current one (both sing, or one answers while the
+// other is still singing), it comes back as `also` with its own wipe, so it isn't hidden until the first line ends.
+// `both`: the two lines are the same words at the same time (shown once, for both singers).
 export function lyricView(lines, t) {
   let cur = lines.findIndex((l) => lineDone(l) > t);
-  if (cur < 0) return { cur: -1, next: -1, words: [], countdown: 0 };
+  if (cur < 0) return { cur: -1, next: -1, words: [], countdown: 0, also: -1, alsoWords: [], both: false };
   const l = lines[cur];
-  const words = (l.words && l.words.length ? l.words : [{ t: l.t, end: l.end, text: l.text }]).map((w) => ({
-    text: w.text,
-    frac: t <= w.t ? 0 : t >= w.end ? 1 : (t - w.t) / (w.end - w.t),
-  }));
-  const p = cur > 0 ? lines[cur - 1] : null;
-  const prevEnd = !p ? 0 : p.words && p.words.length ? p.words[p.words.length - 1].end : p.end;
-  const countdown = t < l.t && l.t - prevEnd > 3000 ? Math.min(1, (l.t - t) / 3000) : 0;
-  return { cur, next: cur + 1 < lines.length ? cur + 1 : -1, words, countdown };
+  const words = wordsAt(l, t);
+  // the gap before this line counts from the last sung word of any earlier line (in a duet the line just before in
+  // time order can be a short one inside a longer line that ended later)
+  let prevEnd = 0;
+  for (let j = 0; j < cur; j++) { const p = lines[j]; prevEnd = Math.max(prevEnd, p.words && p.words.length ? p.words[p.words.length - 1].end : p.end); }
+  let also = -1;
+  if (l.part != null) {
+    const until = lineDone(l);
+    for (let j = cur + 1; j < lines.length && lines[j].t < until; j++) {
+      const m = lines[j];
+      if (m.part != null && m.part !== l.part && lineDone(m) > t) { also = j; break; }
+    }
+  }
+  const a = also >= 0 ? lines[also] : null;
+  const both = !!a && a.text.trim().toLowerCase() === l.text.trim().toLowerCase() && Math.abs(a.t - l.t) < 250;
+  const first = a ? Math.min(l.t, a.t) : l.t;
+  const countdown = t < first && first - prevEnd > 3000 ? Math.min(1, (first - t) / 3000) : 0;
+  // the next line: not the one already shown, and not another singer's line already sung while the current one is up
+  let next = cur + 1;
+  while (next < lines.length && (next === also || lineDone(lines[next]) <= t)) next++;
+  return { cur, next: next < lines.length ? next : -1, words, countdown, also, alsoWords: a ? wordsAt(a, t) : [], both };
 }
 
 // Duets: the lyric lines of every part, in time order, each with its part (1, 2, ...), so both singers see their words

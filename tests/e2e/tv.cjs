@@ -200,6 +200,19 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   check('duet: the second singer\'s line shows, in its own colour', (await d1.getAttribute('#line', 'data-part')) === '2');
   await d1.waitForFunction(() => /Ann-two/.test(document.querySelector('#line').textContent), null, { timeout: 5000 });
   check('duet: back to the first singer', (await d1.getAttribute('#line', 'data-part')) === '1');
+  // 28 Nov: lines sung over each other show as two rows (P1 on top), the same words together show once as "Both"
+  const OVER = '#TITLE:Over\n#ARTIST:Two\n#BPM:300\n#GAP:300\n#P1:Ann\n#P2:Bob\nP1\n: 0 30 0 Ann-long\n- 60\n: 80 10 0 Together\nP2\n: 10 30 4 Bob-over\n- 60\n: 80 10 0 Together\nE\n';
+  const d2 = await newPage({ viewport: { width: 960, height: 540 } });
+  await d2.route('**/songs/index.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ txt: 'songs/over.txt' }]) }));
+  await d2.route('**/songs/over.txt', (r) => r.fulfill({ contentType: 'text/plain', body: OVER }));
+  await d2.goto(url + 'tv.html'); await d2.waitForSelector('#songs button');
+  await d2.click('#songs button[data-i="0"]'); await d2.waitForSelector('#sing:not([hidden])');
+  await d2.waitForFunction(() => /Bob-over/.test(document.querySelector('#line2').textContent) && !document.querySelector('#line2').hidden, null, { timeout: 5000 });
+  check('overlap: P1 on the top row while P2 sings over it', /Ann-long/.test(await d2.textContent('#line')) && (await d2.getAttribute('#line', 'data-part')) === '1');
+  check('overlap: P2 on the second row, in its colour', (await d2.getAttribute('#line2', 'data-part')) === '2');
+  check('overlap: the next line isn\'t one already shown, and names both singers when they sing it together', !/Bob-over|Ann-long/.test(await d2.textContent('#next')) && /^Both: Together/.test(await d2.textContent('#next')), await d2.textContent('#next'));
+  await d2.waitForFunction(() => document.querySelector('#line').dataset.part === 'both', null, { timeout: 8000 });
+  check('together: one row, for both', /Together/.test(await d2.textContent('#line')) && await d2.evaluate(() => document.querySelector('#line2').hidden));
 
   // ---- the pitch reaches the TV 200 ms later than Mic delay allows: the score screen offers the delay that fits
   const SCALE = '#TITLE:Scale\n#ARTIST:Tester\n#BPM:300\n#GAP:500\n' + [0, 2, 4, 5, 7, 9, 11, 12, 11, 9, 7, 5, 4, 2, 0].map((p, i) => ': ' + (i * 8) + ' 6 ' + p + ' la ').join('\n') + '\nE\n';
