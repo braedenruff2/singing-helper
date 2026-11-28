@@ -1375,7 +1375,9 @@ for (const id of PREF_IDS) $(id).addEventListener('change', savePrefs);
 // seq starts from the clock (20 ms steps), so after the app restarts the TV still sees newer numbers
 const tvLink = { on: false, ip: localStorage.getItem('tv_ip') || '', seq: Math.floor(Date.now() / 20) % 0x7fffffff, last: -1e9, sent: 0, failed: 0, ack: 0, since: 0 };
 // the TV app answers about once a second while it gets the pitch (UDP alone never says nobody is listening)
-window.SHTVAck = (ip) => { if (ip === tvLink.ip) tvLink.ack = Date.now(); };
+// addresses compared as numbers, so a typed "192.168.001.050" still matches the TV's "192.168.1.50"
+const tvAddr = (v) => { const m = /^\s*(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\s*$/.exec(String(v || '')); return m && m.slice(1).every((x) => +x <= 255) ? m.slice(1).map(Number).join('.') : ''; };
+window.SHTVAck = (ip) => { if (tvAddr(ip) && tvAddr(ip) === tvAddr(tvLink.ip)) tvLink.ack = Date.now(); };
 function tvFeed(hz, conf, now) {
   if (!tvLink.on || !tvLink.ip || !NATIVE || !NATIVE.tvSend) return;
   if (now - tvLink.last < (hz > 0 ? 20 : 100)) return;
@@ -1393,7 +1395,7 @@ function tvPanel() {
   document.querySelector('aside').append(box);
   const ip = $('tv-ip'), on = $('tv-on'), st = $('tv-status');
   ip.value = tvLink.ip;
-  const ok = (v) => /^(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}$/.test(v);
+  const ok = (v) => !!tvAddr(v) && /^(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}$/.test(tvAddr(v));
   const show = () => {
     if (!tvLink.on) st.textContent = tvLink.ip ? 'Not sending.' : 'Type the address the TV shows, or Find TV.';
     else if (!state.node) st.textContent = 'Start mic to send your pitch.';
@@ -1404,8 +1406,13 @@ function tvPanel() {
     }
   };
   ip.onchange = () => {
-    const v = ip.value.trim();
-    if (v && !ok(v)) { st.textContent = 'That isn’t a home-network address (like 192.168.1.50).'; return; }
+    const v = tvAddr(ip.value) || ip.value.trim();
+    if (v && !ok(v)) {
+      // a bad address: stop sending to the old one (the box no longer shows it)
+      tvLink.ip = ''; tvLink.on = false; on.checked = false;
+      st.textContent = 'That isn’t a home-network address (like 192.168.1.50).'; return;
+    }
+    if (v !== ip.value) ip.value = v;
     tvLink.ip = v; tvLink.ack = 0; tvLink.since = Date.now(); try { localStorage.setItem('tv_ip', v); } catch (_) { /* fine */ }
     show();
   };
