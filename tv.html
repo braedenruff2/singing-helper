@@ -34,7 +34,10 @@
   .pitch-off #lyrics { flex: 1; display: flex; flex-direction: column; justify-content: center; font-size: 1.35em; }
   #line { font-size: 2.1em; font-weight: 700; margin: 0; min-height: 1.3em; }
   #line span { background: linear-gradient(90deg, var(--gold) var(--p, 0%), var(--ink) var(--p, 0%)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  #line[data-part="2"] span { background: linear-gradient(90deg, var(--good) var(--p, 0%), var(--ink) var(--p, 0%)); -webkit-background-clip: text; background-clip: text; }
+  #line[data-part="2"] span, #line2[data-part="2"] span { background: linear-gradient(90deg, var(--good) var(--p, 0%), var(--ink) var(--p, 0%)); -webkit-background-clip: text; background-clip: text; }
+  #line2 { font-size: 2.1em; font-weight: 700; margin: .1em 0 0; min-height: 1.3em; }
+  #line2 span { background: linear-gradient(90deg, var(--gold) var(--p, 0%), var(--ink) var(--p, 0%)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  #line[data-part="both"]::before { content: "Both: "; color: var(--dim); font-weight: 400; font-size: .6em; vertical-align: middle; }
   #next[data-part="2"] { color: #8fe3c6; }
   #next { font-size: 1.4em; color: var(--dim); margin: .25em 0 0; min-height: 1.3em; }
   #dots { color: var(--gold); letter-spacing: .4em; min-height: 1.2em; }
@@ -66,7 +69,7 @@
 <section id="sing" hidden aria-label="Singing">
   <div id="sing-top"><span id="now"></span><span id="score" aria-label="Score">0</span></div>
   <canvas id="bars" aria-hidden="true"></canvas>
-  <div id="lyrics" aria-live="off"><div id="dots"></div><p id="line"></p><p id="next"></p></div>
+  <div id="lyrics" aria-live="off"><div id="dots"></div><p id="line"></p><p id="line2" hidden></p><p id="next"></p></div>
   <div id="progress"><i></i></div>
   <audio id="audio" preload="auto"></audio>
   <div id="paused" hidden><p>Paused: OK to carry on, Back to stop<br><small>Words early or late? ◀ ▶ moves them (kept for this song)</small></p></div>

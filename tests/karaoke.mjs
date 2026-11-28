@@ -168,6 +168,27 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
     check('duet: both parts\' lines, in time order', ls.map((l) => l.part + ':' + l.text).join(' ') === '1:Ann1 2:Bob1 1:Ann2', ls.map((l) => l.part + ':' + l.text).join(' '));
     check('duet: during P2\'s line it is the one shown', lyricView(ls, 4100).cur === 1, lyricView(ls, 4100).cur);
     check('duet: scoring stays on P1', c.notes.length === 2 && c.partNames[1] === 'Bob');
+    // 28 Nov: a P2 line that overlaps P1's (sung together or answering) shows too, not only once P1's line ends
+    const ov = '#BPM:150\n#GAP:0\n#P1:Ann\n#P2:Bob\nP1\n: 0 8 0 Ann1\n- 60\n: 100 4 0 Same\nP2\n: 4 8 2 Bob1\n- 60\n: 100 4 0 Same\nE\n';
+    const ols = duetLines(ov, parseUltraStar(ov));
+    const o1 = lyricView(ols, 500);
+    check('overlap: P1 current, P2 also, with its own wipe', o1.cur === 0 && o1.also === 1 && !o1.both && o1.alsoWords[0].frac > 0 && o1.alsoWords[0].frac < 1, JSON.stringify(o1));
+    check('overlap: next skips the line already shown', o1.next === 2, o1.next);
+    const o2 = lyricView(ols, 1500);
+    check('overlap: P1 held, P2 still also', o2.cur === 0 && o2.also === 1, JSON.stringify(o2));
+    const o3 = lyricView(ols, 9950);
+    check('same words at the same time: both', o3.cur === 2 && o3.also === 3 && o3.both && o3.next === -1, JSON.stringify(o3));
+    check('no overlap: no also', lyricView(ls, 100).also === -1 && lyricView(ls, 4100).also === -1);
+    // review (28 Nov): next skips another singer's line already sung inside the current one; the gap counts from the
+    // last word sung on any earlier line
+    const sh = '#BPM:150\n#GAP:0\n#P1:Ann\n#P2:Bob\nP1\n: 0 100 0 Long\n- 105\n: 115 4 0 After\nP2\n: 10 5 2 Short\n- 20\n: 30 4 2 Bob2\nE\n';
+    const sls = duetLines(sh, parseUltraStar(sh));
+    const s1 = lyricView(sls, 2500);
+    check('next is not a line already sung', s1.cur === 0 && sls[s1.also].text === 'Bob2' && sls[s1.next].text === 'After', sls.map((l) => l.text).join(',') + ' ' + JSON.stringify(s1));
+    const s2 = lyricView(sls, 11000);
+    check('gap after a long line with a short one inside: no countdown dots', s2.countdown === 0 && sls[s2.cur].text === 'After', JSON.stringify(s2));
+    const soloL = parseUltraStar('#BPM:150\n: 0 4 0 x\n- 5\n: 5 4 0 y\nE\n').lines;
+    check('one-part chart (no parts on lines): never also', lyricView(soloL, 100).also === -1 && lyricView(soloL, 100).both === false);
     const solo = parseUltraStar('#BPM:150\n: 0 4 0 x\nE\n');
     check('one-part chart: its own lines, part 1', duetLines('#BPM:150\n: 0 4 0 x\nE\n', solo).every((l) => l.part === 1));
   }

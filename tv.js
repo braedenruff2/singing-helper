@@ -339,18 +339,33 @@ function frame() {
   // lyrics
   const lines = S.lines || S.chart.lines;
   const v = lyricView(lines, t);
-  const line = $('line');
-  if (line.dataset.cur !== String(v.cur)) {
-    line.dataset.cur = String(v.cur);
-    line.innerHTML = '';
-    for (const w of v.words) { const s = document.createElement('span'); s.textContent = w.text; line.appendChild(s); }
-    const duet = (S.chart.parts || 1) > 1, nx = v.next >= 0 ? lines[v.next] : null, who = (l) => (duet && l ? (S.chart.partNames[l.part - 1] || 'Singer ' + l.part) + ': ' : '');
-    line.dataset.part = v.cur >= 0 && duet ? String(lines[v.cur].part) : '';
-    line.title = v.cur >= 0 ? who(lines[v.cur]).replace(/: $/, '') : '';
+  const line = $('line'), line2 = $('line2');
+  // duets: when the other singer's line overlaps (also), both rows show, the lower part on top; the same words at the
+  // same time show once, marked for both singers
+  const duet = (S.chart.parts || 1) > 1;
+  const two = duet && v.also >= 0 && !v.both;
+  const rows = two && lines[v.also].part < lines[v.cur].part ? [[v.also, v.alsoWords], [v.cur, v.words]] : [[v.cur, v.words], [two ? v.also : -1, two ? v.alsoWords : []]];
+  const key = rows[0][0] + '/' + rows[1][0] + '/' + v.next + (v.both ? 'b' : '');
+  if (line.dataset.cur !== key) {
+    line.dataset.cur = key;
+    const nx = v.next >= 0 ? lines[v.next] : null, who = (l) => (duet && l ? (S.chart.partNames[l.part - 1] || 'Singer ' + l.part) + ': ' : '');
+    const fill = (el, idx, words) => {
+      el.innerHTML = '';
+      for (const w of words) { const s = document.createElement('span'); s.textContent = w.text; el.appendChild(s); }
+      el.dataset.part = idx >= 0 && duet ? (v.both && el === line ? 'both' : String(lines[idx].part)) : '';
+      el.title = idx >= 0 ? (v.both && el === line ? 'Both' : who(lines[idx]).replace(/: $/, '')) : '';
+    };
+    fill(line, rows[0][0], rows[0][1]);
+    fill(line2, rows[1][0], rows[1][1]);
+    line2.hidden = rows[1][0] < 0;
     $('next').dataset.part = nx && duet ? String(nx.part) : '';
-    $('next').textContent = nx ? who(nx) + nx.text : '';
+    const nx2 = nx ? lines[v.next + 1] : null, nxBoth = !!(nx2 && nx2.part !== nx.part && nx2.text.trim().toLowerCase() === nx.text.trim().toLowerCase() && Math.abs(nx2.t - nx.t) < 250);
+    $('next').textContent = nx ? (nxBoth ? 'Both: ' : who(nx)) + nx.text : '';
   }
-  Array.from(line.children).forEach((s, i) => { const f = v.words[i] ? v.words[i].frac : 0; s.style.setProperty('--p', (f * 100).toFixed(1) + '%'); });
+  rows.forEach(([idx, words], r) => {
+    const el = r ? line2 : line;
+    Array.from(el.children).forEach((s, i) => { const f = words[i] ? words[i].frac : 0; s.style.setProperty('--p', (f * 100).toFixed(1) + '%'); });
+  });
   $('dots').textContent = v.countdown > 0 ? '•'.repeat(Math.ceil(v.countdown * 3)) : '';
   const total = last.t + last.dur;
   $('progress').firstElementChild.style.width = Math.max(0, Math.min(100, (t / total) * 100)).toFixed(1) + '%';

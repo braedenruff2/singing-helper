@@ -149,7 +149,8 @@ it to the TV. No screen mirroring (it adds about a second of delay).
 - **One singer only**: the receiver mixes every mic into one signal, so for duets or group songs untick sending on
   the phone and turn Pitch bars off on the TV (lyrics only, no score). The app doesn't try to separate singers.
   Duet charts (P1/P2) show both singers' lines in time order: the second singer's in green, with names on the next
-  line (from #P1/#P2 or #DUETSINGERP1/P2); pitch bars and the score follow singer 1.
+  line (from #P1/#P2 or #DUETSINGERP1/P2); pitch bars and the score follow singer 1. When their lines overlap, both
+  show as two rows (singer 1 on top), each with its own wipe; the same words sung together show once as "Both:".
 - **Songs**: UltraStar `.txt` files are read and can be written back exactly (`karaoke.js`: `readUltraStar` /
   `writeUltraStar`, and `chartToUltraStar` for a timed chart), so later a synced offset or a chart made from his own
   audio can be saved for the TV. Mid-song tempo changes (`B beat bpm` lines, in older charts) are kept on writing and
