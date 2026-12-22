@@ -270,6 +270,8 @@ def main():
     f0, per, db = track_pitch(audio, a.crepe_model, a.device)
     notes = to_notes(f0, per, db)
     print(f"{len(notes)} notes found", file=sys.stderr)
+    if not notes:  # an instrumental (or silence): a chart with no notes would only be "not a valid UltraStar file"
+        sys.exit("no singing found in this audio (an instrumental?): no chart written")
 
     lrc = open(a.lyrics, encoding="utf-8").read() if a.lyrics else (
         fetch_lrc(a.artist, a.title, len(audio) / 16000) if a.title else None)

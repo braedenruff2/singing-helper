@@ -80,6 +80,31 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
     const late = new Scorer(many); for (let t = 0; t < 1000 + 320 * 300; t += 21.33) late.frame(t, at(t - 125)); // half of each note
     check('... and half of each note sung (125 ms late) scores about half', late.points > 4500 && late.points < 6000, late.points);
   }
+  // 11 Dec review: a note's tail just before the next note (legato) or before a rest scored nothing, so perfect singing of
+  // the warm-ups got 9430-9955. Sung as written and legato (each note held to the next), at the phone's and the PC's
+  // frame steps and 4 start phases: >= 9990.
+  for (const f of ['warmup-scale.txt', 'arpeggios.txt']) {
+    const ch = parseUltraStar(readFileSync(new URL(f, ex), 'utf8'));
+    const ns = ch.notes.filter((n) => !n.free);
+    const end = ns[ns.length - 1].t + ns[ns.length - 1].dur;
+    let worst = 10000;
+    for (const legato of [false, true]) {
+      const at = (t) => {
+        for (let i = 0; i < ns.length; i++) {
+          const n = ns[i], until = legato && ns[i + 1] ? ns[i + 1].t : n.t + n.dur;
+          if (t >= n.t && t < until) return n.midi;
+        }
+        return null;
+      };
+      for (const step of [10, 20, 21.33]) for (const ph of [0, 0.25, 0.5, 0.75]) {
+        const sc = new Scorer(ch);
+        // a frame at t carries what was sung in (t - step, t]: the pitch of its last moment
+        for (let t = ph * step; t <= end + 200; t += step) sc.frame(t, at(t - 0.01));
+        worst = Math.min(worst, sc.points);
+      }
+    }
+    check('perfect singing of ' + f + ' (as written and legato, any frame step) scores >= 9990', worst >= 9990, worst);
+  }
   // review 3: rap (R) and golden rap (G) count for being heard on time, at any pitch; G double; freestyle F never
   {
     const rap = parseUltraStar('#BPM:150\n#GAP:0\n: 0 4 0 sung\nR 8 4 5 rap\nG 16 4 7 gold\nF 24 4 0 free\nE\n');
@@ -244,6 +269,8 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   const cases = [['Song 🎤.mp3', 'Song _.mp3'], ['Track ½.mp3', 'Track _.mp3'], ['Beyoncé - Halo.mp3', 'Beyoncé - Halo.mp3'], ['Niño ng Ñ.ogg', 'Niño ng Ñ.ogg'], ['a:b*c.txt', 'a_b_c.txt'], ['C:\\x\\Song 2.mp3', 'Song 2.mp3']];
   for (const [a, b] of cases) check('upload name ' + JSON.stringify(a), uploadName(a) === b, uploadName(a));
   check('in a browser (not the TV app) the name is used as it is', uploadName('Song 🎤.mp3', false) === 'Song 🎤.mp3');
+  // a Mac / phone file name with "e" + combining accent is the same file as the chart's "é"
+  check('a decomposed accent matches the chart\'s name', uploadName('Beyonce\u0301 - Halo.mp3') === 'Beyoncé - Halo.mp3' && uploadName('Beyonce\u0301.mp3', false) === 'Beyoncé.mp3', uploadName('Beyonce\u0301 - Halo.mp3'));
 }
 console.log(fails ? `${fails} karaoke unit test(s) FAILED` : 'karaoke unit tests passed');
 process.exitCode = fails ? 1 : 0;

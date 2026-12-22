@@ -37,23 +37,29 @@ MAX_UPLOAD = 200 * 1024 * 1024
 LOCK = threading.Lock()  # one separation at a time; they're memory hungry
 
 
-def build_chart(audio_path, artist, title, opts):
+class NoSinging(Exception):
+    """The audio has no sung notes (an instrumental, or silence): there's no chart to make."""
+
+
+def build_chart(audio_path, artist, title, opts, name=None):
     vocals = audio_path if opts.no_separate else mc.separate_vocals(audio_path, opts.demucs_model, opts.device)
     try:
-        return _build(audio_path, vocals, artist, title, opts)
+        return _build(audio_path, vocals, artist, title, opts, name)
     finally:
         if vocals != audio_path:  # <tmp>/<model>/<name>/vocals.wav: remove Demucs' temp folder
             shutil.rmtree(os.path.dirname(os.path.dirname(os.path.dirname(vocals))), ignore_errors=True)
 
 
-def _build(audio_path, vocals, artist, title, opts):
+def _build(audio_path, vocals, artist, title, opts, name=None):
     audio = mc.load_mono_16k(vocals)
     f0, per, db = mc.track_pitch(audio, opts.crepe_model, opts.device)
     notes = mc.to_notes(f0, per, db)
+    if not notes:  # a chart with no notes is "Not a valid UltraStar file" on the page: say why instead
+        raise NoSinging("no singing found in this audio (an instrumental?): there are no notes to make a chart from")
     lrc = mc.fetch_lrc(artist, title, len(audio) / 16000) if title else None
     texts, starts = mc.attach_lyrics(notes, mc.parse_lrc(lrc)) if lrc else (["~"] * len(notes), [])
     out = audio_path + ".txt"
-    name = os.path.splitext(os.path.basename(audio_path))[0]
+    name = os.path.splitext(name or os.path.basename(audio_path))[0]
     mc.write_ultrastar(out, notes, texts, starts, artist, title or name)
     with open(out, encoding="utf-8") as f:
         return f.read(), len(notes), bool(lrc)
@@ -79,13 +85,18 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        # a refused request's body is never read: close the connection after the answer, or the unread body would be
+        # taken for the next request on the same connection
         if u.path != "/api/chart":
+            self.close_connection = True
             return self.reply(404, {"error": "not found"})
         if not (chart_ready() if self.ready is None else self.ready):
+            self.close_connection = True
             return self.reply(503, {"error": "install the chart packages first: pip install -r tools/requirements.txt"})
         # only accept requests from the page itself
         origin = self.headers.get("Origin", "")
         if origin and urllib.parse.urlparse(origin).hostname not in ("127.0.0.1", "localhost"):
+            self.close_connection = True
             return self.reply(403, {"error": "forbidden origin"})
         q = urllib.parse.parse_qs(u.query)
         try:
@@ -96,8 +107,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.close_connection = True
             return self.reply(400, {"error": "send the audio file as the request body (max 200 MB)"})
         name = os.path.basename(q.get("name", ["song.mp3"])[0]) or "song.mp3"
+        # saved as song.<ext>: a long name (~85 CJK characters is 255 bytes) is "File name too long" on disk; the
+        # chart's title still comes from the real name
+        ext = os.path.splitext(name)[1].lower()
+        ext = ext if 1 < len(ext) <= 6 and ext[1:].isalnum() else ".mp3"
         tmp = tempfile.mkdtemp(prefix="upload_")
-        path = os.path.join(tmp, name)
+        path = os.path.join(tmp, "song" + ext)
         try:
             with open(path, "wb") as f:
                 left = n
@@ -111,8 +126,10 @@ class Handler(SimpleHTTPRequestHandler):
                 code, obj = 400, {"error": "upload incomplete, try again"}
             else:
                 with LOCK:
-                    text, count, has_lyrics = build_chart(path, q.get("artist", [""])[0], q.get("title", [""])[0], self.opts)
+                    text, count, has_lyrics = build_chart(path, q.get("artist", [""])[0], q.get("title", [""])[0], self.opts, name)
                 code, obj = 200, {"chart": text, "notes": count, "lyrics": has_lyrics}
+        except NoSinging as e:
+            code, obj = 422, {"error": str(e)}
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             code, obj = 500, {"error": str(e)}

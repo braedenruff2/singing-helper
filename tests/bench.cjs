@@ -132,5 +132,28 @@ for (const cfg of configs) {
     else console.log('  NaN resilience             recovered cleanly');
   }
 }
+// Other sample rates (a USB interface or recording cable may run at 44.1/88.2/96/192 kHz): the same accuracy and lock
+// limits, and at high rates only every k-th sample is analysed, so the CPU stays near 48 kHz's (it grew with the cube
+// of the rate before: 6x/8x/64x). CPU: best of 3 runs, as a share of real time, against 48 kHz's.
+if (!process.argv[2]) {
+  const cpuOf = (rate, segs, opt) => { const sig = voice(rate, segs, opt); let best = Infinity; for (let i = 0; i < 3; i++) best = Math.min(best, run(rate, sig, {}).cpu); return best / (sig.x.length / rate); };
+  const base = cpuOf(48000, legato, { vibrato: 40, noise: 0.03 });
+  for (const rate of [44100, 88200, 96000, 192000]) {
+    for (const [name, segs, opt] of [['legato vibrato+noise', legato, { vibrato: 40, noise: 0.03 }], ['octave leaps', leaps, { vibrato: 30, noise: 0.02 }]]) {
+      const sig = voice(rate, segs, opt);
+      const { out } = run(rate, sig, {});
+      const s = score(rate, sig, out);
+      const lt = lockTimes(rate, segs, out).filter((v) => !isNaN(v)).sort((a, b) => a - b);
+      const med = lt[lt.length >> 1], max = lt[lt.length - 1];
+      const bad = s.accuracy < 0.99 || s.octaveErr > 0.005 || !(med <= 14) || !(max <= 25);
+      if (bad) failed++;
+      console.log(`  ${(rate / 1000).toFixed(1).padStart(5)} kHz ${name.padEnd(22)} acc ${(s.accuracy * 100).toFixed(1)}%  octave ${(s.octaveErr * 100).toFixed(1)}%  lock median ${(med || NaN).toFixed(1)} ms, max ${(max || NaN).toFixed(1)} ms${bad ? '  FAIL' : ''}`);
+    }
+    const ratio = cpuOf(rate, legato, { vibrato: 40, noise: 0.03 }) / base;
+    const bad = ratio > 2.5;
+    if (bad) failed++;
+    console.log(`  ${(rate / 1000).toFixed(1).padStart(5)} kHz CPU ${ratio.toFixed(2)}x of 48 kHz${bad ? '  FAIL (over 2.5x)' : ''}`);
+  }
+}
 console.log(failed ? `bench: ${failed} FAILED` : 'bench: passed');
 process.exitCode = failed ? 1 : 0;

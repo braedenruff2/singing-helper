@@ -112,7 +112,10 @@ export class Scorer {
   frame(t, midi) {
     const dt = this.last == null || t < this.last ? 0 : Math.min(60, t - this.last);
     this.last = t;
-    if (midi == null || !isFinite(midi) || !dt) { this.prevMidi = midi; return null; }
+    const sung = midi != null && isFinite(midi), wasSung = this.prevMidi != null && isFinite(this.prevMidi);
+    // a silent frame after a sung one: the singer stopped somewhere in (t - dt, t], so a note's tail in that time counts
+    // when the last pitch fits it (11 Dec: every note before a rest lost its last frame, perfect singing got ~9600)
+    if (!dt || (!sung && !wasSung)) { this.prevMidi = midi; return null; }
     const from = t - dt, ns = this.notes;
     const i = this.noteAt(t);
     let j = i >= 0 ? i : this.k;
@@ -120,12 +123,12 @@ export class Scorer {
     for (; j < ns.length && ns[j].t < t; j++) {
       const n = ns[j], a = Math.max(from, n.t), b = Math.min(t, n.t + n.dur);
       if (b <= a || !this.scored(n)) continue;
-      const fit = n.rap || Math.abs((this.fold ? foldTo(midi, n.midi) : midi) - n.midi) <= this.tol
-        || (this.prevMidi != null && Math.abs((this.fold ? foldTo(this.prevMidi, n.midi) : this.prevMidi) - n.midi) <= this.tol);
+      const fit = (sung && (n.rap || Math.abs((this.fold ? foldTo(midi, n.midi) : midi) - n.midi) <= this.tol))
+        || (wasSung && (n.rap || Math.abs((this.fold ? foldTo(this.prevMidi, n.midi) : this.prevMidi) - n.midi) <= this.tol));
       if (fit) this.hit[j] = Math.min(n.dur, this.hit[j] + (b - a));
     }
     this.prevMidi = midi;
-    if (i < 0) return null;
+    if (i < 0 || !sung) return null;
     const n = ns[i];
     if (!this.scored(n)) return null;
     if (n.rap) return { i, ok: true, off: 0 };
@@ -290,6 +293,8 @@ export function newer(seq, last) { if (last == null) return true; const d = (seq
 // ---- The name the TV app stores an upload under (TvFiles.safeName in Java: anything but letters, decimal digits and
 // " ._()'&,!+-" becomes _, one _ per character, emoji included), so a chart's #MP3 / #AUDIO name finds its file.
 export function uploadName(name, native = true) {
-  const base = String(name || '').trim().replace(/^.*[\\/]/, '');
+  // NFC first: a Mac or a phone may hand "Beyoncé" over as e + a combining accent, which would become "Beyonce_" here
+  // and no longer match the chart's #MP3 "Beyoncé" (TvFiles.safeName does the same)
+  const base = String(name || '').trim().replace(/^.*[\\/]/, '').normalize('NFC');
   return native ? base.replace(/[^\p{L}\p{Nd} ._()'&,!+-]/gu, '_') : base;
 }
