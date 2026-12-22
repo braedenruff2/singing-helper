@@ -4,3 +4,4 @@ __pycache__/
 android/*.keystore
 tests/out/
 tools/last-publish.txt
+node_modules/
