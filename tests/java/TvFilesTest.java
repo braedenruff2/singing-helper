@@ -6,6 +6,7 @@ public class TvFilesTest {
     static void check(String label, boolean ok) { System.out.println((ok ? "ok   " : "FAIL ") + label); if (!ok) fails++; }
     public static void main(String[] a) {
         check("song files keep their names", "My Song (Live).txt".equals(TvFiles.safeName("My Song (Live).txt")) && "Beyoncé - Halo.mp3".equals(TvFiles.safeName("Beyoncé - Halo.mp3")));
+        check("a decomposed accent (e + U+0301) is the same name as \"é\"", "Beyoncé - Halo.mp3".equals(TvFiles.safeName("Beyonce\u0301 - Halo.mp3")));
         check("folders in a name are dropped", "song.txt".equals(TvFiles.safeName("../../etc/song.txt")) && "song.mp3".equals(TvFiles.safeName("C:\\Users\\x\\song.mp3")));
         check("hidden, empty, no-type and other types refused", TvFiles.safeName(".hidden.txt") == null && TvFiles.safeName("") == null && TvFiles.safeName(null) == null
             && TvFiles.safeName(".txt") == null && TvFiles.safeName("run.apk") == null && TvFiles.safeName("page.html") == null && TvFiles.safeName("noext") == null);

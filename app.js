@@ -161,7 +161,7 @@ async function openMic() {
 
   const track = stream.getAudioTracks()[0];
   const s = track.getSettings ? track.getSettings() : {};
-  const parts = [`${(ctx.sampleRate / 1000).toFixed(1)} kHz`, `pitch updates every ${(128 / ctx.sampleRate * 1000).toFixed(1)} ms`, 'new notes lock in ~8–16 ms'];
+  const parts = [`${(ctx.sampleRate / 1000).toFixed(1)} kHz`, `pitch updates every ${(128 * Math.max(1, Math.round(ctx.sampleRate / 48000)) / ctx.sampleRate * 1000).toFixed(1)} ms`, 'new notes lock in ~8–16 ms'];
   if (ctx.baseLatency) parts.push(`audio buffer ${(ctx.baseLatency * 1000).toFixed(1)} ms`);
   if (s.latency) parts.push(`device ${(s.latency * 1000).toFixed(1)} ms`);
   if (track.label) parts.unshift(track.label);

@@ -12,6 +12,7 @@ import tempfile
 import threading
 import socket
 import types
+import urllib.parse
 from functools import partial
 from http.server import ThreadingHTTPServer
 
@@ -130,6 +131,40 @@ while True:
 resp = resp.decode(errors="replace")
 s.close()
 check("cut-off upload refused, no chart made", " 400 " in resp.split("\r\n")[0] and "incomplete" in resp, resp.split("\r\n")[0])
+srv.shutdown()
+
+# an instrumental (no sung notes): 422 with a reason, not a chart with no notes; a very long name still works
+server.Handler.opts = types.SimpleNamespace(no_separate=True, demucs_model="htdemucs", device=None, crepe_model="tiny")
+srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(server.Handler, directory=server.APP_DIR))
+port = srv.server_address[1]
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+real_tp = mc.track_pitch
+mc.track_pitch = lambda a, m, d: (np.zeros(120), np.zeros(120), np.full(120, -80.0))
+c = http.client.HTTPConnection("127.0.0.1", port)
+c.request("POST", "/api/chart?name=inst.wav", body=b"RIFF" + b"\0" * 2000)
+r = c.getresponse(); j = json.loads(r.read())
+check("instrumental: 422 'no singing found', no empty chart", r.status == 422 and "no singing" in j.get("error", "") and "chart" not in j, (r.status, j))
+mc.track_pitch = real_tp
+long_name = "\u6b4c" * 100 + ".wav"  # 100 CJK characters: 300 bytes, over the 255-byte file name limit
+c = http.client.HTTPConnection("127.0.0.1", port)
+c.request("POST", "/api/chart?name=" + urllib.parse.quote(long_name), body=b"RIFF" + b"\0" * 2000)
+r = c.getresponse(); j = json.loads(r.read())
+check("a very long (CJK) file name makes its chart, titled from the name", r.status == 200 and j.get("notes") == 2 and ("#TITLE:" + "\u6b4c" * 100) in j.get("chart", ""), (r.status, j.get("error")))
+# a refused request (other website) with a body: the connection is closed, so the body isn't read as a next request
+s3 = socket.create_connection(("127.0.0.1", port)); s3.settimeout(5)
+s3.sendall(b"POST /api/chart?name=a.wav HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: http://evil.example\r\nContent-Length: 40\r\n\r\nGET /index.html HTTP/1.1\r\nHost: x\r\n\r\n")
+resp = b""
+try:
+    while True:
+        b = s3.recv(4096)
+        if not b:
+            break
+        resp += b
+except socket.timeout:
+    resp += b"<timeout>"
+s3.close()
+resp = resp.decode(errors="replace")
+check("refused POST: 403 and the connection closes (its body is never served as a request)", " 403 " in resp.split("\r\n")[0] and resp.count("HTTP/1.") == 1 and "<timeout>" not in resp, resp[:120])
 srv.shutdown()
 
 print("server: " + (f"{fails} FAILED" if fails else "passed"))

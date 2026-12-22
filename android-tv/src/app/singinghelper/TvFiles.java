@@ -21,7 +21,8 @@ final class TvFiles {
     /** A file name safe to keep in the songs folder (no folders, no hidden files, a song/audio/picture type), or null. */
     static String safeName(String raw) {
         if (raw == null) return null;
-        String n = raw;
+        // NFC first (as the page's uploadName): "e" + a combining accent and "é" are the same name
+        String n = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFC);
         int s = Math.max(n.lastIndexOf('/'), n.lastIndexOf('\\'));
         if (s >= 0) n = n.substring(s + 1);
         n = n.trim();

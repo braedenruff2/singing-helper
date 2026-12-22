@@ -12,7 +12,13 @@ class PitchProcessor extends AudioWorkletProcessor {
     // First-dip threshold. 0.1 (was 0.15): on 40 real singers right note 97.4% -> 97.7%, octave errors 1.2% -> 1.1%,
     // nothing else changed; tests/bench.cjs identical (19 Nov). 0.08 was no better overall.
     this.threshold = o.threshold || 0.1;
-    this.hop = o.hop || 128; // one render quantum = 2.7 ms at 48 kHz
+    // Interfaces at 88.2/96/192 kHz: YIN's cost grows with the cube of the rate (6x/8x/64x of 48 kHz, enough to overrun
+    // the audio thread), so only every k-th low-passed sample is analysed (k = round(rate / 48 kHz)); `rate` is the
+    // analysed rate. The 2.5 kHz low-pass below keeps that free of aliasing.
+    this.k = Math.max(1, Math.round(sampleRate / 48000));
+    this.rate = sampleRate / this.k;
+    this.phase = 0;
+    this.hop = o.hop || 128; // in analysed samples: 2.7 ms at 48 kHz (one render quantum)
     this.gate = o.gate || 0.008; // RMS below this = silence
     // Adaptive window: once we know the period, integrate over ~1.2 periods instead of
     // the worst case (lowest note). Shorter window = the new note fills it sooner.
@@ -39,8 +45,8 @@ class PitchProcessor extends AudioWorkletProcessor {
     this.lpA = fc ? 1 - Math.exp((-2 * Math.PI * fc) / sampleRate) : 1;
     this.lp1 = 0; this.lp2 = 0;
 
-    this.maxLag = Math.ceil(sampleRate / this.minF);
-    this.minLag = Math.max(2, Math.floor(sampleRate / this.maxF));
+    this.maxLag = Math.ceil(this.rate / this.minF);
+    this.minLag = Math.max(2, Math.floor(this.rate / this.maxF));
     this.W = this.maxLag; // integration window: long enough for the lowest period
     this.size = this.W + this.maxLag + 2;
     this.buf = new Float32Array(this.size * 2); // doubled so a window is always contiguous
@@ -58,19 +64,23 @@ class PitchProcessor extends AudioWorkletProcessor {
   }
 
   push(x) {
-    const n = x.length, size = this.size, buf = this.buf;
+    const n = x.length, size = this.size, buf = this.buf, k = this.k;
     const a = this.lpA;
     if (!Number.isFinite(this.lp1) || !Number.isFinite(this.lp2)) { this.lp1 = 0; this.lp2 = 0; }
+    let kept = 0;
     for (let i = 0; i < n; i++) {
       const s = Number.isFinite(x[i]) ? x[i] : 0;
       this.lp1 += a * (s - this.lp1);
       this.lp2 += a * (this.lp1 - this.lp2);
+      if (k > 1 && (this.phase = (this.phase + 1) % k) !== 0) continue; // high rates: every k-th sample
       const v = this.lp2;
       buf[this.write] = v;
       buf[this.write + size] = v;
       this.write = (this.write + 1) % size;
+      kept++;
     }
-    this.filled = Math.min(size, this.filled + n);
+    this.filled = Math.min(size, this.filled + kept);
+    return kept;
   }
 
   detect() {
@@ -110,7 +120,7 @@ class PitchProcessor extends AudioWorkletProcessor {
       let best = minLag;
       for (let t = minLag; t <= maxLag; t++) if (d[t] < d[best]) best = t;
       if (d[best] > this.maxD) {
-        if (++this.misses * this.hop > sampleRate * 0.05) this.prevTau = 0;
+        if (++this.misses * this.hop > this.rate * 0.05) this.prevTau = 0;
         return { f: 0, conf: 0, rms };
       }
       tauFound = best;
@@ -118,7 +128,7 @@ class PitchProcessor extends AudioWorkletProcessor {
     if (this.cont && this.prevTau) {
       const c = this.continuity(tauFound, base, W);
       // never hold the old octave for long: a real leap is followed after contHold seconds at worst
-      if (c !== tauFound && ++this.held * this.hop <= sampleRate * this.contHold) tauFound = c;
+      if (c !== tauFound && ++this.held * this.hop <= this.rate * this.contHold) tauFound = c;
       else if (c === tauFound) this.held = 0;
     } else this.held = 0;
     // parabolic interpolation for sub-sample period
@@ -130,7 +140,7 @@ class PitchProcessor extends AudioWorkletProcessor {
     }
     this.prevTau = t;
     this.misses = 0;
-    return { f: sampleRate / t, conf: 1 - d[tauFound], rms, win: W };
+    return { f: this.rate / t, conf: 1 - d[tauFound], rms, win: W };
   }
 
   // Octave continuity: real singers' octave errors almost always start right after a correct reading
@@ -172,8 +182,7 @@ class PitchProcessor extends AudioWorkletProcessor {
     if (this.stopped) return false;
     const ch = inputs[0] && inputs[0][0];
     if (!ch) return true;
-    this.push(ch);
-    this.sinceHop += ch.length;
+    this.sinceHop += this.push(ch); // analysed samples
     if (this.filled >= this.size && this.sinceHop >= this.hop) {
       this.sinceHop = 0;
       const r = this.detect();
