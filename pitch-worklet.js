@@ -59,8 +59,10 @@ class PitchProcessor extends AudioWorkletProcessor {
   push(x) {
     const n = x.length, size = this.size, buf = this.buf;
     const a = this.lpA;
+    if (!Number.isFinite(this.lp1) || !Number.isFinite(this.lp2)) { this.lp1 = 0; this.lp2 = 0; }
     for (let i = 0; i < n; i++) {
-      this.lp1 += a * (x[i] - this.lp1);
+      const s = Number.isFinite(x[i]) ? x[i] : 0;
+      this.lp1 += a * (s - this.lp1);
       this.lp2 += a * (this.lp1 - this.lp2);
       const v = this.lp2;
       buf[this.write] = v;

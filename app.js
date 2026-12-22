@@ -121,20 +121,25 @@ async function openMic() {
   } catch (e) {
     const m = savedMic();
     if (!m || !(e.name === 'OverconstrainedError' || e.name === 'NotFoundError' || e.name === 'NotReadableError')) throw e;
-    // the chosen mic isn't there (unplugged, switched off, a new id): try it by name, else the default
-    const again = (await listMics()).find((d) => d.label && d.label === m.label);
     const audio = micConstraints(); delete audio.deviceId;
-    if (again) audio.deviceId = { exact: again.deviceId };
-    stream = await navigator.mediaDevices.getUserMedia({ audio });
-    // the names only appear once a mic is open in this visit: look once more for it by name
-    const late = !again && m.label ? (await listMics()).find((d) => d.label === m.label) : null;
-    if (late) {
-      stream.getTracks().forEach((t) => t.stop());
-      stream = await navigator.mediaDevices.getUserMedia({ audio: Object.assign(audio, { deviceId: { exact: late.deviceId } }) });
+    if (e.name === 'NotReadableError') {
+      note = (m.label || 'Your mic') + ' is busy (another app may be using it); using default mic · ';
+      stream = await navigator.mediaDevices.getUserMedia({ audio });
+    } else {
+      // the chosen mic isn't there (unplugged, switched off, a new id): try it by name, else the default
+      const again = (await listMics()).find((d) => d.label && d.label === m.label);
+      if (again) audio.deviceId = { exact: again.deviceId };
+      stream = await navigator.mediaDevices.getUserMedia({ audio });
+      // the names only appear once a mic is open in this visit: look once more for it by name
+      const late = !again && m.label ? (await listMics()).find((d) => d.label === m.label) : null;
+      if (late) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = await navigator.mediaDevices.getUserMedia({ audio: Object.assign(audio, { deviceId: { exact: late.deviceId } }) });
+      }
+      const found = again || late;
+      if (found) saveMic({ id: found.deviceId, label: found.label });
+      else note = (m.label || 'Your mic') + ' isn’t connected: using the default mic · ';
     }
-    const found = again || late;
-    if (found) saveMic({ id: found.deviceId, label: found.label });
-    else note = (m.label || 'Your mic') + ' isn’t connected: using the default mic · ';
   }
   let ctx;
   try {
@@ -408,7 +413,7 @@ function toggleLoop() {
 setInterval(() => { if (state.loop) checkLoop(songPos()); }, 100);
 function checkLoop(song) {
   const lp = state.loop;
-  if (!lp || lp.busy || song == null || song < lp.end + 500) return;
+  if (!lp || lp.busy || song == null || song < lp.end + 500 || document.hidden) return;
   lp.busy = true;
   jumpTo(lp.start - 1500)
     .catch((e) => { state.loop = null; $('loop').textContent = 'Loop line'; alert(e.message); })
@@ -430,9 +435,9 @@ function num(v, d = 0) { return v != null && v !== '' && Number.isFinite(+v) ? +
 function saveSession() {
   let good = 0, tot = 0, near = 0, sum = 0;
   for (const h of state.hits.values()) { tot++; if (h.good / h.total > 0.5) good++; near += h.near; sum += h.sum; }
-  const song = state.exerciseMode ? state.chart.title || 'Exercise' : (state.track && state.track.name) || state.chart.title || 'Your chart';
+  const song = state.exerciseMode ? (state.chart?.title || 'Exercise') : (state.track && state.track.name) || state.chart?.title || 'Your chart';
   const hist = loadHistory().filter((r) => !(r.session === SESSION && r.song === song));
-  hist.push({ session: SESSION, at: Date.now(), song, pct: good / tot, notes: tot, bias: near ? sum / near : 0 });
+  hist.push({ session: SESSION, at: Date.now(), song, pct: tot ? good / tot : 0, notes: tot, bias: near ? sum / near : 0 });
   try { localStorage.setItem('history', JSON.stringify(hist.slice(-200))); } catch (_) { /* ignore */ }
 }
 
@@ -463,6 +468,15 @@ function showHistory(add) {
 // and how far off he was otherwise. Returns null when there's nothing to report.
 const HOLD_MS = 150;
 function echoStats(notes, hits, upTo) {
+  if (upTo == null && hits && hits.size) {
+    let maxT = 0;
+    for (const [k, h] of hits) {
+      const n = notes[k];
+      if (n) maxT = Math.max(maxT, n.t + n.dur);
+      if (h && h.trace && h.trace.length >= 2) maxT = Math.max(maxT, h.trace[h.trace.length - 2]);
+    }
+    upTo = maxT;
+  }
   const out = [];
   for (const n of notes) {
     if (n.listen || n.free) continue;
@@ -471,6 +485,7 @@ function echoStats(notes, hits, upTo) {
     let found = null, runStart = null;
     const tr = h ? h.trace : [];
     for (let i = 0; i + 1 < tr.length; i += 2) {
+      if (i > 0 && tr[i] - tr[i - 2] > 80) runStart = null;
       if (Math.abs(tr[i + 1]) < 50) {
         if (runStart == null) runStart = tr[i];
         if (tr[i] - runStart >= HOLD_MS) { found = Math.max(0, runStart - n.t); break; }
@@ -524,6 +539,7 @@ function showSummary() {
     const perLine = state.chart.lines.map((l) => ({ text: l.text, good: 0, tot: 0, near: 0, sum: 0, sq: 0 }));
     for (const [k, h] of state.hits) {
       const n = notes[k];
+      if (!n) continue;
       const li = state.chart.lines.findIndex((l) => n.t >= l.t && n.t < l.end);
       const ok = h.good / h.total > 0.5;
       tot++; good += ok; near += h.near; sum += h.sum; sq += h.sq;
@@ -1295,6 +1311,9 @@ $('usfile').onchange = async (e) => {
 // UltraStar charts are often saved as Windows-1252 (ANSI), not UTF-8: try UTF-8 strictly, else read it as ANSI
 async function readText(f) {
   const b = await f.arrayBuffer();
+  const u8 = new Uint8Array(b);
+  if (u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+  if (u8.length >= 2 && u8[0] === 0xfe && u8[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
   try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (_) { return new TextDecoder('windows-1252').decode(b); }
 }
 
@@ -1407,7 +1426,13 @@ function tvPanel() {
   };
   ip.onchange = () => {
     const v = tvAddr(ip.value) || ip.value.trim();
-    if (v && !ok(v)) {
+    if (!v) {
+      tvLink.ip = ''; tvLink.on = false; on.checked = false;
+      try { localStorage.removeItem('tv_ip'); } catch (_) { /* fine */ }
+      show();
+      return;
+    }
+    if (!ok(v)) {
       // a bad address: stop sending to the old one (the box no longer shows it)
       tvLink.ip = ''; tvLink.on = false; on.checked = false;
       st.textContent = 'That isn’t a home-network address (like 192.168.1.50).'; return;

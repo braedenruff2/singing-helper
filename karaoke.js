@@ -11,7 +11,7 @@ export function readUltraStar(text) {
   const head = [];
   const parts = [{ p: null, events: [] }];
   let cur = parts[0];
-  for (const raw of String(text).split(/\r?\n/)) {
+  for (const raw of String(text).split(/\r\n|\r|\n/)) {
     const line = raw.replace(/^﻿/, '');
     if (!line.trim()) continue;
     if (line.startsWith('#')) {
@@ -112,7 +112,7 @@ export class Scorer {
   frame(t, midi) {
     const dt = this.last == null || t < this.last ? 0 : Math.min(60, t - this.last);
     this.last = t;
-    if (midi == null || !isFinite(midi) || !dt) return null;
+    if (midi == null || !isFinite(midi) || !dt) { this.prevMidi = midi; return null; }
     const from = t - dt, ns = this.notes;
     const i = this.noteAt(t);
     let j = i >= 0 ? i : this.k;
@@ -120,8 +120,11 @@ export class Scorer {
     for (; j < ns.length && ns[j].t < t; j++) {
       const n = ns[j], a = Math.max(from, n.t), b = Math.min(t, n.t + n.dur);
       if (b <= a || !this.scored(n)) continue;
-      if (n.rap || Math.abs((this.fold ? foldTo(midi, n.midi) : midi) - n.midi) <= this.tol) this.hit[j] = Math.min(n.dur, this.hit[j] + (b - a));
+      const fit = n.rap || Math.abs((this.fold ? foldTo(midi, n.midi) : midi) - n.midi) <= this.tol
+        || (this.prevMidi != null && Math.abs((this.fold ? foldTo(this.prevMidi, n.midi) : this.prevMidi) - n.midi) <= this.tol);
+      if (fit) this.hit[j] = Math.min(n.dur, this.hit[j] + (b - a));
     }
+    this.prevMidi = midi;
     if (i < 0) return null;
     const n = ns[i];
     if (!this.scored(n)) return null;
@@ -136,7 +139,7 @@ export class Scorer {
     this.notes.forEach((n, i) => { if (this.scored(n)) s += this.hit[i] * (n.golden ? 2 : 1); });
     return Math.round((10000 * s) / this.weight);
   }
-  reset() { this.hit.fill(0); this.last = null; this.k = 0; }
+  reset() { this.hit.fill(0); this.last = null; this.k = 0; this.prevMidi = null; }
 }
 export function rating(points) {
   return points >= 9000 ? 'Superstar' : points >= 7500 ? 'Lead singer' : points >= 6000 ? 'Rising star' : points >= 4000 ? 'Hero' : points >= 2000 ? 'Amateur' : 'Warming up';

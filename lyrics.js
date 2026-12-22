@@ -35,31 +35,33 @@ export async function fetchSyncedLyrics({ name, firstArtist, album, durationMs }
 // Supports enhanced LRC word tags: [00:12.00]<00:12.00>Hello <00:12.50>world
 export function parseLrc(text) {
   const lines = [];
-  // [mm:ss.xx], and [mm:ss:xx] (hundredths after a colon, written by some LRC editors)
-  const stamp = /\[(\d+):(\d+)(?:[.:](\d+))?\]/g;
   // [offset:+500]: the lyrics should show 500 ms earlier
   const om = text.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/im), off = om ? +om[1] : 0;
-  for (const raw of text.split(/\r?\n/)) {
+  for (const raw of text.split(/\r\n|\r|\n/)) {
+    // only stamps at the line start are line stamps; later [mm:ss.xx] or <mm:ss.xx> are word times
+    const lm = raw.match(/^\s*((?:\[\d+:\d+(?:[.:]\d+)?\])+)(.*)$/);
+    if (!lm) continue;
     const times = [];
-    let m, last = 0;
-    stamp.lastIndex = 0;
-    while ((m = stamp.exec(raw))) { times.push(Math.max(0, (+m[1] * 60 + +(m[2] + '.' + (m[3] || '0'))) * 1000 - off)); last = stamp.lastIndex; }
+    const stamp = /\[(\d+):(\d+)(?:[.:](\d+))?\]/g;
+    let m;
+    while ((m = stamp.exec(lm[1]))) {
+      times.push(Math.max(0, (+m[1] * 60 + +(m[2] + '.' + (m[3] || '0'))) * 1000 - off));
+    }
     if (!times.length) continue;
-    let body = raw.slice(last);
+    let body = lm[2];
     let words;
-    if (/<\d+:\d+/.test(body)) {
+    if (/[<\[]\d+:\d+/.test(body)) {
       words = [];
-      // the first word often has no tag of its own (the line stamp covers it)
-      const lead = body.slice(0, body.search(/<\d+:\d+/));
+      const firstTag = body.search(/[<\[]\d+:\d+/);
+      const lead = body.slice(0, firstTag);
       if (lead.trim()) words.push({ t: times[0], text: lead });
       let tags = 0;
-      // <mm:ss.xx>, and <mm:ss:xx> like the line stamps
-      body.replace(/<(\d+):(\d+)(?:[.:](\d+))?>([^<]*)/g, (_, mm, ss, fr, w) => {
+      body.replace(/[<\[](\d+):(\d+)(?:[.:](\d+))?[>\]]([^<\[]*)/g, (_, mm, ss, fr, w) => {
         tags++;
         words.push({ t: Math.max(0, (+mm * 60 + +(ss + '.' + (fr || '0'))) * 1000 - off), text: w });
       });
       if (tags) body = words.map((w) => w.text).join('');
-      else { words = undefined; body = body.replace(/<[^>]*>/g, ''); } // tags we couldn't read: keep the words, estimate their times
+      else { words = undefined; body = body.replace(/[<\[][^>\]]*[>\]]/g, ''); } // tags we couldn't read: keep the words, estimate their times
     }
     // a line stamped more than once (a repeated chorus) gets its word times moved along with it
     for (const t of times) lines.push({ t, text: body.trim(), words: words && words.map((w) => ({ t: w.t + t - times[0], text: w.text })) });
@@ -90,7 +92,7 @@ export function parseUltraStar(text, opts = {}) {
   const relOf = { 1: 0 }; // #RELATIVE:yes charts count beats from the start of each line, per part
   let part = 1; // duet charts: P1 / P2 sections
   const tempo = []; // mid-song BPM changes (B lines): one list for the whole song, whichever part they're written in
-  for (const raw of text.split(/\r?\n/)) {
+  for (const raw of text.split(/\r\n|\r|\n/)) {
     const line = raw.replace(/^\uFEFF/, '');
     if (line.startsWith('#')) {
       const i = line.indexOf(':');
