@@ -41,7 +41,7 @@ test('rec-notes', async ({ url, newPage, check, sleep }) => {
   await sleep(6500);
   await p.click('#rec-notes');
   const st = await p.textContent('#rec-status');
-  check('an old offset for this song is cleared (the notes sit at the song\'s own times)', (await p.evaluate(() => [window.__state.offset, localStorage.getItem('offset_trkR')])).join() === '0,0');
+  check('an old offset for this song is cleared (the notes sit at the song\'s own times)', (await p.evaluate(() => window.__state.offset === 0 && !+localStorage.getItem('offset_trkR')))); // 0 leaves no entry (review9)
   check('Finish: notes made with the lyrics', /Made \d+ notes for “Rec Song” with the lyrics/.test(st), st);
   const res = await p.evaluate(() => ({ saved: localStorage.getItem('chart_trkR'), notes: window.__state.chart && window.__state.chart.notes.map((n) => n.midi), lines: window.__state.chart && window.__state.chart.lines.filter((l) => l.text).length }));
   check('saved as the song\'s chart and shown now', !!res.saved && res.notes && res.notes.length >= 8, JSON.stringify(res.notes));

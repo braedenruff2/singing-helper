@@ -53,6 +53,7 @@ class PitchProcessor extends AudioWorkletProcessor {
       const m = e.data;
       if (m.threshold) this.threshold = m.threshold;
       if (m.gate !== undefined) this.gate = m.gate;
+      if (m.stop) this.stopped = true; // the mic stopped: process() returns false so the node can be freed
     };
   }
 
@@ -168,6 +169,7 @@ class PitchProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs) {
+    if (this.stopped) return false;
     const ch = inputs[0] && inputs[0][0];
     if (!ch) return true;
     this.push(ch);
@@ -186,7 +188,9 @@ registerProcessor('pitch-processor', PitchProcessor);
 
 // Raw mic capture for latency calibration: posts each 128-sample block with its audio-clock time.
 class TapProcessor extends AudioWorkletProcessor {
+  constructor() { super(); this.port.onmessage = (e) => { if (e.data && e.data.stop) this.stopped = true; }; }
   process(inputs) {
+    if (this.stopped) return false; // calibration done: let the node go
     const ch = inputs[0] && inputs[0][0];
     if (ch) this.port.postMessage({ t: currentTime, x: ch.slice() });
     return true;

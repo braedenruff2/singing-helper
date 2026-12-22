@@ -209,10 +209,12 @@ public class MainActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
-        if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
+        if (web != null && web.canGoBack() && !Assets.backLeaves(web.getUrl())) web.goBack(); else super.onBackPressed();
     }
 
     @Override protected void onDestroy() {
+        java.net.DatagramSocket s = tvSocket; tvSocket = null; // its acks thread ends when it's closed
+        if (s != null) try { s.close(); } catch (Exception e) { /* already */ }
         if (web != null) { root.removeView(web); web.destroy(); web = null; }
         super.onDestroy();
     }

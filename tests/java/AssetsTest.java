@@ -31,6 +31,11 @@ public class AssetsTest {
             && Assets.answered(two, new int[]{0, -1}, "android.permission.BLUETOOTH_CONNECT") == -1
             && Assets.answered(new String[]{"android.permission.BLUETOOTH_CONNECT"}, new int[]{0}, "android.permission.RECORD_AUDIO") == 0
             && Assets.answered(two, new int[]{}, "android.permission.RECORD_AUDIO") == 0 && Assets.answered(null, null, "x") == 0);
+        check("Back on the app's own page leaves (Spotify's login behind it is never gone into again)",
+            Assets.backLeaves("https://appassets.androidplatform.net/index.html?code=abc") && Assets.backLeaves("https://APPASSETS.androidplatform.net/")
+            && Assets.backLeaves(null));
+        check("Back on the Spotify login (or a bad url) goes back", !Assets.backLeaves("https://accounts.spotify.com/en/login?continue=x")
+            && !Assets.backLeaves("https://appassets.androidplatform.net.evil.com/") && !Assets.backLeaves("not a url %%"));
         System.out.println(fails == 0 ? "java: passed" : "java: " + fails + " FAILED");
         System.exit(fails == 0 ? 0 : 1);
     }
