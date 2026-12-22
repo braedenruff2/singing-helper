@@ -122,6 +122,15 @@ for (const cfg of configs) {
       if (s.accuracy < 0.99 || s.octaveErr > 0.005 || med > 14 || max > 25) { failed++; console.log(`  FAIL ${name}: below the accuracy/latency limits`); }
     }
   }
+  {
+    const sig = voice(sr, legato, {});
+    sig.x[256] = NaN;
+    sig.x[512] = Infinity;
+    const { out } = run(sr, sig, {});
+    const s = score(sr, sig, out);
+    if (s.accuracy < 0.99) { failed++; console.log('  FAIL NaN resilience: detector did not recover'); }
+    else console.log('  NaN resilience             recovered cleanly');
+  }
 }
 console.log(failed ? `bench: ${failed} FAILED` : 'bench: passed');
 process.exitCode = failed ? 1 : 0;

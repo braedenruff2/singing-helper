@@ -115,6 +115,9 @@ async function getText(url) {
   const r = await fetch(url, { cache: 'no-store' });
   if (!r.ok) throw new Error(url + ': ' + r.status);
   const b = await r.arrayBuffer();
+  const u8 = new Uint8Array(b);
+  if (u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+  if (u8.length >= 2 && u8[0] === 0xfe && u8[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
   try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (_) { return new TextDecoder('windows-1252').decode(b); }
 }
 // The TV app stores uploads under a safe name (TvFiles.safeName: odd characters become _); the chart's #MP3 line
@@ -387,7 +390,7 @@ function bars(t) {
   g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(nowX - 1, 0, 2, H);
   for (const n of vis) {
     const i = S.chart.notes.indexOf(n), sc = S.scorer.noteScore(i);
-    g.fillStyle = n.free ? 'rgba(169,177,214,0.35)' : n.golden ? '#fbbf24' : sc > 0.6 ? '#34d399' : '#7c8cff';
+    g.fillStyle = n.golden ? '#fbbf24' : n.rap ? (sc > 0.6 ? '#34d399' : '#a78bfa') : n.free ? 'rgba(169,177,214,0.35)' : sc > 0.6 ? '#34d399' : '#7c8cff';
     g.globalAlpha = n.t + n.dur < t && sc < 0.3 && !n.free ? 0.45 : 1;
     roundRect(x(n.t), y(n.midi) - bh / 2, Math.max(4, x(n.t + n.dur) - x(n.t)), bh, bh / 2);
   }
@@ -398,7 +401,7 @@ function bars(t) {
     if (p.midi == null || p.t < from || p.t > t + 100) continue;
     const k = S.scorer.noteAt(p.t), target = k >= 0 ? S.chart.notes[k].midi : (lo + hi) / 2;
     const m = foldTo(p.midi, target);
-    const on = k >= 0 && Math.abs(m - target) <= (LEVELS[S.level] || 0.75);
+    const on = k >= 0 && (S.chart.notes[k].rap || Math.abs(m - target) <= (LEVELS[S.level] || 0.75));
     g.fillStyle = on ? '#ffffff' : '#f87171';
     g.beginPath(); g.arc(x(p.t), y(m), r, 0, Math.PI * 2); g.fill();
   }

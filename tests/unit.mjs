@@ -55,6 +55,14 @@ const check = (label, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${la
   check('LRC: empty text gives no lines', parseLrc('').length === 0);
   const l = parseLrc('[1:02.5]x');
   check('LRC: one-digit minutes and one decimal', l[0].t === 62500, l[0] && l[0].t);
+  const iw = parseLrc('[00:01.00]Hello [00:01.50]world\n[00:04.00]next');
+  check('LRC inline word stamps: untagged first word kept, text complete', iw[0].text === 'Hello world' && iw[0].words && iw[0].words.length === 2 && iw[0].words[0].text === 'Hello ' && iw[0].words[1].t === 1500, JSON.stringify(iw[0]));
+  const mid = parseLrc('[00:05.00]Working 24/7 [24:7] for you\n[00:10.00]done');
+  check('LRC: [24:7] in lyric text does not produce a line at 24 minutes', mid.length === 2 && mid[0].t === 5000 && mid[1].t === 10000 && mid[0].text.includes('24/7'), JSON.stringify(mid.map((x) => x.t)));
+  const cr = parseLrc('[00:01.00]one\r[00:02.00]two\r[00:03.00]three');
+  check('LRC: CR-only line endings split correctly', cr.length === 3 && cr[1].text === 'two', cr.map((x) => x.text).join(','));
+  const usCr = parseUltraStar('#TITLE:CR\r#BPM:120\r#GAP:0\r: 0 4 0 note\rE');
+  check('UltraStar: CR-only line endings parsed correctly', usCr.notes.length === 1 && usCr.title === 'CR', usCr.title);
 }
 
 // ---- parseUltraStar
