@@ -35,8 +35,8 @@ test('app-mode', async ({ url, newPage, check, sleep }) => {
   check('mic let go in the background', (await p.evaluate(() => window.__state.node)) == null && /background/.test(await p.textContent('#lat')));
   check('audio sleeps in the background', (await p.evaluate(() => window.__state.ctx && window.__state.ctx.state)) === 'suspended', await p.evaluate(() => window.__state.ctx && window.__state.ctx.state));
   await p.click('#start'); // still hidden: as if he left the app while Android asked for the mic
-  await sleep(400);
-  check('a mic opened while in the background is let go at once', (await p.evaluate(() => window.__state.node)) == null && !(await p.evaluate(() => window.__state.micStream))
+  await sleep(2000);
+  check('a mic opened while in the background (over 1.5 s) is let go', (await p.evaluate(() => window.__state.node)) == null && !(await p.evaluate(() => window.__state.micStream))
     && (await p.evaluate(() => window.__state.ctx.state)) === 'suspended');
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
   await p.waitForFunction(() => window.__state.ctx.state === 'running');
@@ -44,6 +44,14 @@ test('app-mode', async ({ url, newPage, check, sleep }) => {
   await p.click('#start');
   await p.waitForFunction(() => window.__state.node);
   check('Start mic works again when back', true);
+  // an Android permission dialog (e.g. Nearby devices) hides the page for a moment while the mic starts: it stays on
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await p.waitForFunction(() => !window.__state.node);
+  await p.click('#start');
+  await sleep(500);
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
+  await p.waitForFunction(() => window.__state.node, null, { timeout: 5000 }).catch(() => {});
+  check('a page hidden under 1.5 s by a permission dialog keeps the mic on', !!(await p.evaluate(() => window.__state.node)));
   check('Spotify login hint in the app', /email and password/.test(await p.textContent('#sp-setup')));
   // just back from the Spotify login, Android may still answer "" for a moment: the panel asks again
   const u = await newPage({ viewport: { width: 412, height: 915 } });

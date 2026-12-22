@@ -146,8 +146,9 @@ async function openMic() {
     ctx = await audioCtx();
     if (ctx.state !== 'running') await ctx.resume();
   } catch (e) { stream.getTracks().forEach((t) => t.stop()); throw e; } // don't leave the mic (and its indicator) on
-  // the app went to the background while Android was asking for the mic: don't switch it on behind his back
-  if (NATIVE && document.hidden) {
+  // the app went to the background while Android was asking for the mic: don't switch it on behind his back. Android's
+  // own permission dialogs (mic, Nearby devices) hide the page for a moment too, so wait up to 1.5 s for it to come back
+  if (NATIVE && document.hidden && !(await backWithin(1500))) {
     stream.getTracks().forEach((t) => t.stop());
     ctx.suspend().catch(() => {});
     $('lat').textContent = 'Mic stopped while the app was in the background. Tap Start mic.';
@@ -174,6 +175,8 @@ async function openMic() {
 }
 
 function stopMic(msg) {
+  // without this the worklet's process() keeps returning true and each stop/start left one running node behind
+  try { if (state.node) state.node.port.postMessage({ stop: 1 }); } catch (_) { /* already */ }
   try { if (state.micSrc && state.node) state.micSrc.disconnect(state.node); } catch (_) { /* already */ }
   try { if (state.node) state.node.disconnect(); } catch (_) { /* already */ }
   if (state.micStream) state.micStream.getTracks().forEach((t) => t.stop());
@@ -377,18 +380,35 @@ function setOffset(ms) {
   $('offset').value = ms; $('offset-v').textContent = ms;
   try {
     localStorage.setItem('offset', String(ms));
-    if (state.track && !state.exerciseMode) localStorage.setItem('offset_' + state.track.id, String(ms)); // charts differ per song
+    // charts differ per song; 0 (the default) needs no entry, so songs played once don't leave one behind forever
+    if (state.track && !state.exerciseMode) { if (ms) localStorage.setItem('offset_' + state.track.id, String(ms)); else localStorage.removeItem('offset_' + state.track.id); }
   } catch (_) { /* ignore */ }
 }
 
 // ---------------------------------------------------------------- loop a line
+// resolves true as soon as the page is visible again, false if it is still hidden after `ms`
+function backWithin(ms) {
+  if (!document.hidden) return Promise.resolve(true);
+  return new Promise((res) => {
+    const on = () => { if (!document.hidden) { clearTimeout(t); document.removeEventListener('visibilitychange', on); res(true); } };
+    const t = setTimeout(() => { document.removeEventListener('visibilitychange', on); res(!document.hidden); }, ms);
+    document.addEventListener('visibilitychange', on);
+  });
+}
+
 async function jumpTo(song) {
   // Spotify position that you'll hear as `song`. Don't add the speaker/look-ahead delay: Spotify starts playing
   // `raw` now and you hear it that much later, so the lead-in would be cut short by the delay.
   let raw = song - state.offset;
   if (state.track && !state.exerciseMode) {
     raw = Math.max(0, raw); // Spotify can't go before the start (a line near 0:00): the clock must not either
-    const tr = state.track, at = performance.now();
+    const tr = state.track;
+    // Spotify's seek acts on whatever plays NOW: if he skipped to another song since the last poll, a loop jump
+    // would seek that song. Ask first and leave another song alone (the next poll shows it). A failed check goes ahead.
+    let np;
+    try { np = await sp.nowPlaying(); } catch (_) { np = undefined; }
+    if (np === null || (np && np.id !== tr.id) || state.track !== tr) return;
+    const at = performance.now();
     const from = tr.isPlaying ? tr.progressMs + (at - tr.at) : tr.progressMs; // where Spotify was before the seek
     await sp.seek(raw);
     if (!state.track) return;
@@ -615,6 +635,7 @@ async function measureWithMic() {
   await sleep((0.6 + n * gap + 0.6) * 1000);
   try { src.disconnect(tap); } catch (_) { /* already gone */ }
   tap.disconnect();
+  try { tap.port.postMessage({ stop: 1 }); } catch (_) { /* already */ }
   if (state.micSrc !== src) throw new Error('Mic disconnected during the test: start the mic and try again.');
   const sr = ctx.sampleRate;
   // noise floor from the quiet lead-in
@@ -1096,6 +1117,8 @@ function showNowPlaying(np) {
   box.append(t, a); el.append(box);
 }
 
+const LYRICS_RETRY = 'Lyrics lookup failed; trying again in 15 s…';
+const LYRICS_RETRY_MS = 15000;
 async function onTrackChange(np) {
   if (state.rec && state.rec.track.id !== np.id) finishRec('end'); // the song ended or he skipped: write its notes
   state.shownId = np.id;
@@ -1121,13 +1144,21 @@ async function onTrackChange(np) {
   // the lookup's answer replaces only its own "Looking up…" line, never a newer message (e.g. "Made … for <the
   // previous song>" from a chart that finished meanwhile)
   const stillOurs = () => $('us-status').textContent === looking;
-  try {
-    const lyrics = await fetchSyncedLyrics(np);
-    if (state.shownId !== np.id) return; // the song changed while we waited: these lyrics are for the old one
-    state.lyrics = lyrics;
-    if (!state.chart && stillOurs()) $('us-status').textContent = state.lyrics ? 'Synced lyrics found (LRCLIB). Load an UltraStar chart to see the notes ahead.' : 'No synced lyrics found for this song.';
-  } catch (_) {
-    if (state.shownId === np.id && !state.chart && stillOurs()) $('us-status').textContent = 'Lyrics lookup failed.';
+  // a failed lookup (a network blip at the song's start, or just after the phone woke up) is tried once more 15 s later
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const lyrics = await fetchSyncedLyrics(np);
+      if (state.shownId !== np.id) return; // the song changed while we waited: these lyrics are for the old one
+      state.lyrics = lyrics;
+      if (!state.chart && (attempt ? $('us-status').textContent === LYRICS_RETRY : stillOurs())) $('us-status').textContent = state.lyrics ? 'Synced lyrics found (LRCLIB). Load an UltraStar chart to see the notes ahead.' : 'No synced lyrics found for this song.';
+      return;
+    } catch (_) {
+      if (state.shownId !== np.id) return;
+      if (attempt) { if (!state.chart && $('us-status').textContent === LYRICS_RETRY) $('us-status').textContent = 'Lyrics lookup failed.'; return; }
+      if (!state.chart && stillOurs()) $('us-status').textContent = LYRICS_RETRY;
+      await new Promise((r) => setTimeout(r, LYRICS_RETRY_MS));
+      if (state.shownId !== np.id || state.lyrics) return;
+    }
   }
 }
 
@@ -1215,7 +1246,7 @@ function setKey(k) {
   state.key = k;
   $('key-v').textContent = (k > 0 ? '+' : '') + k;
   applyKey();
-  if (state.track && !state.exerciseMode) try { localStorage.setItem('key_' + state.track.id, String(k)); } catch (_) { /* ignore */ }
+  if (state.track && !state.exerciseMode) try { if (k) localStorage.setItem('key_' + state.track.id, String(k)); else localStorage.removeItem('key_' + state.track.id); } catch (_) { /* ignore */ }
   // exercises share one key (moved to suit your voice once, it stays for every exercise)
   if (state.exerciseMode) try { localStorage.setItem('key_exercises', String(k)); } catch (_) { /* ignore */ }
 }

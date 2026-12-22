@@ -84,6 +84,12 @@ final class Assets {
         return 0;
     }
     static boolean ownPage(String host) { return host != null && HOST.equalsIgnoreCase(host); }
+    /** Back on the app's own page leaves the app: the WebView's history behind it is the Spotify login (after the
+     *  in-app login), which Back must not go into again. On any other page (the login itself) Back goes back. */
+    static boolean backLeaves(String url) {
+        if (url == null) return true;
+        try { return ownPage(new java.net.URI(url).getHost()); } catch (Exception e) { return false; }
+    }
     /** A downloaded update is this app and exactly the version version.json named (a stale cached APK is not). */
     static boolean updateChecksOut(String pkg, String ours, long gotCode, long wantCode) { return ours != null && ours.equals(pkg) && gotCode == wantCode; }
     /** That version is already downloaded and waiting to install: no need to fetch it again. */
