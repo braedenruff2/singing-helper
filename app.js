@@ -452,13 +452,30 @@ function loadHistory() {
 // a saved number, or `d` when it's missing or not a number (damaged storage must not turn the song clock into NaN)
 function num(v, d = 0) { return v != null && v !== '' && Number.isFinite(+v) ? +v : d; }
 
+function runLabel() {
+  return state.exerciseMode ? (state.chart?.title || 'Exercise') : (state.track && state.track.name) || state.chart?.title || 'Your chart';
+}
+// One record per run (a pass of a song or exercise from a cleared score): pressing Y again on the same run updates it,
+// a second run of the same song or exercise in this visit is a record of its own.
 function saveSession() {
   let good = 0, tot = 0, near = 0, sum = 0;
   for (const h of state.hits.values()) { tot++; if (h.good / h.total > 0.5) good++; near += h.near; sum += h.sum; }
-  const song = state.exerciseMode ? (state.chart?.title || 'Exercise') : (state.track && state.track.name) || state.chart?.title || 'Your chart';
-  const hist = loadHistory().filter((r) => !(r.session === SESSION && r.song === song));
-  hist.push({ session: SESSION, at: Date.now(), song, pct: tot ? good / tot : 0, notes: tot, bias: near ? sum / near : 0 });
+  const song = state.runSong || runLabel();
+  let pct = tot ? good / tot : 0;
+  // "Hear it, sing it back": notes found out of the notes to sing that have gone by (silent ones count), as the summary says
+  const echo = state.chart && state.chart.echo ? echoStats(state.chart.notes, state.hits, songPos()) : null;
+  if (echo) pct = echo.matched / echo.notes.length;
+  const run = state.runId || 0;
+  const hist = loadHistory().filter((r) => !(r.session === SESSION && (r.run != null ? r.run === run : r.song === song)));
+  hist.push({ session: SESSION, run, at: Date.now(), song, pct, notes: echo ? echo.notes.length : tot, bias: near ? sum / near : 0 });
   try { localStorage.setItem('history', JSON.stringify(hist.slice(-200))); } catch (_) { /* ignore */ }
+}
+// The score starts over (new song, exercise, part, chart or clock): a run with enough singing goes into Progress first,
+// so stopping or switching an exercise (they never end by themselves) doesn't lose it when Y wasn't pressed.
+function newRun() {
+  if (state.chart && state.hits.size >= 5) saveSession();
+  state.hits.clear(); put('score', '–');
+  state.runId = (state.runId || 0) + 1; state.runSong = null;
 }
 
 function showHistory(add) {
@@ -501,7 +518,7 @@ function echoStats(notes, hits, upTo) {
   for (const n of notes) {
     if (n.listen || n.free) continue;
     const h = hits.get(n.i);
-    if (!h && !(upTo != null && n.t + n.dur <= upTo)) continue; // not reached yet
+    if (upTo != null ? n.t + n.dur > upTo : !h) continue; // not over yet (a note still being sung isn't a miss)
     let found = null, runStart = null;
     const tr = h ? h.trace : [];
     for (let i = 0; i + 1 < tr.length; i += 2) {
@@ -511,7 +528,7 @@ function echoStats(notes, hits, upTo) {
         if (tr[i] - runStart >= HOLD_MS) { found = Math.max(0, runStart - n.t); break; }
       } else runStart = null;
     }
-    out.push({ k: n.i, midi: n.midi, ok: !!h && h.good / h.total > 0.5, found, off: h && h.near ? h.sum / h.near : null });
+    out.push({ k: n.i, midi: n.midi, sung: !!h, ok: !!h && h.good / h.total > 0.5, found, off: h && h.near ? h.sum / h.near : null });
   }
   if (!out.length) return null;
   out.sort((a, b) => a.k - b.k);
@@ -585,7 +602,7 @@ function showSummary() {
         miss.slice(0, 6).forEach((x) => {
           const li = document.createElement('li');
           const offTxt = x.off != null && Math.abs(x.off) >= 15 ? `mostly ${x.off < 0 ? 'flat' : 'sharp'} by ${Math.abs(x.off).toFixed(0)}¢` : '';
-          li.textContent = noteName(x.midi) + ': ' + (!x.ok && offTxt ? offTxt : x.found != null ? `found it after ${(x.found / 1000).toFixed(1)} s` : !x.ok && x.off == null ? 'not sung' : 'not matched');
+          li.textContent = noteName(x.midi) + ': ' + (!x.ok && offTxt ? offTxt : x.found != null ? `found it after ${(x.found / 1000).toFixed(1)} s` : !x.sung ? 'not sung' : 'not matched');
           ul.append(li);
         });
       } else add('p', 'Every note found quickly. Try it with the key moved up or down (Key +/−) to stretch your range.');
@@ -757,6 +774,13 @@ async function updateGuide(song) {
 }
 // the tone is set from the drawing loop, which stops when the page is hidden: never leave it sounding then
 setInterval(() => { if (guide && document.hidden) updateGuide(songPos()); }, 100);
+// An exercise waits while the page is hidden (another tab or app, the phone's screen off): its tones stop then, so
+// "Hear it, sing it back" would otherwise count every note played meanwhile as not sung.
+document.addEventListener('visibilitychange', () => {
+  if (!state.exerciseMode || state.manualClock == null) { state.exHiddenAt = null; return; }
+  if (document.hidden) state.exHiddenAt = performance.now();
+  else if (state.exHiddenAt != null) { state.manualClock += performance.now() - state.exHiddenAt; state.exHiddenAt = null; }
+});
 
 // ---------------------------------------------------------------- song clock
 function songPos() {
@@ -766,7 +790,8 @@ function songPos() {
   return null;
 }
 
-function songPaused() { return !!(state.track && !state.exerciseMode && !state.track.isPlaying); }
+// (an exercise waits while the page is hidden: nothing sung then is scored against notes it will still play)
+function songPaused() { return !!(state.exerciseMode ? state.exHiddenAt != null : state.track && !state.track.isPlaying); }
 
 // Fold a sung pitch into the octave of the target so any voice range can match.
 let foldOn = true;
@@ -779,6 +804,7 @@ function scoreFrame(song, midi) {
   const k = noteIndexAt(song);
   const n = state.chart.notes[k];
   if (!n || song >= n.t + n.dur || n.free) return;
+  if (!state.hits.size) state.runSong = runLabel();
   const h = state.hits.get(k) || { good: 0, total: 0, near: 0, sum: 0, sq: 0, trace: [] };
   const c = (fold(midi, n.midi) - n.midi) * 100;
   // song time went back (Loop line, a seek): keep only this pass, or vibrato is counted over several passes
@@ -1125,7 +1151,7 @@ async function onTrackChange(np) {
   showNowPlaying(np);
   // during an exercise leave everything alone; leaving it loads this song's chart, key, offset and lyrics
   if (state.exerciseMode) return;
-  state.hits.clear(); put('score', '–');
+  newRun();
   state.ref.hist = []; state.loop = null; $('loop').textContent = 'Loop line';
   const savedOff = localStorage.getItem('offset_' + np.id);
   // offsets belong to a song's chart/lyrics; another song's offset would put this one out of sync
@@ -1187,9 +1213,10 @@ $('part').onchange = (e) => {
   try {
     const next = parseUltraStar(c.src, { part });
     next.src = c.src;
+    newRun();
     state.chart = next;
     applyKey();
-    state.hits.clear(); put('score', '–'); state.loop = null; $('loop').textContent = 'Loop line';
+    state.loop = null; $('loop').textContent = 'Loop line';
     if (state.track) try { localStorage.setItem('part_' + state.track.id, String(part)); } catch (_) { /* ignore */ }
     $('us-status').textContent = `Singing ${next.partNames[part - 1]} (${next.notes.length} notes).`;
   } catch (err) { $('us-status').textContent = err.message; }
@@ -1233,7 +1260,7 @@ $('clock').onclick = () => {
   if (state.exerciseMode) { leaveExercise(); return; }
   // a new clock is a new time base: old auto-sync samples would point at the wrong offset
   state.ref.hist = [];
-  if (state.manualClock == null) { state.manualClock = performance.now(); $('clock').textContent = 'Stop clock'; state.hits.clear(); put('score', '–'); }
+  if (state.manualClock == null) { state.manualClock = performance.now(); $('clock').textContent = 'Stop clock'; newRun(); }
   else { state.manualClock = null; $('clock').textContent = 'Start clock'; }
 };
 // Key shift: move every chart note by whole semitones to suit your voice.
@@ -1269,12 +1296,12 @@ function useChart(text, label, forTrack) {
       return;
     }
     if (state.exerciseMode) leaveExercise(); // back to the song's key and offset first
+    newRun();
     state.chart = chart;
     state.pendingChart = null;
     if (state.track) try { localStorage.removeItem('part_' + state.track.id); } catch (_) { /* ignore */ }
     showParts();
     applyKey();
-    state.hits.clear(); put('score', '–');
     const forId = state.track ? state.track.id : tr && tr.id === state.shownId ? tr.id : null;
     if (!state.track && forId) try { localStorage.removeItem('part_' + forId); } catch (_) { /* ignore */ }
     let saved = !!forId;
@@ -1296,13 +1323,15 @@ async function startExercise(file) {
   const chart = parseUltraStar(text);
   // remember what to go back to when there's no Spotify song to reload it from
   if (!state.exerciseMode) state.preExercise = { chart: state.chart, key: state.key || 0, offset: state.offset, clock: state.manualClock };
+  newRun(); // the song's or the previous exercise's run, before the new chart replaces it
   state.exerciseMode = true;
   state.chart = chart;
   showParts();
   let ek = 0; try { ek = Math.max(-12, Math.min(12, Math.round(+localStorage.getItem('key_exercises') || 0))); } catch (_) { /* ignore */ }
   setKey(ek);
-  state.hits.clear(); put('score', '–'); state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
+  state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
   state.manualClock = performance.now() - (chart.notes[0].t - 2000); // first note 2 s from now
+  state.exHiddenAt = document.hidden ? performance.now() : null;
   state.offset = 0; $('offset').value = 0; $('offset-v').textContent = '0'; // not saved: the song keeps its offset
   $('clock').textContent = 'Stop exercise';
   $('us-status').textContent = `Exercise: “${chart.title}” (${chart.notes.length} notes). ${chart.echo ? 'Listen to each outlined note, then sing it back' : 'Sing along'}; Y for the summary. Pick “—” to go back to the song.`;
@@ -1311,11 +1340,12 @@ async function startExercise(file) {
 function leaveExercise() {
   if (!state.exerciseMode) { $('exercise').value = ''; return; }
   exerciseLoad++;
+  newRun(); // still on the exercise's chart and clock: it goes into Progress as it stands
   state.exerciseMode = false;
   $('exercise').value = '';
   const pre = state.preExercise || { chart: null, key: 0, offset: 0, clock: null };
   state.preExercise = null;
-  state.hits.clear(); put('score', '–'); state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
+  state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
   state.manualClock = pre.clock;
   $('clock').textContent = state.manualClock == null ? 'Start clock' : 'Stop clock';
   if (sp.isLoggedIn()) {
