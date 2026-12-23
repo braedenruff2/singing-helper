@@ -3,9 +3,13 @@ import { fetchSyncedLyrics, parseUltraStar } from './lyrics.js';
 import { encodePitch } from './karaoke.js';
 import { melodyPitch, resetMelody } from './melody.js';
 import { chartFromFrames, STEP_MS } from './notes.js';
+import { RangeFinder, voiceType, exerciseKey, songKeyFit, loadRange, noteName as rangeNote } from './range.js';
 
 const $ = (id) => document.getElementById(id);
 const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+// his range from "Find my range" ({lo, hi} MIDI), or null
+let myRange = null;
+try { myRange = loadRange(localStorage.getItem('range')); } catch (_) { /* ignore */ }
 const PAST_MS = 2500, FUTURE_MS = 5000; // piano-roll window around "now"
 
 const state = {
@@ -189,6 +193,7 @@ function stopMic(msg) {
 function onPitch(r) {
   const now = performance.now();
   tvFeed(r.f || 0, r.conf || 0, now);
+  if (state.rangeFind) rangeFrame(now, r.f ? 69 + 12 * Math.log2(r.f / 440) : null);
   // after a gap, the next note starts fresh: don't ease it toward the last note sung
   if (!r.f) { state.pitch = null; state.smoothMidi = 0; return; }
   let midi = 69 + 12 * Math.log2(r.f / 440);
@@ -1265,9 +1270,11 @@ $('clock').onclick = () => {
 };
 // Key shift: move every chart note by whole semitones to suit your voice.
 function applyKey() {
-  if (!state.chart) return;
-  const k = state.key || 0;
-  for (const n of state.chart.notes) { if (n.orig == null) n.orig = n.midi; n.midi = n.orig + k; }
+  if (state.chart) {
+    const k = state.key || 0;
+    for (const n of state.chart.notes) { if (n.orig == null) n.orig = n.midi; n.midi = n.orig + k; }
+  }
+  showKeyFit();
 }
 function setKey(k) {
   state.key = k;
@@ -1275,7 +1282,11 @@ function setKey(k) {
   applyKey();
   if (state.track && !state.exerciseMode) try { if (k) localStorage.setItem('key_' + state.track.id, String(k)); else localStorage.removeItem('key_' + state.track.id); } catch (_) { /* ignore */ }
   // exercises share one key (moved to suit your voice once, it stays for every exercise)
-  if (state.exerciseMode) try { localStorage.setItem('key_exercises', String(k)); } catch (_) { /* ignore */ }
+  // (with a measured range each exercise gets its own fitting key; Key +/- then moves all of them by the same amount)
+  if (state.exerciseMode) try {
+    if (state.exFit != null) { const a = k - state.exFit; if (a) localStorage.setItem('key_ex_adj', String(a)); else localStorage.removeItem('key_ex_adj'); }
+    else localStorage.setItem('key_exercises', String(k));
+  } catch (_) { /* ignore */ }
 }
 
 // forTrack: the Spotify song the chart is for (default: the one playing now). A chart made for a song that has
@@ -1327,8 +1338,7 @@ async function startExercise(file) {
   state.exerciseMode = true;
   state.chart = chart;
   showParts();
-  let ek = 0; try { ek = Math.max(-12, Math.min(12, Math.round(+localStorage.getItem('key_exercises') || 0))); } catch (_) { /* ignore */ }
-  setKey(ek);
+  setKey(exerciseKeyFor(chart));
   state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
   state.manualClock = performance.now() - (chart.notes[0].t - 2000); // first note 2 s from now
   state.exHiddenAt = document.hidden ? performance.now() : null;
@@ -1345,6 +1355,7 @@ function leaveExercise() {
   $('exercise').value = '';
   const pre = state.preExercise || { chart: null, key: 0, offset: 0, clock: null };
   state.preExercise = null;
+  state.exFit = null;
   state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
   state.manualClock = pre.clock;
   $('clock').textContent = state.manualClock == null ? 'Start clock' : 'Stop clock';
@@ -1357,6 +1368,81 @@ function leaveExercise() {
     state.chart = pre.chart; setKey(pre.key); setOffset(pre.offset); showParts();
     $('us-status').textContent = state.chart ? `Back to “${state.chart.title || 'your chart'}”.` : 'No chart loaded.';
   }
+}
+
+// the key an exercise starts in: fitted to his range when he has measured it (plus his own Key +/- on top), else the
+// one key all exercises share
+function exerciseKeyFor(chart) {
+  const clamp = (k) => Math.max(-12, Math.min(12, Math.round(k)));
+  let saved = 0;
+  if (myRange) {
+    state.exFit = exerciseKey(chart.notes.filter((n) => !n.free).map((n) => (n.orig != null ? n.orig : n.midi)), myRange);
+    try { saved = num(localStorage.getItem('key_ex_adj')); } catch (_) { /* ignore */ }
+    return clamp(state.exFit + clamp(saved));
+  }
+  state.exFit = null;
+  try { saved = num(localStorage.getItem('key_exercises')); } catch (_) { /* ignore */ }
+  return clamp(saved);
+}
+
+// ---------------------------------------------------------------- find my range
+// About a minute: hold your lowest comfortable note, slide up, hold your highest. Only held notes count (range.js).
+const RANGE_MS = 60000;
+const rangeText = (r) => `${rangeNote(r.lo)}–${rangeNote(r.hi)} (${((r.hi - r.lo) / 12).toFixed(1)} octaves), closest to ${voiceType(r)}`;
+function showRange() {
+  $('range-status').textContent = myRange ? `Your range: ${rangeText(myRange)}. Exercises start in a key that fits it.`
+    : 'About a minute: then exercises start in a key that suits your voice.';
+}
+function rangeFrame(now, midi) {
+  const rf = state.rangeFind, lo = rf.lo, hi = rf.hi;
+  rf.add(now, midi);
+  if (rf.lo != null && (rf.lo !== lo || rf.hi !== hi)) {
+    $('range-status').textContent = `Lowest ${rangeNote(rf.lo)} · highest ${rangeNote(rf.hi)} so far. Slide on up and hold your top note, then press Done.`;
+  }
+}
+function finishRange() {
+  const rf = state.rangeFind;
+  if (!rf) return;
+  clearTimeout(rf.timer);
+  state.rangeFind = null;
+  $('range-btn').textContent = 'Find my range';
+  const r = rf.result();
+  if (!r) {
+    $('range-status').textContent = 'I didn’t hear enough held notes. Try again: hold your lowest note for a moment, slide up, and hold your highest.' + (myRange ? ` (Still using ${rangeNote(myRange.lo)}–${rangeNote(myRange.hi)}.)` : '');
+    return;
+  }
+  myRange = r;
+  try { localStorage.setItem('range', JSON.stringify({ lo: r.lo, hi: r.hi, at: Date.now() })); localStorage.removeItem('key_ex_adj'); } catch (_) { /* ignore */ }
+  showRange();
+  if (state.exerciseMode && state.chart) setKey(exerciseKeyFor(state.chart));
+  else showKeyFit();
+}
+$('range-btn').onclick = () => {
+  if (state.rangeFind) { finishRange(); return; }
+  if (!state.node) { $('range-status').textContent = 'Start the mic first, then press Find my range.'; return; }
+  state.rangeFind = new RangeFinder();
+  state.rangeFind.timer = setTimeout(finishRange, RANGE_MS);
+  $('range-btn').textContent = 'Done';
+  $('range-status').textContent = 'Sing your lowest comfortable note and hold it, then slide slowly up to your highest comfortable note and hold that. No straining.';
+};
+showRange();
+
+// A song chart with many notes outside his range (in every octave): offer the key that fits.
+function showKeyFit() {
+  const el = $('key-fit');
+  if (!el) return;
+  el.textContent = ''; el.hidden = true;
+  if (!myRange || !state.chart || state.exerciseMode) return;
+  const k = state.key || 0;
+  const f = songKeyFit(state.chart.notes.filter((n) => !n.free).map((n) => (n.orig != null ? n.orig : n.midi) + k), myRange);
+  if (!f || f.suggest == null || Math.abs(k + f.suggest) > 12) return;
+  const to = k + f.suggest;
+  el.append(`${Math.round(f.at0 * 100)}% of this chart is outside your range (${rangeNote(myRange.lo)}–${rangeNote(myRange.hi)}). `);
+  const b = document.createElement('button');
+  b.textContent = `Use key ${to > 0 ? '+' : ''}${to}`;
+  b.onclick = () => setKey(to);
+  el.append(b);
+  el.hidden = false;
 }
 
 $('exercise').onchange = (e) => {

@@ -19,7 +19,8 @@ function step(name, file, retry) {
 }
 step('unit', 'unit.mjs', false);
 step('notes', 'notes.mjs', false); // "Make notes from this song"
-step('karaoke', 'karaoke.mjs', false); // the TV karaoke screen's logic (UltraStar read/write, scoring, phone messages)
+step('karaoke', 'karaoke.mjs', false);
+step('range', 'range.mjs', false); // "Find my range": held lowest/highest notes, voice type, fitting keys // the TV karaoke screen's logic (UltraStar read/write, scoring, phone messages)
 step('bench', 'bench.cjs', false);
 step('java', 'java.cjs', false); // the phone app's plain-Java helpers
 step('real-voice', 'real-voice.cjs', false); // real singers (Vocadito, CC BY 4.0); skips unless VOCADITO points at the data
