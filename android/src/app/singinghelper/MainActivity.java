@@ -281,6 +281,22 @@ public class MainActivity extends Activity {
                 }
             }, "sh-tv-acks").start();
         }
+        /** The IPv4 broadcast address of every network interface that is up (not loopback). */
+        private java.util.List<java.net.InetAddress> subnetBroadcasts() {
+            java.util.List<java.net.InetAddress> out = new java.util.ArrayList<>();
+            try {
+                java.util.Enumeration<java.net.NetworkInterface> it = java.net.NetworkInterface.getNetworkInterfaces();
+                while (it != null && it.hasMoreElements()) {
+                    java.net.NetworkInterface ni = it.nextElement();
+                    if (!ni.isUp() || ni.isLoopback()) continue;
+                    for (java.net.InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                        java.net.InetAddress b = ia.getBroadcast();
+                        if (b != null && !out.contains(b)) out.add(b);
+                    }
+                }
+            } catch (Exception ignored) { }
+            return out;
+        }
         /** Asks the home network "any Singing Helper TV there?"; answers go to window.SHTVFound([{name, ip}]) after 1.5 s. */
         @JavascriptInterface public void tvFind() {
             if (!Assets.ownPage(pageHost)) return;
@@ -294,6 +310,11 @@ public class MainActivity extends Activity {
                     long end = System.currentTimeMillis() + 1500;
                     for (int round = 0; round < 3 && System.currentTimeMillis() < end; round++) {
                         s.send(new java.net.DatagramPacket(hello, hello.length, java.net.InetAddress.getByName("255.255.255.255"), TV_PORT));
+                        // also each Wi-Fi network's own broadcast address: 255.255.255.255 follows the default route,
+                        // which is mobile data when the Wi-Fi has no internet, or missing when the phone is the hotspot
+                        for (java.net.InetAddress b : subnetBroadcasts()) {
+                            try { s.send(new java.net.DatagramPacket(hello, hello.length, b, TV_PORT)); } catch (Exception ignored) { }
+                        }
                         long until = Math.min(end, System.currentTimeMillis() + 500);
                         while (System.currentTimeMillis() < until) {
                             byte[] buf = new byte[600];
