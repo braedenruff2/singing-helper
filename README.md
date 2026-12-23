@@ -24,7 +24,7 @@ It was built in one day (24 Oct 2026) in 7 rounds. **Nobody has yet tried it wit
 - **Tuner**: drone reference note, and an optional guide tone that plays the chart melody.
 - **Check my setup** (Microphone panel): starts the mic and shows which mic is used and which are seen (says whether a USB one is there), a live level meter with the peak (too loud / very quiet), the note you hold, Spotify connected or not, the TV's state (phone app), the app version and speaker lag; **Copy report** puts it as plain lines on the clipboard to paste into Notes for the autopilot. Nothing is recorded.
 - **Find my range** (next to the exercises, about a minute): hold your lowest comfortable note, slide up, hold your highest; only held notes count (350 ms, so a crack or breath doesn't). It names the closest voice type (a rough guide), starts every exercise in a key inside that range (Key +/- during an exercise then shifts all of them by the same amount), and when a loaded song chart has 10%+ of its notes outside the range in every octave it offers the key that fits ("Use key −5"). Kept in the browser (`range`).
-- **Practice summary**: % of notes on pitch, flat/sharp tendency, steadiness, vibrato rate and depth on long notes (5.4 Hz / ±38¢ measured on a 5.5 Hz / ±40¢ test), lines to work on. Every summary is saved, and so is a run of 5+ notes when you stop or switch the song or exercise without pressing Y (one record per run); **Progress** shows recent sessions and the trend. An exercise waits while the page is hidden.
+- **Practice summary**: % of notes on pitch, flat/sharp tendency, steadiness, vibrato rate and depth on long notes (5.5-5.8 Hz / ±35¢ measured on a 5.5 Hz / ±40¢ test; drift within a note doesn't count), lines to work on. Every summary is saved, and so is a run of 5+ notes when you stop or switch the song or exercise without pressing Y (one record per run); **Progress** shows recent sessions and the trend. An exercise waits while the page is hidden.
 - **Make notes from this song** (Song pitch section): with the song playing on Spotify in Chrome's web player, press it and share that tab's audio; Live song pitch follows the singer and the notes are written down by the song's position as it plays (skipping back fills in again), then on **Finish notes**, when the song changes, or when the sharing stops they become an UltraStar chart with the synced lyrics spread over them (same note cutting and syllables as `tools/make_chart.py`, in `notes.js`), saved as that song's chart. With synced lyrics, notes far from any sung line (the band in instrumental parts) are left out. Only the pitch numbers are kept, never the sound. Quality is that of Live song pitch (it can pick up an instrument when the voice is quiet); for songs you have as a file, "make notes from your own copy" (Demucs + CREPE) is cleaner. Needs Chrome/Edge on a computer; hidden in the phone app, which can't listen to Spotify's sound. Tests: `notes` (unit), `rec-notes`.
 - **Choose the mic** (settings column, top): a Bluetooth headset, an external/USB mic or the default; remembered (by id, and by name if the browser gives it a new id), used on every Start mic and switched at once while the mic is on; ↻ looks again after plugging one in; a missing mic falls back to the default and says so; a Bluetooth mic gets a note that it adds delay (often 0.1–0.2 s). The phone app also asks once for "Nearby devices" (Android 12+), which Android needs before a Bluetooth headset's mic is offered. Test: `mic-pick`.
 - **Stage view** (full screen; S or Escape to leave) and **keyboard shortcuts**: M mic, S stage view, L loop line, Y summary, D drone, A auto-sync.
@@ -280,6 +280,15 @@ From how the project was built:
 - Keep the README factual; don't invent features or results.
 
 ## Changes by the autopilot
+
+- **23 Dec 2026 (afternoon reviews, tests in `notes.mjs`, `unit.mjs`, e2e `review18`, `review19`, `vibrato-summary`)**:
+  Make notes: slow lines keep their later notes, a pickup sung up to 0.4 s early after a rest starts its line, line
+  breaks never inside a note, Chinese/Japanese/Korean lyrics one character per note. Charts that aren't UTF-8 are
+  read in their `#ENCODING` code page (CP1250 etc.; `decodeText` in lyrics.js, PC page and TV). LRC `[offset:]`
+  no longer merges the lines before the start. Calibration handles Bluetooth lags (speakers up to 750 ms, taps up to
+  700 ms) and the guide tone plays early by the measured delay; Key +/- stops at +-12; a new chart clears the loop.
+  Spotify: a 429 keeps Loop line, a token refused twice logs out, Cancel on the consent page says so. Vibrato rate
+  steady on short notes and on notes that drift (5.4-5.5 Hz on a 5.5 Hz test at any phase).
 
 - **27 Nov 2026 (TV remote and address)**: the remote's play/pause media keys reach the song once per press (the TV
   app hands them to the page: `SHTV.media`), and the address the TV shows (and tells the phone) is its Wi-Fi or
