@@ -216,14 +216,14 @@ function start(song) {
     audio.removeAttribute('src');
     S.clock = { base: 0, at: performance.now() };
   }
-  if (song.melody) melodyStart(); // a click on the remote: the audio may start now
+  if (song.melody && S.melOn) melodyStart(); // a click on the remote: the audio may start now (Melody Off: no stream at all)
 }
 // ---------------------------------------------------------------- the melody of carols and warm-ups (no backing track)
 // A soft tone plays each note of a #MELODY:yes chart, struck at the note's start and fading a little while held, so
 // repeated notes are heard as separate notes. Quiet while paused, between notes, and off the singing screen.
 let mel = null;
 function melodyStart() {
-  if (mel) { if (mel.ctx.state !== 'running') mel.ctx.resume().catch(() => {}); return; } // suspended after the last one
+  if (mel) { mel.ctx.resume().catch(() => {}); return; } // suspended after the last one (always: a suspend may still be on its way)
 
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -286,6 +286,7 @@ function noAudio(song) {
 audio.onerror = () => { if (S.song && S.song.audio && S.screen === 'sing') noAudio(S.song); };
 function togglePause() {
   if (S.screen !== 'sing') return;
+  if (S.song && S.song.audio && !S.clock && audio.ended) { finish(); return; } // in the wait after the audio ended: play would restart it
   S.paused = !S.paused;
   $('paused').hidden = !S.paused;
   if (S.clock) { if (S.paused) S.clock = { base: S.clock.base + (performance.now() - S.clock.at), at: 0 }; else S.clock.at = performance.now(); }
@@ -309,7 +310,7 @@ function moveWords(dir) {
 }
 function stopSong() {
   audio.pause(); S.clock = null; melodyAt(0, true); clearTimeout(endTimer);
-  if (mel && mel.ctx.state === 'running') { // no audio stream left running on the list (silent at once: no old note on resume)
+  if (mel && mel.ctx.state !== 'closed') { // no audio stream left running on the list (silent at once: no old note on resume)
     const now = mel.ctx.currentTime; mel.g.gain.cancelScheduledValues(now); mel.g.gain.setValueAtTime(0, now);
     mel.ctx.suspend().catch(() => {});
   }

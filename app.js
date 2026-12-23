@@ -1185,7 +1185,7 @@ async function onTrackChange(np) {
   // during an exercise leave everything alone; leaving it loads this song's chart, key, offset and lyrics
   if (state.exerciseMode) return;
   newRun();
-  state.ref.hist = []; state.ref.trace = []; state.loop = null; // trace: the last song's song times mean nothing now $('loop').textContent = 'Loop line';
+  state.ref.hist = []; state.ref.trace = []; state.loop = null; $('loop').textContent = 'Loop line'; // trace: the last song's song times mean nothing now
   const savedOff = localStorage.getItem('offset_' + np.id);
   // offsets belong to a song's chart/lyrics; another song's offset would put this one out of sync
   setOffset(num(savedOff));
