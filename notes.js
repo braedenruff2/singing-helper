@@ -108,18 +108,23 @@ export function attachLyrics(notes, lines) {
 }
 
 // When does the singer sing? From synced lyrics: each line with words, from 0.3 s before it starts until it's likely over
-// (its last timed word + 1.5 s, else about 250 ms a letter, at least 4 s; never past the next line), so the long
+// (its last timed word + 1.5 s, or the end of a chart's last note, held "~" notes included, + 0.3 s; else about 250 ms
+// a letter, at least 4 s; never past the next line), so the long
 // instrumental after a line (and "♪" / "(Instrumental)" lines) count as not sung. [[start, end], ...] sorted, merged.
 export function singingWindows(lines) {
   const out = [];
   const ls = (lines || []).filter((l) => l && Number.isFinite(l.t)).slice().sort((a, b) => a.t - b.t);
   ls.forEach((l, i) => {
     const text = sungText(l.text);
-    if (!text) return;
+    // a chart line of held notes only ("~", text '') is still sung: its words carry their end times
+    const held = (l.words || []).filter((w) => Number.isFinite(w.t) && Number.isFinite(w.end) && w.end > w.t);
+    if (!text && !held.length) return;
     const next = ls.slice(i + 1).find((x) => x.t > l.t);
     const limit = Number.isFinite(l.end) && l.end > l.t ? l.end : next ? next.t : l.t + 8000;
     const words = (l.words || []).filter((w) => Number.isFinite(w.t) && sungText(w.text));
-    const guess = words.length ? words[words.length - 1].t + 1500 : l.t + Math.max(4000, text.replace(/\s/g, '').length * 250);
+    const heldEnd = held.length ? Math.max(...held.map((w) => w.end)) + 300 : -Infinity; // chart words: until the last note ends
+    const guess = words.length || held.length ? Math.max(words.length ? words[words.length - 1].t + 1500 : -Infinity, heldEnd)
+      : l.t + Math.max(4000, text.replace(/\s/g, '').length * 250);
     const start = l.t - 300, end = Math.max(l.t + 500, Math.min(limit, guess)) + 200;
     if (out.length && start <= out[out.length - 1][1]) out[out.length - 1][1] = Math.max(out[out.length - 1][1], end);
     else out.push([start, end]);

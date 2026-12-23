@@ -303,14 +303,15 @@ function onRefPitch(midi) {
   ref.pitch = good.length >= 3 ? { midi: good[good.length >> 1] } : null;
   // its place in the song (the lyrics' clock, offset included), to tell singing from the band
   const at = songPos();
-  if (ref.pitch && at != null) ref.pitch.s = at + (state.track ? state.outDelay : 0) + lookAheadMs() - REF_DELAY_MS;
+  const spot = state.track && !state.exerciseMode; // songPos takes the speaker lag off only for Spotify's clock
+  if (ref.pitch && at != null) ref.pitch.s = at + (spot ? state.outDelay : 0) + lookAheadMs() - REF_DELAY_MS;
   if (ref.pitch) ref.trace.push({ wall: now, midi: ref.pitch.midi, s: ref.pitch.s });
   while (ref.trace.length && now - ref.trace[0].wall > PAST_MS + lookAheadMs() + 500) ref.trace.shift();
   // song-time history (without the offset) for auto-sync
   const song = songPos();
   if (song != null && ref.pitch) {
     // the tab capture hears the song before you do (speaker delay, and the look-ahead), so undo that here
-    const early = (state.track ? state.outDelay : 0) + lookAheadMs();
+    const early = (spot ? state.outDelay : 0) + lookAheadMs();
     ref.hist.push({ raw: song - state.offset + early - REF_DELAY_MS, midi: ref.pitch.midi });
     recFrame(song - state.offset + early - REF_DELAY_MS, ref.pitch.midi);
     while (ref.hist.length && ref.hist[ref.hist.length - 1].raw - ref.hist[0].raw > 30000) ref.hist.shift();
@@ -1175,7 +1176,7 @@ async function onTrackChange(np) {
   // during an exercise leave everything alone; leaving it loads this song's chart, key, offset and lyrics
   if (state.exerciseMode) return;
   newRun();
-  state.ref.hist = []; state.loop = null; $('loop').textContent = 'Loop line';
+  state.ref.hist = []; state.ref.trace = []; state.loop = null; // trace: the last song's song times mean nothing now $('loop').textContent = 'Loop line';
   const savedOff = localStorage.getItem('offset_' + np.id);
   // offsets belong to a song's chart/lyrics; another song's offset would put this one out of sync
   setOffset(num(savedOff));

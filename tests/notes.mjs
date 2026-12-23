@@ -98,6 +98,10 @@ check('syllables like make_chart.py', [['singing', 'sing|ing'], ['little', 'lit|
   check('word-timed line: sung until 1.5 s after its last word', sungAt(w, 45400) && !sungAt(w, 46000));
   const long = singingWindows([{ t: 0, end: 20000, text: 'A very long line that is sung slowly over many many seconds' }]);
   check('a long line gets time for its letters (~250 ms each)', sungAt(long, 11000), JSON.stringify(long));
+  // review14: chart lines carry each word's end; a held "~" note (text '') at the end of a line is still sung
+  const chart = singingWindows([{ t: 0, text: 'love', words: [{ t: 0, end: 1000, text: 'love' }, { t: 1000, end: 4000, text: '' }] }, { t: 10000, text: '', words: [{ t: 10000, end: 13000, text: '' }] }]);
+  check('chart: a long held note at the end of a line stays sung to its end', sungAt(chart, 3800) && sungAt(chart, 4250) && !sungAt(chart, 4600), JSON.stringify(chart));
+  check('chart: a line of held notes only (auto-made charts) is sung', sungAt(chart, 12000) && !sungAt(chart, 8000), JSON.stringify(chart));
   check('no lyrics: no windows', singingWindows(null).length === 0 && singingWindows([{ t: 0, text: '♪' }]).length === 0);
   const lrc = parseLrc('[00:01.00]First line\n[00:20.00]Second line\n');
   const wl = singingWindows(lrc);
