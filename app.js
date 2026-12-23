@@ -1,6 +1,6 @@
 import * as sp from './spotify.js';
 import { fetchSyncedLyrics, parseUltraStar } from './lyrics.js';
-import { encodePitch } from './karaoke.js';
+import { encodePitch, duetLines } from './karaoke.js';
 import { melodyPitch, resetMelody } from './melody.js';
 import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
 import { RangeFinder, voiceType, exerciseKey, songKeyFit, loadRange, noteName as rangeNote } from './range.js';
@@ -276,8 +276,17 @@ const heardDelay = () => (state.track ? state.outDelay + lookAheadMs() : 0);
 // line), so it isn't drawn or used as the note to match. No synced lyrics (or no song clock): everything counts.
 const lyricLines = () => (state.chart && state.chart.lines && state.chart.lines.some((l) => l.text) && state.chart.lines) || state.lyrics;
 const winCache = new WeakMap();
+// a duet chart: the song pitch counts while EITHER singer sings (the chart object only holds his part's lines)
+const duetCache = new WeakMap();
+function voiceLines() {
+  const c = state.chart, lines = lyricLines();
+  if (!c || lines !== c.lines || !(c.parts > 1) || !c.src) return lines;
+  let d = duetCache.get(c);
+  if (!d) { try { d = duetLines(c.src, c); } catch (_) { d = c.lines; } duetCache.set(c, d); }
+  return d;
+}
 function refSung(s) {
-  const lines = lyricLines();
+  const lines = voiceLines();
   if (s == null || !lines || !lines.length) return true;
   let w = winCache.get(lines);
   if (!w) { w = singingWindows(lines); winCache.set(lines, w); }
@@ -1836,4 +1845,5 @@ $('setup-copy').onclick = async () => {
 };
 
 window.__state = state; // handy for debugging in the console
+window.__voice = { sung: refSung }; // for the tests (tests/e2e/review14.cjs)
 window.__tv = { link: tvLink, feed: tvFeed }; // for the tests (tests/e2e/review13.cjs)
