@@ -23,7 +23,7 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   await p.keyboard.press('ArrowDown');
   check('down moves to the next song', await p.evaluate(() => document.activeElement.dataset.i === '1'));
   await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowUp');
-  check('up from the first song reaches the settings buttons', await p.evaluate(() => document.activeElement.id === 'lag'));
+  check('up from the first song reaches the settings buttons (the last one, Melody)', await p.evaluate(() => document.activeElement.id === 'mel'));
   check('status says the phone mic is not connected', /not connected/.test(await p.textContent('#status')), await p.textContent('#status'));
   await p.keyboard.press('ArrowDown');
 
