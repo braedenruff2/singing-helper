@@ -1,0 +1,64 @@
+#TITLE:Jingle Bells (chorus)
+#ARTIST:Traditional (public domain)
+#BPM:120
+#GAP:2000
+#MELODY:yes
+: 0 3 4 Jin
+: 4 3 4 gle 
+: 8 7 4 bells, 
+: 16 3 4 jin
+: 20 3 4 gle 
+: 24 7 4 bells, 
+- 32
+: 34 3 4 Jin
+: 38 3 7 gle 
+: 42 5 0 all 
+: 48 1 2 the 
+: 50 15 4 way! 
+- 66
+: 68 3 5 Oh 
+: 72 3 5 what 
+: 76 5 5 fun 
+: 82 1 5 it 
+: 84 3 5 is 
+: 88 3 4 to 
+: 92 3 4 ride 
+: 96 1 4 in 
+: 98 1 4 a 
+- 100
+: 102 3 4 one 
+: 106 3 2 horse 
+: 110 3 2 o
+: 114 3 4 pen 
+: 118 7 2 sleigh, 
+: 126 7 7 hey! 
+- 134
+: 136 3 4 Jin
+: 140 3 4 gle 
+: 144 7 4 bells, 
+: 152 3 4 jin
+: 156 3 4 gle 
+: 160 7 4 bells, 
+- 168
+: 170 3 4 Jin
+: 174 3 7 gle 
+: 178 5 0 all 
+: 184 1 2 the 
+: 186 15 4 way! 
+- 202
+: 204 3 5 Oh 
+: 208 3 5 what 
+: 212 5 5 fun 
+: 218 1 5 it 
+: 220 3 5 is 
+: 224 3 4 to 
+: 228 3 4 ride 
+: 232 1 4 in 
+: 234 1 4 a 
+- 236
+: 238 3 7 one 
+: 242 3 7 horse 
+: 246 3 5 o
+: 250 3 2 pen 
+: 254 15 0 sleigh. 
+E

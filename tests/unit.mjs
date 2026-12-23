@@ -2,6 +2,7 @@
 //   node tests/unit.mjs
 import { parseLrc, parseUltraStar, fetchSyncedLyrics } from '../lyrics.js';
 import { readFileSync } from 'fs';
+import { createRequire } from 'module';
 
 let fails = 0;
 const check = (label, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${detail !== undefined ? '  (' + detail + ')' : ''}`); if (!ok) fails++; };
@@ -193,6 +194,31 @@ const np = { name: 'Song', firstArtist: 'Artist', album: 'Album', durationMs: 20
 {
   const { result } = await withFetch((u) => (u.includes('/get?') ? json({ syncedLyrics: '[ar:x]\nno timed lines' }) : json([])), () => fetchSyncedLyrics(np));
   check('LRCLIB: lyrics with no timed lines -> null (not an empty list)', result === null, JSON.stringify(result));
+}
+
+{
+  // built-in carols (examples/carol-*.txt, written by tools/make-carols.cjs): files match the script, every chart
+  // parses with words on every line, a melody flag, a singable range, and phrases a singer can breathe between
+  const { CAROLS, chart } = createRequire(import.meta.url)('../tools/make-carols.cjs');
+  check('carols: 4 or more', CAROLS.length >= 4, CAROLS.length);
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  for (const c of CAROLS) {
+    const txt = readFileSync(new URL('../examples/' + c.file, import.meta.url), 'utf8');
+    check(`${c.file}: matches tools/make-carols.cjs (run it after editing)`, txt === chart(c));
+    const u = parseUltraStar(txt);
+    const midis = u.notes.map((n) => n.midi);
+    const span = Math.max(...midis) - Math.min(...midis);
+    check(`${c.file}: melody flag, title, notes`, u.melody === true && u.title === c.title && u.notes.length >= 20, JSON.stringify({ m: u.melody, t: u.title, n: u.notes.length }));
+    check(`${c.file}: one lyric line per written line, each with words`, u.lines.length === c.lines.length && u.lines.every((l) => /[a-z]/i.test(l.text)), u.lines.map((l) => l.text).join(' | '));
+    check(`${c.file}: range under an octave and a half (${span} semitones)`, span <= 18 && Math.min(...midis) >= 55 && Math.max(...midis) <= 79);
+    check(`${c.file}: notes don't overlap, none shorter than 80 ms`, u.notes.every((n, i) => n.dur >= 80 && (i === 0 || n.t >= u.notes[i - 1].t + u.notes[i - 1].dur - 1e-6)));
+    check(`${c.file}: listed in the exercise menu and the offline cache`, html.includes(`value="examples/${c.file}"`) && sw.includes(`'examples/${c.file}'`));
+  }
+  const plain = parseUltraStar(readFileSync(new URL('../examples/warmup-scale.txt', import.meta.url), 'utf8'));
+  check('no #MELODY: no melody flag', !('melody' in plain));
+  const sn = parseUltraStar(readFileSync(new URL('../examples/carol-silent-night.txt', import.meta.url), 'utf8'));
+  check('Silent Night: words read as sung', sn.lines[0].text === 'Silent night,' && sn.lines[7].text === 'Sleep in heavenly peace.', sn.lines.map((l) => l.text).join(' | '));
 }
 
 console.log(fails ? `unit: ${fails} FAILED` : 'unit: passed');

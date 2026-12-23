@@ -30,6 +30,7 @@ It was built in one day (24 Oct 2026) in 7 rounds. **Nobody has yet tried it wit
 - **Stage view** (full screen; S or Escape to leave) and **keyboard shortcuts**: M mic, S stage view, L loop line, Y summary, D drone, A auto-sync.
 - **Phone layout**, **installable** from Chrome/Edge, works **offline** (Spotify and lyrics still need the internet).
 - **Exercises**: pick one from the **Exercise** list (major scale warm-up, arpeggios, long held notes, and **Hear it, sing it back**: the page plays a note, then you sing it back on your own; outlined notes are for listening and aren't scored, so it trains pitch matching rather than singing along; **Hear two notes, sing them back** does the same with intervals): it starts 2 s later on its own clock, also while Spotify is connected (the song's chart, key and offset are left alone and come back when you pick "—"). The files are in `examples/` and also load with **Start clock** and no Spotify.
+- **Christmas carols** (in the Exercise list, own group): Silent Night, Jingle Bells (chorus), Deck the Halls and We Wish You a Merry Christmas, first verse, public-domain tunes and words written as charts by `tools/make-carols.cjs` (`#MELODY:yes`). There's no backing track: the guide tone plays the melody, ticked for the carol only (not saved as your setting, unticked again when you leave it, unless you changed it yourself meanwhile); headphones keep the mic from hearing it. Words show like a song's lyrics; scored and summarised like any exercise.
 - **Chart generator** `tools/make_chart.py`: Demucs vocal separation → CREPE pitch → notes → LRCLIB lyrics spread over the notes, with syllable splitting (sing-ing, lit-tle, mo-ther). Recovered every note exactly on a test vocal.
 
 ## Half-built, untested or limited
@@ -223,7 +224,7 @@ and lets you seek), scores kept anywhere but the TV, the home-lab hosting.
 | `karaoke.js` | UltraStar read/write, karaoke scoring, lyric line on screen, phone -> TV messages |
 | `android-tv/`, `tools/build-tv-apk.sh` | The Fire TV app (WebView, phone pitch on UDP 47321, song uploads on 47322) |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Offline/installable app (network-first cache) |
-| `examples/` | Exercise charts: scale warm-up, arpeggios, sustain |
+| `examples/` | Exercise charts: scale warm-up, arpeggios, sustain, echo, and the carols (`carol-*.txt`, made by `tools/make-carols.cjs`) |
 | `tools/make_chart.py`, `tools/server.py`, `tools/requirements.txt` | Chart generator and local server with POST `/api/chart` (listens on 127.0.0.1 only) |
 | `tests/run-all.cjs`, `tests/unit.mjs`, `tests/bench.cjs`, `tests/e2e/` | Test runner, unit tests, benchmark and browser tests (with WAV fixtures) |
 

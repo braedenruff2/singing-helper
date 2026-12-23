@@ -1,0 +1,81 @@
+#TITLE:Deck the Halls
+#ARTIST:Traditional (public domain)
+#BPM:110
+#GAP:2000
+#MELODY:yes
+: 0 5 7 Deck 
+: 6 1 5 the 
+: 8 3 4 halls 
+: 12 3 2 with 
+: 16 3 0 boughs 
+: 20 3 2 of 
+: 24 3 4 hol
+: 28 3 0 ly, 
+- 32
+: 34 1 2 Fa 
+: 36 1 4 la 
+: 38 1 5 la 
+: 40 1 2 la 
+: 42 5 4 la, 
+: 48 1 2 la 
+: 50 3 0 la 
+: 54 3 -1 la 
+: 58 7 0 la! 
+- 66
+: 68 5 7 'Tis 
+: 74 1 5 the 
+: 76 3 4 sea
+: 80 3 2 son 
+: 84 3 0 to 
+: 88 3 2 be 
+: 92 3 4 jol
+: 96 3 0 ly, 
+- 100
+: 102 1 2 Fa 
+: 104 1 4 la 
+: 106 1 5 la 
+: 108 1 2 la 
+: 110 5 4 la, 
+: 116 1 2 la 
+: 118 3 0 la 
+: 122 3 -1 la 
+: 126 7 0 la! 
+- 134
+: 136 5 2 Don't 
+: 142 1 4 we 
+: 144 3 5 now 
+: 148 3 2 our 
+: 152 5 4 gay 
+: 158 1 5 ap
+: 160 3 7 par
+: 164 3 2 el, 
+- 168
+: 170 1 4 Fa 
+: 172 1 6 la 
+: 174 3 7 la, 
+: 178 1 9 la 
+: 180 1 11 la 
+: 182 3 12 la, 
+: 186 3 11 la 
+: 190 3 9 la 
+: 194 7 7 la! 
+- 202
+: 204 5 7 Troll 
+: 210 1 5 the 
+: 212 3 4 an
+: 216 3 2 cient 
+: 220 3 0 Yule
+: 224 3 2 tide 
+: 228 3 4 car
+: 232 3 0 ol, 
+- 236
+: 238 1 9 Fa 
+: 240 1 9 la 
+: 242 1 9 la 
+: 244 1 9 la 
+: 246 5 7 la, 
+: 252 1 5 la 
+: 254 3 4 la 
+: 258 3 2 la 
+: 262 7 0 la! 
+E
