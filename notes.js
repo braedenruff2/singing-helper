@@ -140,13 +140,9 @@ export function sungAt(win, t) {
 
 // With synced lyrics, a note far from any sung line is the band (Live song pitch can't tell in instrumental parts).
 export function keepSung(notes, lines) {
-  const ls = (lines || []).filter((l) => sungText(l.text));
-  if (!ls.length) return notes;
-  return notes.filter((n) => ls.some((l, i) => {
-    const next = (lines || []).find((x) => x.t > l.t);
-    const end = l.end != null ? l.end : next ? next.t : l.t + 8000;
-    return n.s >= l.t - 400 && n.s < end + 200;
-  }));
+  const win = singingWindows(lines);
+  if (!win.length) return notes;
+  return notes.filter((n) => sungAt(win, n.s));
 }
 
 const clean = (s) => String(s || '').replace(/[\r\n#:]/g, ' ').trim();
