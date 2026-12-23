@@ -104,8 +104,10 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
 
   // 6. offsets are per song: B's offset doesn't carry over to C, and comes back with B
   await p.$eval('#offset', (el) => { el.value = '300'; el.dispatchEvent(new Event('input')); });
+  await p.evaluate(() => { window.__state.loop = { start: 1000, end: 4000 }; document.getElementById('loop').textContent = 'Stop loop'; }); // a loop running
   sp.id = 'trkC'; sp.name = 'Song C';
   await p.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkC', null, { timeout: 5000 });
+  check('a new song: the loop is gone and its button says "Loop line" again (23 Dec regression)', (await p.evaluate(() => window.__state.loop)) === null && (await p.textContent('#loop')) === 'Loop line', await p.textContent('#loop'));
   check('a new song starts at offset 0', (await p.evaluate(() => window.__state.offset)) === 0 && (await p.textContent('#offset-v')) === '0');
   sp.id = 'trkB'; sp.name = 'Song B';
   await p.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkB', null, { timeout: 5000 });

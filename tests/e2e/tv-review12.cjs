@@ -44,6 +44,17 @@ test('tv-review12', async ({ newPage, url, check, sleep }) => {
   await sleep(lag + 600);
   check('... then the score', (await p.evaluate(() => SHTV.state().screen)) === 'done');
   await p.keyboard.press('Escape'); await sleep(150);
+  // OK pressed in that wait: straight to the score (play on ended audio would restart the song, then cut it off)
+  await p.click('#songs button[data-i="1"]');
+  await p.waitForSelector('#sing:not([hidden])');
+  await p.waitForFunction(() => !document.getElementById('audio').paused, null, { timeout: 5000 });
+  // the audio reaches its end (a served test file can't be seeked, so the element is told it ended)
+  await p.evaluate(() => { const a = document.getElementById('audio'); a.pause(); Object.defineProperty(a, 'ended', { configurable: true, get: () => true }); a.dispatchEvent(new Event('ended')); });
+  await p.keyboard.press('Enter');
+  await sleep(50);
+  check('OK during the end wait: the score at once, the song not restarted', (await p.evaluate(() => SHTV.state().screen)) === 'done' && await p.evaluate(() => document.getElementById('audio').paused));
+  await p.evaluate(() => { delete document.getElementById('audio').ended; });
+  await p.keyboard.press('Escape'); await sleep(150);
 
   // carol: melody plays; Back suspends its AudioContext; the next carol resumes it
   const titles = await p.$$eval('#songs .t', (e) => e.map((x) => x.textContent));
@@ -74,6 +85,7 @@ test('tv-review12', async ({ newPage, url, check, sleep }) => {
   await p.waitForSelector('#sing:not([hidden])');
   await p.waitForFunction(() => SHTV.state().t > 2400, null, { timeout: 6000 });
   check('melody off: the carol runs (words) with no tone', await p.evaluate(() => window.__melody == null && /\S/.test(document.querySelector('#line').textContent)));
+  check('melody off: its audio stream isn\'t even resumed', (await p.evaluate(() => SHTV.state().mel)) === 'suspended');
   await p.keyboard.press('Escape'); await sleep(150);
   await p.click('#mel');
   await p.focus(`#songs button[data-i="${carol}"]`); await p.keyboard.press('Enter');
