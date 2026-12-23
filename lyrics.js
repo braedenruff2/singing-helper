@@ -170,5 +170,7 @@ export function parseUltraStar(text, opts = {}) {
   // "#ECHO:yes" (Singing Helper's own exercises): freestyle notes are played for you to hear, then you sing them back
   const echo = /^(yes|1|true)$/i.test(head.ECHO || '');
   if (echo) for (const n of out) if (n.free) n.listen = true;
-  return { title: head.TITLE, artist: head.ARTIST, notes: out, lines: lyricLines, parts, part: want, partNames, echo };
+  // "#MELODY:yes" (the built-in carols): no backing track, so the page plays the melody as the guide tone by default
+  const melody = /^(yes|1|true)$/i.test(head.MELODY || '');
+  return { title: head.TITLE, artist: head.ARTIST, notes: out, lines: lyricLines, parts, part: want, partNames, echo, ...(melody ? { melody } : {}) };
 }

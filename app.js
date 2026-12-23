@@ -1364,7 +1364,18 @@ async function startExercise(file) {
   state.exHiddenAt = document.hidden ? performance.now() : null;
   state.offset = 0; $('offset').value = 0; $('offset-v').textContent = '0'; // not saved: the song keeps its offset
   $('clock').textContent = 'Stop exercise';
-  $('us-status').textContent = `Exercise: “${chart.title}” (${chart.notes.length} notes). ${chart.echo ? 'Listen to each outlined note, then sing it back' : 'Sing along'}; Y for the summary. Pick “—” to go back to the song.`;
+  autoGuide(!!chart.melody);
+  const how = chart.echo ? 'Listen to each outlined note, then sing it back'
+    : chart.melody ? `Sing along with the melody${state.guideAuto ? ' (guide tone on for this song; untick “guide tone” under Tuner to sing alone; headphones keep the mic from hearing it)' : ''}`
+      : 'Sing along';
+  $('us-status').textContent = `${chart.melody ? 'Carol' : 'Exercise'}: “${chart.title}” (${chart.notes.length} notes). ${how}; Y for the summary. Pick “—” to go back to the song.`;
+}
+// Carols (#MELODY:yes charts) have no song to sing with, so the guide tone plays their melody: ticked for the carol
+// only, never saved as his setting, and unticked again when he leaves it (unless he ticked or unticked it himself)
+function autoGuide(on) {
+  const g = $('guide');
+  if (on && !g.checked) { g.checked = true; state.guideAuto = true; }
+  else if (!on && state.guideAuto) { g.checked = false; state.guideAuto = false; }
 }
 
 function leaveExercise() {
@@ -1373,6 +1384,7 @@ function leaveExercise() {
   newRun(); // still on the exercise's chart and clock: it goes into Progress as it stands
   state.exerciseMode = false;
   $('exercise').value = '';
+  autoGuide(false);
   const pre = state.preExercise || { chart: null, key: 0, offset: 0, clock: null };
   state.preExercise = null;
   state.exFit = null;
@@ -1553,6 +1565,7 @@ const PREF_IDS = ['fold', 'smooth', 'guide', 'gate', 'drone-note', 'ahead', 'ahe
 function savePrefs() {
   const p = {};
   for (const id of PREF_IDS) { const el = $(id); p[id] = el.type === 'checkbox' ? el.checked : el.value; }
+  if (state.guideAuto) p.guide = false; // ticked by a carol, not by him
   try { localStorage.setItem('prefs', JSON.stringify(p)); } catch (_) { /* ignore */ }
 }
 try {
@@ -1564,6 +1577,7 @@ try {
   }
   foldOn = $('fold').checked;
 } catch (_) { /* ignore */ }
+$('guide').addEventListener('change', () => { state.guideAuto = false; }); // his own choice from now on (before savePrefs)
 for (const id of PREF_IDS) $(id).addEventListener('change', savePrefs);
 // ---------------------------------------------------------------- phone app (android/: the same page in a WebView)
 // ---------------------------------------------------------------- karaoke on the TV (phone app only)

@@ -1,0 +1,39 @@
+#TITLE:We Wish You a Merry Christmas
+#ARTIST:Traditional (public domain)
+#BPM:140
+#GAP:2000
+#MELODY:yes
+: 0 3 7 We 
+: 4 3 12 wish 
+: 8 1 12 you 
+: 10 1 14 a 
+: 12 1 12 mer
+: 14 1 11 ry 
+: 16 3 9 Christ
+: 20 3 9 mas, 
+- 24
+: 26 3 9 we 
+: 30 3 14 wish 
+: 34 1 14 you 
+: 36 1 16 a 
+: 38 1 14 mer
+: 40 1 12 ry 
+: 42 3 11 Christ
+: 46 3 7 mas, 
+- 50
+: 52 3 7 we 
+: 56 3 16 wish 
+: 60 1 16 you 
+: 62 1 17 a 
+: 64 1 16 mer
+: 66 1 14 ry 
+: 68 3 12 Christ
+: 72 3 9 mas 
+- 76
+: 78 1 7 and 
+: 80 1 7 a 
+: 82 3 9 hap
+: 86 3 14 py 
+: 90 3 11 New 
+: 94 7 12 Year! 
+E
