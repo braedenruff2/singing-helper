@@ -1,6 +1,7 @@
 // Unit tests for notes.js ("Make notes from this song": song pitch frames -> UltraStar chart). Node only.
 //   node tests/notes.mjs
-import { framesToNotes, syllables, attachLyrics, keepSung, chartFromFrames, STEP_MS, sungText } from '../notes.js';
+import { framesToNotes, syllables, attachLyrics, keepSung, chartFromFrames, STEP_MS, sungText, singingWindows, sungAt } from '../notes.js';
+import { parseLrc } from '../lyrics.js';
 import { parseUltraStar } from '../lyrics.js';
 
 let fails = 0;
@@ -84,6 +85,23 @@ check('syllables like make_chart.py', [['singing', 'sing|ing'], ['little', 'lit|
   check('keepSung: notes in a "♪" stretch are the band, dropped', JSON.stringify(keepSung(notes, lines).map((n) => n.s)) === '[1000]', JSON.stringify(keepSung(notes, lines)));
   const at = attachLyrics(notes, lines);
   check('attachLyrics: no "♪" syllable on a note', at.texts.every((x) => !/♪/.test(x)) && at.lineStarts.length === 1, JSON.stringify(at));
+}
+{
+  // Live song pitch voicing from the lyrics: a line, then a 20 s guitar solo, "♪", "(Instrumental)", a word-timed line
+  const lines = [{ t: 1000, end: 5000, text: 'Hello there' }, { t: 5000, end: 30000, text: 'And again' }, { t: 30000, end: 40000, text: '♪' },
+    { t: 40000, end: 43000, text: '(Instrumental)' }, { t: 43000, end: 48000, text: 'Last line', words: [{ t: 43000, text: 'Last ' }, { t: 44000, text: 'line' }] }];
+  const w = singingWindows(lines);
+  check('sung from 0.3 s before a line', sungAt(w, 800) && !sungAt(w, 600), JSON.stringify(w));
+  check('the next line straight after: still sung', sungAt(w, 5100) && sungAt(w, 8500));
+  check('the long instrumental after a line: not sung (from ~4 s into a short line)', !sungAt(w, 10000) && !sungAt(w, 25000));
+  check('"♪" and "(Instrumental)" lines: not sung', !sungAt(w, 35000) && !sungAt(w, 41000));
+  check('word-timed line: sung until 1.5 s after its last word', sungAt(w, 45400) && !sungAt(w, 46000));
+  const long = singingWindows([{ t: 0, end: 20000, text: 'A very long line that is sung slowly over many many seconds' }]);
+  check('a long line gets time for its letters (~250 ms each)', sungAt(long, 11000), JSON.stringify(long));
+  check('no lyrics: no windows', singingWindows(null).length === 0 && singingWindows([{ t: 0, text: '♪' }]).length === 0);
+  const lrc = parseLrc('[00:01.00]First line\n[00:20.00]Second line\n');
+  const wl = singingWindows(lrc);
+  check('LRCLIB lines: the 19 s gap after a short line is not sung', sungAt(wl, 2000) && !sungAt(wl, 12000) && sungAt(wl, 20000), JSON.stringify(wl));
 }
 console.log(fails ? `notes: ${fails} FAILED` : 'notes: passed');
 process.exit(fails ? 1 : 0);
