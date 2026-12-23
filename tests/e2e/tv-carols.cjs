@@ -21,8 +21,16 @@ test('tv-carols', async ({ newPage, url, check, sleep }) => {
   const m4 = await p.evaluate(() => window.__melody);
   check('then E4 on "night" (the 4th note)', m4 && m4.midi === 64 && m4.i === 3, JSON.stringify(m4));
   check('words on screen', /Si/.test(await p.textContent('#line')), await p.textContent('#line'));
-  await p.keyboard.press('Enter'); await sleep(200); // pause
-  check('paused: melody silent', await p.evaluate(() => SHTV.state().paused && window.__melody == null));
+  // Home on the remote hides the page: it pauses, and no frame comes after that to quiet the melody, so the pause
+  // itself must (checked in the same task, before any frame)
+  const quiet = await p.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    const r = SHTV.state().paused && window.__melody == null;
+    delete document.hidden;
+    return r;
+  });
+  check('hidden (Home): paused and the melody quiet at once', quiet);
   await p.keyboard.press('Enter'); await sleep(250); // play
   check('playing again: melody back', await p.evaluate(() => window.__melody != null && window.__melody.midi === 64));
   await p.keyboard.press('Escape'); await sleep(200); // Back to the list
