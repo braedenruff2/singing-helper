@@ -53,6 +53,10 @@ test('review9', async ({ url, newPage, check, sleep }) => {
   // back on the looped song: it seeks
   playing = 'trk_a';
   await p.waitForFunction(() => window.__state.track && window.__state.track.id === 'trk_a', null, { timeout: 10000 }).catch(() => {});
+  // a poll sent before the switch can still answer trk_b after this; the change back to trk_a would then clear the
+  // loop set below (rare flake, 23 Dec): wait one more poll and check again
+  await sleep(1700);
+  await p.waitForFunction(() => window.__state.track && window.__state.track.id === 'trk_a', null, { timeout: 10000 }).catch(() => {});
   await loopAt();
   const t0 = Date.now();
   while (!seeks.length && Date.now() - t0 < 3000) await sleep(50);
