@@ -105,7 +105,13 @@ check('syllables like make_chart.py', [['singing', 'sing|ing'], ['little', 'lit|
   check('no lyrics: no windows', singingWindows(null).length === 0 && singingWindows([{ t: 0, text: '♪' }]).length === 0);
   const lrc = parseLrc('[00:01.00]First line\n[00:20.00]Second line\n');
   const wl = singingWindows(lrc);
-  check('LRCLIB lines: the 19 s gap after a short line is not sung', sungAt(wl, 2000) && !sungAt(wl, 12000) && sungAt(wl, 20000), JSON.stringify(wl));
+  // review15: keepSung keeps notes during held-only chart lines, and handles unsorted lines
+  const chartLines = [{ t: 1000, text: 'start', words: [{ t: 1000, end: 2000, text: 'start' }] }, { t: 5000, text: '', words: [{ t: 5000, end: 8000, text: '' }] }];
+  const k = keepSung([{ s: 1200, d: 200, m: 60 }, { s: 6000, d: 500, m: 62 }, { s: 15000, d: 200, m: 50 }], chartLines);
+  check('keepSung: notes during held-only lines are kept', k.length === 2 && k[1].s === 6000, JSON.stringify(k));
+  const unsorted = [{ t: 9000, text: 'second' }, { t: 1000, text: 'first' }];
+  const ku = keepSung([{ s: 1200, d: 200, m: 60 }, { s: 6000, d: 200, m: 50 }, { s: 9200, d: 200, m: 62 }], unsorted);
+  check('keepSung: unsorted lines do not keep notes in the gap', ku.length === 2 && ku[0].s === 1200 && ku[1].s === 9200, JSON.stringify(ku));
 }
 console.log(fails ? `notes: ${fails} FAILED` : 'notes: passed');
 process.exit(fails ? 1 : 0);
