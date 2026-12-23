@@ -3,6 +3,7 @@
 // - the melody's AudioContext kept running after a carol (Back, end): now suspended, and resumed for the next one
 // - a song with audio went to the score the moment the audio ended, dropping the last pitch (it arrives Mic delay later)
 // - warm-ups on the TV had no sound at all: the TV now plays their notes like the carols' melody
+// - and a "Melody: On/Off" button (kept) to sing without the TV's tone
 //   node tests/e2e/tv-review12.cjs
 const { test } = require('./lib.cjs');
 // P1 sings 0.3-0.6 s, P2 3.3-3.6 s (BPM 300 = 50 ms beats, #GAP 300); no audio, so it runs on the clock
@@ -37,7 +38,7 @@ test('tv-review12', async ({ newPage, url, check, sleep }) => {
   await p.click('#songs button[data-i="1"]');
   await p.waitForSelector('#sing:not([hidden])');
   await p.waitForFunction(() => !document.getElementById('audio').paused, null, { timeout: 5000 });
-  const lag = await p.evaluate(() => { document.getElementById('audio').dispatchEvent(new Event('ended')); return Number(localStorage.getItem('shtv.lag')) || 120; });
+  const lag = await p.evaluate(() => { document.getElementById('audio').dispatchEvent(new Event('ended')); return Number(localStorage.getItem('tv_lag')) || 120; });
   await sleep(60);
   check('audio ended: still on the singing screen for the last pitch', (await p.evaluate(() => SHTV.state().screen)) === 'sing');
   await sleep(lag + 600);
@@ -63,5 +64,20 @@ test('tv-review12', async ({ newPage, url, check, sleep }) => {
   check('warm-up: its notes are played', await p.evaluate(() => window.__melody != null), titles[warm]);
   await p.waitForFunction(() => SHTV.state().mel === 'running', null, { timeout: 2000 }).catch(() => {});
   check('warm-up: melody context resumed', (await p.evaluate(() => SHTV.state().mel)) === 'running');
+  await p.keyboard.press('Escape'); await sleep(150);
+
+  // Melody: Off (a button by Mic delay, kept): a carol then plays no tone; On again brings it back
+  check('melody button says On', (await p.textContent('#mel')) === 'Melody: On' && (await p.getAttribute('#mel', 'aria-pressed')) === 'true');
+  await p.click('#mel');
+  check('... Off after a press, kept for next time', (await p.textContent('#mel')) === 'Melody: Off' && (await p.evaluate(() => localStorage.getItem('tv_melody'))) === 'false');
+  await p.focus(`#songs button[data-i="${carol}"]`); await p.keyboard.press('Enter');
+  await p.waitForSelector('#sing:not([hidden])');
+  await p.waitForFunction(() => SHTV.state().t > 2400, null, { timeout: 6000 });
+  check('melody off: the carol runs (words) with no tone', await p.evaluate(() => window.__melody == null && /\S/.test(document.querySelector('#line').textContent)));
+  await p.keyboard.press('Escape'); await sleep(150);
+  await p.click('#mel');
+  await p.focus(`#songs button[data-i="${carol}"]`); await p.keyboard.press('Enter');
+  await p.waitForFunction(() => window.__melody != null, null, { timeout: 6000 }).catch(() => {});
+  check('melody on again: the tone is back', await p.evaluate(() => window.__melody != null));
   await p.keyboard.press('Escape');
 });

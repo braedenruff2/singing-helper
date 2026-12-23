@@ -21,7 +21,8 @@ const NATIVE = window.SHTVAndroid || null;
 
 const S = {
   songs: [], song: null, chart: null, scorer: null, screen: 'library',
-  pitchOn: store.get('pitch', true), level: store.get('level', 'normal'), lag: store.get('lag', 120),
+  pitchOn: store.get('pitch', true), melOn: store.get('melody', true), // melOn: the TV plays carols' and warm-ups' notes
+  level: store.get('level', 'normal'), lag: store.get('lag', 120),
   clock: null,  // {base, at}: song ms at performance.now() = at (no audio, or between audio updates)
   paused: false, trail: [], raw: [], lastSeq: null, phone: null, lastMsg: 0, ended: false,
 };
@@ -170,9 +171,13 @@ function controls() {
   $('pitch').setAttribute('aria-pressed', String(S.pitchOn));
   $('level').textContent = 'Level: ' + S.level[0].toUpperCase() + S.level.slice(1);
   $('lag').textContent = 'Mic delay: ' + S.lag + ' ms';
+  $('mel').textContent = 'Melody: ' + (S.melOn ? 'On' : 'Off');
+  $('mel').setAttribute('aria-pressed', String(S.melOn));
 }
 $('pitch').onclick = () => { S.pitchOn = !S.pitchOn; store.set('pitch', S.pitchOn); controls(); status(); };
 $('level').onclick = () => { const k = Object.keys(LEVELS); S.level = k[(k.indexOf(S.level) + 1) % k.length]; store.set('level', S.level); controls(); };
+// Melody off: sing a carol or warm-up without the TV's tone (also if the phone's mic picks the tone up and scores it)
+$('mel').onclick = () => { S.melOn = !S.melOn; store.set('melody', S.melOn); controls(); };
 $('lag').onclick = () => { const i = LAGS.findIndex((x) => x > S.lag); S.lag = LAGS[i < 0 ? 0 : i]; store.set('lag', S.lag); controls(); }; // also from a measured value between steps
 
 // ---------------------------------------------------------------- singing
@@ -232,7 +237,7 @@ function melodyStart() {
 }
 function melodyAt(t, off) {
   if (!mel) return;
-  const on = !off && S.screen === 'sing' && S.song && S.song.melody && !S.paused && !S.ended;
+  const on = !off && S.melOn && S.screen === 'sing' && S.song && S.song.melody && !S.paused && !S.ended;
   const n = on ? S.chart.notes.find((x) => t >= x.t && t < x.t + x.dur) : null;
   const now = mel.ctx.currentTime;
   if (!n) { if (mel.k !== -1) { mel.g.gain.cancelScheduledValues(now); mel.g.gain.setTargetAtTime(0, now, 0.03); mel.k = -1; window.__melody = null; } return; }

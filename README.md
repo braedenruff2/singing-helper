@@ -30,7 +30,7 @@ It was built in one day (24 Oct 2026) in 7 rounds. **Nobody has yet tried it wit
 - **Stage view** (full screen; S or Escape to leave) and **keyboard shortcuts**: M mic, S stage view, L loop line, Y summary, D drone, A auto-sync.
 - **Phone layout**, **installable** from Chrome/Edge, works **offline** (Spotify and lyrics still need the internet).
 - **Exercises**: pick one from the **Exercise** list (major scale warm-up, arpeggios, long held notes, and **Hear it, sing it back**: the page plays a note, then you sing it back on your own; outlined notes are for listening and aren't scored, so it trains pitch matching rather than singing along; **Hear two notes, sing them back** does the same with intervals): it starts 2 s later on its own clock, also while Spotify is connected (the song's chart, key and offset are left alone and come back when you pick "—"). The files are in `examples/` and also load with **Start clock** and no Spotify.
-- **Christmas carols** (in the Exercise list, own group): Silent Night, Jingle Bells (chorus), Deck the Halls and We Wish You a Merry Christmas, first verse, public-domain tunes and words written as charts by `tools/make-carols.cjs` (`#MELODY:yes`). There's no backing track: the guide tone plays the melody, ticked for the carol only (not saved as your setting, unticked again when you leave it, unless you changed it yourself meanwhile); headphones keep the mic from hearing it. Words show like a song's lyrics; scored and summarised like any exercise.
+- **Christmas carols** (in the Exercise list, own group): Silent Night, Jingle Bells (chorus), Deck the Halls, We Wish You a Merry Christmas, Joy to the World and O Come, All Ye Faithful, first verse, public-domain tunes and words written as charts by `tools/make-carols.cjs` (Joy, O Come and Silent Night checked note for note against the Mutopia Project's CC0 engravings) (`#MELODY:yes`). There's no backing track: the guide tone plays the melody, ticked for the carol only (not saved as your setting, unticked again when you leave it, unless you changed it yourself meanwhile); headphones keep the mic from hearing it. Words show like a song's lyrics; scored and summarised like any exercise.
 - **Chart generator** `tools/make_chart.py`: Demucs vocal separation → CREPE pitch → notes → LRCLIB lyrics spread over the notes, with syllable splitting (sing-ing, lit-tle, mo-ther). Recovered every note exactly on a test vocal.
 
 ## Half-built, untested or limited
@@ -132,7 +132,7 @@ it to the TV. No screen mirroring (it adds about a second of delay).
 
 - **The TV app** `dist/SingingHelperTV.apk` (sideload it on the Fire TV; built by `tools/build-tv-apk.sh` from
   `android-tv/`, same signing key as the phone app). It shows `tv.html` full screen: the song list (songs you add,
-  plus the four built-in carols, which need no audio: the TV plays their melody note by note, and three warm-ups), driven by the remote (up/down, OK to sing; during a song OK pauses, Back stops, and left/right move the words
+  plus the six built-in carols and three warm-ups, which need no audio: the TV plays their notes as a soft tone, **Melody: On/Off**), driven by the remote (up/down, OK to sing; during a song OK pauses, Back stops, and left/right move the words
   50 ms earlier/later when a chart doesn't match his recording: kept per song, `shiftChart` in karaoke.js). While
   singing: big lyrics with a gold wipe and countdown dots before a line after a long gap, a progress line, and with
   **Pitch bars: On** the song's notes scrolling past (gold = golden notes, green once sung right) with your pitch as
@@ -143,6 +143,8 @@ it to the TV. No screen mirroring (it adds about a second of delay).
   **Mic delay** (default 120 ms) lines your pitch up with the song: raise it if your pitch dots trail the bars. After
   a song the TV works out how late your pitch really arrived (from where your note changes land against the song's)
   and, when it's clearly off, offers that delay with the score it would have given ("Use 330 ms from now on").
+  A duet without its audio runs until the last line of either singer; a song with audio waits Mic delay + 0.3 s after
+  the audio ends before the score, so the last note still counts.
 - **Adding songs**: the TV shows an address and a 4-digit code: on a PC on the same Wi-Fi, open
   `http://<TV address>:47322/`, type the code, pick an UltraStar chart (`.txt`) and its audio file (the name in the
   chart's `#MP3:` line), and send. They show up in the list straight away. Only songs he owns. The page only takes
