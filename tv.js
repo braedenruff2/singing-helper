@@ -58,7 +58,7 @@ window.SHTV = {
   problem(text) { S.problem = String(text); status(); },
   // the TV app is leaving the screen (Home, another app): pause the song
   hide() { if (S.screen === 'sing' && !S.paused) togglePause(); },
-  state: () => ({ screen: S.screen, points: S.scorer ? S.scorer.points : 0, song: S.song && S.song.title, pitchOn: S.pitchOn, t: songTime(), paused: S.paused, offset: S.offset || 0, first: S.chart && S.chart.notes[0] ? S.chart.notes[0].t : null }),
+  state: () => ({ screen: S.screen, points: S.scorer ? S.scorer.points : 0, song: S.song && S.song.title, pitchOn: S.pitchOn, t: songTime(), paused: S.paused, offset: S.offset || 0, first: S.chart && S.chart.notes[0] ? S.chart.notes[0].t : null, mel: mel ? mel.ctx.state : null }),
 };
 // When the phone says it was sung, on this page's clock: arrival minus the smallest delay seen lately (the packets that
 // came straight through), so a burst of late packets still lands at the moments they were sung.
@@ -141,7 +141,7 @@ async function loadLibrary() {
       const c = parseUltraStar(text);
       const mp3 = (/^#AUDIO:(.*)$/mi.exec(text) || /^#MP3:(.*)$/mi.exec(text) || [])[1]; // #AUDIO: UltraStar format 1.x
       const audio = e.builtin ? null : e.audio || (mp3 && mp3.trim() ? new URL(encodeURIComponent(audioName(mp3)), new URL(e.txt, location.href)).href : null);
-      songs.push({ txt: e.txt, text, audio, title: c.title || e.txt.replace(/^.*\//, ''), artist: c.artist || '', warmup: !!e.warmup, parts: c.parts, ...(c.melody ? { melody: true } : {}) });
+      songs.push({ txt: e.txt, text, audio, title: c.title || e.txt.replace(/^.*\//, ''), artist: c.artist || '', warmup: !!e.warmup, parts: c.parts, ...(c.melody || e.warmup ? { melody: true } : {}) }); // warm-ups: no audio either, so the TV plays their notes
     } catch (_) { /* a bad chart is left out */ }
   }
   S.songs = songs;
@@ -193,6 +193,7 @@ function start(song) {
   // words early or late against this song's audio: the shift he chose last time (left / right on the remote while singing)
   S.offset = store.get('offs_' + song.txt, 0) || 0;
   shiftChart(S.chart, S.lines, S.offset);
+  S.endT = songEnd();
   S.scorer = new Scorer(S.chart, { tolerance: LEVELS[S.level] || LEVELS.normal });
   $('offs').hidden = true;
   S.trail = []; S.raw = []; S.paused = false; S.ended = false; $('paused').hidden = true;
@@ -212,12 +213,13 @@ function start(song) {
   }
   if (song.melody) melodyStart(); // a click on the remote: the audio may start now
 }
-// ---------------------------------------------------------------- the carols' melody (no backing track)
+// ---------------------------------------------------------------- the melody of carols and warm-ups (no backing track)
 // A soft tone plays each note of a #MELODY:yes chart, struck at the note's start and fading a little while held, so
 // repeated notes are heard as separate notes. Quiet while paused, between notes, and off the singing screen.
 let mel = null;
 function melodyStart() {
-  if (mel) return;
+  if (mel) { if (mel.ctx.state !== 'running') mel.ctx.resume().catch(() => {}); return; } // suspended after the last one
+
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
@@ -246,6 +248,14 @@ function melodyAt(t, off) {
 }
 // Song time in ms. With audio: its currentTime, moved on smoothly between the element's coarse updates.
 let anchor = { ct: -1, at: 0 };
+// When the last note of ANY part ends (a duet's second singer can sing after the first one's last note): the clock
+// path finishes 1.5 s after it and the progress bar fills up to it.
+function songEnd() {
+  const ns = S.chart.notes, last = ns[ns.length - 1];
+  let end = last ? last.t + last.dur : 0;
+  for (const l of S.lines || []) { const w = l.words && l.words[l.words.length - 1]; if (w && w.end > end) end = w.end; }
+  return end;
+}
 function songTime(now) {
   const real = performance.now();
   now = now == null ? real : now;
@@ -286,12 +296,19 @@ function moveWords(dir) {
   if (!d) return;
   shiftChart(S.chart, S.lines, d);
   S.offset = to; store.set('offs_' + S.song.txt, to);
+  S.endT = songEnd();
   if (S.scorer) S.scorer.k = 0; // notes moved: find the current one again
   const el = $('offs');
   el.textContent = to ? 'Words ' + Math.abs(to) + ' ms ' + (to > 0 ? 'later' : 'earlier') + ' (kept for this song)' : 'Words as the chart has them';
   el.hidden = false; clearTimeout(offsTimer); offsTimer = setTimeout(() => { el.hidden = true; }, 2500);
 }
-function stopSong() { audio.pause(); S.clock = null; melodyAt(0, true); }
+function stopSong() {
+  audio.pause(); S.clock = null; melodyAt(0, true); clearTimeout(endTimer);
+  if (mel && mel.ctx.state === 'running') { // no audio stream left running on the list (silent at once: no old note on resume)
+    const now = mel.ctx.currentTime; mel.g.gain.cancelScheduledValues(now); mel.g.gain.setValueAtTime(0, now);
+    mel.ctx.suspend().catch(() => {});
+  }
+}
 function finish() {
   if (S.ended) return;
   S.ended = true;
@@ -324,7 +341,14 @@ function lagOffer() {
   b.onclick = () => { S.lag = nice; store.set('lag', nice); controls(); box.innerHTML = '<p>Mic delay set to ' + nice + ' ms.</p>'; $('again').focus(); };
   box.appendChild(b); box.hidden = false;
 }
-audio.onended = () => { if (S.screen === 'sing') finish(); };
+// The song's audio ended: the pitch for its last moments still arrives up to Mic delay later, so the score waits for it.
+let endTimer = null;
+audio.onended = () => {
+  if (S.screen !== 'sing' || S.ended) return;
+  const song = S.song;
+  clearTimeout(endTimer);
+  endTimer = setTimeout(() => { if (S.song === song && S.screen === 'sing' && !S.ended && !S.clock) finish(); }, S.lag + 300);
+};
 // Home on the remote, or another app: the song pauses (it would keep playing over the home screen)
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.screen === 'sing' && !S.paused) togglePause(); });
 $('again').onclick = () => start(S.song);
@@ -376,8 +400,7 @@ function frame() {
   if (S.screen !== 'sing' || !S.chart) return;
   const t = songTime();
   melodyAt(t);
-  const notes = S.chart.notes, last = notes[notes.length - 1];
-  if (!S.ended && (!S.song.audio || S.clock) && t > last.t + last.dur + 1500) { finish(); return; } // on the clock (no audio, or it wouldn't play)
+  if (!S.ended && (!S.song.audio || S.clock) && t > S.endT + 1500) { finish(); return; } // on the clock (no audio, or it wouldn't play)
   // lyrics
   const lines = S.lines || S.chart.lines;
   const v = lyricView(lines, t);
@@ -409,7 +432,7 @@ function frame() {
     Array.from(el.children).forEach((s, i) => { const f = words[i] ? words[i].frac : 0; s.style.setProperty('--p', (f * 100).toFixed(1) + '%'); });
   });
   $('dots').textContent = v.countdown > 0 ? '•'.repeat(Math.ceil(v.countdown * 3)) : '';
-  const total = last.t + last.dur;
+  const total = S.endT || 1;
   $('progress').firstElementChild.style.width = Math.max(0, Math.min(100, (t / total) * 100)).toFixed(1) + '%';
   if (S.pitchOn) { $('score').textContent = S.scorer.points.toLocaleString(); bars(t); }
 }
