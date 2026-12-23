@@ -31,6 +31,23 @@ export async function fetchSyncedLyrics({ name, firstArtist, album, durationMs }
   return l && l.length ? l : null;
 }
 
+// A chart or lyrics file's bytes -> text. UTF-16 by its BOM; UTF-8 when the bytes are valid UTF-8; otherwise the
+// file's own "#ENCODING:" tag (USDB charts: CP1250 for Polish/Czech/Hungarian, CP1251, CP1252...), else
+// Windows-1252 (ANSI), the usual UltraStar default.
+export function decodeText(buf) {
+  const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  if (u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xfe) return new TextDecoder('utf-16le').decode(u8);
+  if (u8.length >= 2 && u8[0] === 0xfe && u8[1] === 0xff) return new TextDecoder('utf-16be').decode(u8);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch (_) { /* not UTF-8 */ }
+  const ansi = new TextDecoder('windows-1252').decode(u8);
+  const em = /^#ENCODING:\s*([\w.-]+)\s*$/im.exec(ansi);
+  if (em) {
+    const label = em[1].toLowerCase().replace(/^cp-?(\d+)$/, 'windows-$1').replace(/^ansi$/, 'windows-1252');
+    try { return new TextDecoder(label).decode(u8); } catch (_) { /* a label the browser doesn't know */ }
+  }
+  return ansi;
+}
+
 // Returns [{ t, end, text, words?: [{t, text}] }], times in ms.
 // Supports enhanced LRC word tags: [00:12.00]<00:12.00>Hello <00:12.50>world
 export function parseLrc(text) {
@@ -45,7 +62,7 @@ export function parseLrc(text) {
     const stamp = /\[(\d+):(\d+)(?:[.:](\d+))?\]/g;
     let m;
     while ((m = stamp.exec(lm[1]))) {
-      times.push(Math.max(0, (+m[1] * 60 + +(m[2] + '.' + (m[3] || '0'))) * 1000 - off));
+      times.push((+m[1] * 60 + +(m[2] + '.' + (m[3] || '0'))) * 1000 - off); // < 0 with a positive [offset:]: see below
     }
     if (!times.length) continue;
     let body = lm[2];
@@ -58,7 +75,7 @@ export function parseLrc(text) {
       let tags = 0;
       body.replace(/[<\[](\d+):(\d+)(?:[.:](\d+))?[>\]]([^<\[]*)/g, (_, mm, ss, fr, w) => {
         tags++;
-        words.push({ t: Math.max(0, (+mm * 60 + +(ss + '.' + (fr || '0'))) * 1000 - off), text: w });
+        words.push({ t: (+mm * 60 + +(ss + '.' + (fr || '0'))) * 1000 - off, text: w }); // clamped to 0 below
       });
       if (tags) body = words.map((w) => w.text).join('');
       else { words = undefined; body = body.replace(/[<\[][^>\]]*[>\]]/g, ''); } // tags we couldn't read: keep the words, estimate their times
@@ -67,6 +84,12 @@ export function parseLrc(text) {
     for (const t of times) lines.push({ t, text: body.trim(), words: words && words.map((w) => ({ t: w.t + t - times[0], text: w.text })) });
   }
   lines.sort((a, b) => a.t - b.t);
+  // a positive [offset:] can put lines before the song starts: only the last of those is showing at 0 (merging them
+  // all into one line at 0 would show "first / second")
+  let firstOn = lines.findIndex((l) => l.t >= 0);
+  if (firstOn < 0) firstOn = lines.length;
+  if (firstOn > 1) lines.splice(0, firstOn - 1);
+  for (const l of lines) { l.t = Math.max(0, l.t); if (l.words) for (const w of l.words) w.t = Math.max(0, w.t); }
   // two lines at the same moment (e.g. a line and its translation): one line, or the first would never show
   for (let i = lines.length - 1; i > 0; i--) {
     if (lines[i].t !== lines[i - 1].t) continue;

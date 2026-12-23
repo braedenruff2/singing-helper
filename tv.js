@@ -7,6 +7,7 @@
 // the chart's #MP3 next to it), then the built-in carols (examples/carol-*.txt: no audio, the TV plays their melody)
 // and three warm-ups from examples/ (no audio; they run on a clock).
 import { parseUltraStar, Scorer, LEVELS, foldTo, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset } from './karaoke.js';
+import { decodeText } from './lyrics.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -114,15 +115,12 @@ function safeJson(s) { try { return JSON.parse(s); } catch (_) { return null; } 
 setInterval(() => { if (S.screen === 'library') status(); }, 2000);
 
 // ---------------------------------------------------------------- the song list
-// Charts are often saved as Windows-1252 (ANSI), not UTF-8: UTF-8 strictly, else ANSI (as the PC page does).
+// Charts are often saved as Windows-1252 (ANSI) or their #ENCODING code page, not UTF-8: decodeText (as the PC page).
 async function getText(url) {
   const r = await fetch(url, { cache: 'no-store' });
   if (!r.ok) throw new Error(url + ': ' + r.status);
   const b = await r.arrayBuffer();
-  const u8 = new Uint8Array(b);
-  if (u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
-  if (u8.length >= 2 && u8[0] === 0xfe && u8[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (_) { return new TextDecoder('windows-1252').decode(b); }
+  return decodeText(b);
 }
 // The TV app stores uploads under a safe name (TvFiles.safeName: odd characters become _); the chart's #MP3 line
 // still has the original name, so the audio is looked up the same way.
