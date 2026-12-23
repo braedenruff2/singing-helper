@@ -235,6 +235,9 @@ const np = { name: 'Song', firstArtist: 'Artist', album: 'Album', durationMs: 20
   check('decodeText: UTF-8 wins over a wrong tag', decodeText(new TextEncoder().encode('#ENCODING:CP1250\n#TITLE:Zażółć')).endsWith('Zażółć'));
   check('decodeText: unknown label -> Windows-1252', decodeText(Uint8Array.from([...Buffer.from('#ENCODING:NOPE\n#T:', 'latin1'), 0xe9])).endsWith('é'));
   check('decodeText: UTF-16 by BOM', decodeText(Uint8Array.from([0xff, 0xfe, 0x41, 0, 0x42, 0])) === 'AB');
+  check('decodeText: a UTF-8 tag on ANSI bytes reads as ANSI', decodeText(Uint8Array.from([...Buffer.from('#ENCODING:UTF8\n#T:Caf', 'latin1'), 0xe9])).endsWith('Café'));
+  const z = parseLrc('[offset:+500]\n[00:00.30]intro talk\n[00:00.50]First line\n[00:03.00]next\n');
+  check('parseLrc: a line landing exactly on 0 wins over earlier ones', z[0].t === 0 && z[0].text === 'First line', JSON.stringify(z.map((l) => [l.t, l.text])));
   // a positive [offset:] that puts two lines before the song start: they don't merge into "first / second"
   const o = parseLrc('[offset:+2000]\n[00:00.50]first\n[00:01.50]second\n[00:04.00]third\n');
   check('parseLrc: offset before the start keeps the last early line only, at 0', o.length === 2 && o[0].t === 0 && o[0].text === 'second' && o[1].t === 2000, JSON.stringify(o.map((l) => [l.t, l.text])));

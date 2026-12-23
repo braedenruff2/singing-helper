@@ -41,7 +41,8 @@ export function decodeText(buf) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch (_) { /* not UTF-8 */ }
   const ansi = new TextDecoder('windows-1252').decode(u8);
   const em = /^#ENCODING:\s*([\w.-]+)\s*$/im.exec(ansi);
-  if (em) {
+  // a UTF-8 / UTF-16 tag on bytes that aren't (a chart re-saved as ANSI in Notepad keeps its tag): ANSI it is
+  if (em && !/^(utf|unicode|ucs)/i.test(em[1])) {
     const label = em[1].toLowerCase().replace(/^cp-?(\d+)$/, 'windows-$1').replace(/^ansi$/, 'windows-1252');
     try { return new TextDecoder(label).decode(u8); } catch (_) { /* a label the browser doesn't know */ }
   }
@@ -88,7 +89,9 @@ export function parseLrc(text) {
   // all into one line at 0 would show "first / second")
   let firstOn = lines.findIndex((l) => l.t >= 0);
   if (firstOn < 0) firstOn = lines.length;
-  if (firstOn > 1) lines.splice(0, firstOn - 1);
+  // (a line already exactly at 0 wins: the ones before it are gone)
+  if (firstOn < lines.length && lines[firstOn].t === 0) lines.splice(0, firstOn);
+  else if (firstOn > 1) lines.splice(0, firstOn - 1);
   for (const l of lines) { l.t = Math.max(0, l.t); if (l.words) for (const w of l.words) w.t = Math.max(0, w.t); }
   // two lines at the same moment (e.g. a line and its translation): one line, or the first would never show
   for (let i = lines.length - 1; i > 0; i--) {
