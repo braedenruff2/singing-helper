@@ -32,6 +32,11 @@ jobs:
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
           python -m pip install numpy
+      - name: Android API jar (to compile the phone and TV apps; no signing here)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/platform.zip" https://dl.google.com/android/repository/platform-35_r02.zip
+          unzip -q "$RUNNER_TEMP/platform.zip" -d "$RUNNER_TEMP/sdk"
+          echo "ANDROID_JAR=$RUNNER_TEMP/sdk/android-35/android.jar" >> "$GITHUB_ENV"
       - name: Full suite
         run: node tests/run-all.cjs
       - name: Screenshots of failing browser tests

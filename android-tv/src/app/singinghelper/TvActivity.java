@@ -50,6 +50,10 @@ public class TvActivity extends Activity {
     private WebView web;
     private File songs;
     private volatile boolean running;
+    /** Which onStart the listener threads belong to: a thread from an earlier start that binds late (after onStop and
+     *  a new onStart) closes instead of listening next to the new one (every pitch message twice, a busy port). */
+    private volatile int generation;
+    private boolean alive(int g) { return running && g == generation; }
     private volatile DatagramSocket udp;
     private long lastAck; // when the phone's pitch was last answered (TvFiles.ackDue)
     private volatile ServerSocket http;
@@ -93,18 +97,20 @@ public class TvActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        final int g = ++generation;
         running = true;
         if (web != null) web.onResume();
         try {
             WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wm != null) { multicast = wm.createMulticastLock("singing-helper"); multicast.setReferenceCounted(false); multicast.acquire(); }
         } catch (Exception ignored) { }
-        new Thread(this::listen, "pitch").start();
-        new Thread(this::uploads, "uploads").start();
+        new Thread(() -> listen(g), "pitch").start();
+        new Thread(() -> uploads(g), "uploads").start();
     }
 
     @Override protected void onStop() {
         running = false;
+        generation++;
         if (web != null) { web.evaluateJavascript("window.SHTV&&SHTV.hide&&SHTV.hide()", null); web.onPause(); }
         if (udp != null) udp.close();
         try { if (http != null) http.close(); } catch (Exception ignored) { }
@@ -136,16 +142,16 @@ public class TvActivity extends Activity {
     private void toPage(String js) { runOnUiThread(() -> { if (web != null) web.evaluateJavascript(js, null); }); }
 
     // ------------------------------------------------------------ the phone's pitch (UDP)
-    private void listen() {
+    private void listen(int g) {
         try {
             DatagramSocket s = new DatagramSocket(null);
             s.setReuseAddress(true);
             s.setBroadcast(true);
             s.bind(new InetSocketAddress(TvFiles.PITCH_PORT));
+            if (!alive(g)) { s.close(); return; } // the app left the screen (or started again) while this was starting
             udp = s;
-            if (!running) { s.close(); return; } // the app left the screen while this was starting
             byte[] buf = new byte[600];
-            while (running) {
+            while (alive(g)) {
                 DatagramPacket p = new DatagramPacket(buf, buf.length);
                 s.receive(p);
                 if (p.getLength() > 512) continue;
@@ -163,7 +169,7 @@ public class TvActivity extends Activity {
                 toPage("window.SHTV&&SHTV.message(" + Assets.quote(msg) + ")");
             }
         } catch (Exception e) {
-            if (running) toPage("window.SHTV&&SHTV.problem&&SHTV.problem(" + Assets.quote("The TV couldn't listen for the phone: " + e.getMessage()) + ")");
+            if (alive(g)) toPage("window.SHTV&&SHTV.problem&&SHTV.problem(" + Assets.quote("The TV couldn't listen for the phone: " + e.getMessage()) + ")");
         }
     }
 
@@ -228,14 +234,20 @@ public class TvActivity extends Activity {
     }
 
     // ------------------------------------------------------------ adding songs from a PC browser (HTTP, port 47322)
-    private void uploads() {
+    private void uploads(int g) {
         try {
-            ServerSocket ss = new ServerSocket();
-            ss.setReuseAddress(true);
-            ss.bind(new InetSocketAddress(TvFiles.UPLOAD_PORT));
+            // the port can still be held for a moment by the previous start's thread (it closes itself): try again briefly
+            // (a ServerSocket whose bind failed is closed, so each try makes a new one)
+            ServerSocket ss;
+            for (int i = 0; ; i++) {
+                ss = new ServerSocket();
+                ss.setReuseAddress(true);
+                try { ss.bind(new InetSocketAddress(TvFiles.UPLOAD_PORT)); break; }
+                catch (java.io.IOException e) { ss.close(); if (i >= 9 || !alive(g)) throw e; Thread.sleep(300); }
+            }
+            if (!alive(g)) { ss.close(); return; }
             http = ss;
-            if (!running) { ss.close(); return; }
-            while (running) {
+            while (alive(g)) {
                 final Socket c = ss.accept();
                 new Thread(() -> handle(c), "upload").start();
             }
