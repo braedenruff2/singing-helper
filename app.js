@@ -194,7 +194,7 @@ function stopMic(msg) {
 
 function onPitch(r) {
   const now = performance.now();
-  tvFeed(r.f || 0, r.conf || 0, now);
+  tvFeed(r.f || 0, r.conf || 0, now, r.t);
   if (state.rangeFind) rangeFrame(now, r.f ? 69 + 12 * Math.log2(r.f / 440) : null);
   // after a gap, the next note starts fresh: don't ease it toward the last note sung
   if (!r.f) { state.pitch = null; state.smoothMidi = 0; return; }
@@ -1583,18 +1583,33 @@ for (const id of PREF_IDS) $(id).addEventListener('change', savePrefs);
 // ---------------------------------------------------------------- karaoke on the TV (phone app only)
 // The TV app (tv.html in the Fire TV app) plays the song and shows lyrics and pitch bars; the phone, with the mic
 // receiver plugged in, sends the singer's pitch to it over Wi-Fi (UDP, via the app). About 50 pitches a second while
-// singing, a "not singing" every 100 ms otherwise. One singer only: the receiver mixes every mic into one signal.
+// singing, a "not singing" every 100 ms otherwise (the first one straight after a sung pitch). One singer only: the receiver mixes every mic into one signal.
 // seq starts from the clock (20 ms steps), so after the app restarts the TV still sees newer numbers
 const tvLink = { on: false, ip: localStorage.getItem('tv_ip') || '', seq: Math.floor(Date.now() / 20) % 0x7fffffff, last: -1e9, sent: 0, failed: 0, ack: 0, since: 0 };
 // the TV app answers about once a second while it gets the pitch (UDP alone never says nobody is listening)
 // addresses compared as numbers, so a typed "192.168.001.050" still matches the TV's "192.168.1.50"
 const tvAddr = (v) => { const m = /^\s*(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\s*$/.exec(String(v || '')); return m && m.slice(1).every((x) => +x <= 255) ? m.slice(1).map(Number).join('.') : ''; };
 window.SHTVAck = (ip) => { if (tvAddr(ip) && tvAddr(ip) === tvAddr(tvLink.ip)) tvLink.ack = Date.now(); };
-function tvFeed(hz, conf, now) {
+// When it was sung, on this page's clock: the worklet stamps each pitch with the audio clock (at, seconds), so after a
+// stall of the page (garbage collection, drawing) the queued pitches keep their own moments instead of all getting
+// the moment the page caught up. The audio clock is placed on the page clock by the smallest delay seen (the pitches
+// that came straight through); a new mic (new audio clock) or a pause starts that again.
+function tvSungAt(now, at) {
+  if (at == null || !isFinite(at)) return now;
+  const off = now - at * 1000, o = tvLink.clk;
+  if (!o || off < o.min || off - o.min > 1000 || now - o.seen > 1000) tvLink.clk = { min: off, seen: now };
+  else { o.min += 0.002 * (off - o.min); o.seen = now; } // creeps up if the audio clock runs slow against the page's
+  return Math.min(now, at * 1000 + tvLink.clk.min);
+}
+function tvFeed(hz, conf, now, at) {
   if (!tvLink.on || !tvLink.ip || !NATIVE || !NATIVE.tvSend) return;
-  if (now - tvLink.last < (hz > 0 ? 20 : 100)) return;
-  tvLink.last = now;
-  if (NATIVE.tvSend(tvLink.ip, encodePitch(++tvLink.seq, hz, conf, now))) tvLink.sent++; else tvLink.failed++;
+  const t = tvSungAt(now, at);
+  // ~50 pitches a second; the first "not singing" after a pitch goes at once (the TV would otherwise credit the last
+  // pitch into the silence), then one every 100 ms
+  const gap = hz > 0 ? 20 : tvLink.lastHz > 0 ? 0 : 100;
+  if (t - tvLink.last < gap && t >= tvLink.last) return;
+  tvLink.last = t; tvLink.lastHz = hz;
+  if (NATIVE.tvSend(tvLink.ip, encodePitch(++tvLink.seq, hz, conf, t))) tvLink.sent++; else tvLink.failed++;
 }
 function tvPanel() {
   const box = document.createElement('div'); box.id = 'tv-panel';
@@ -1607,7 +1622,9 @@ function tvPanel() {
   document.querySelector('aside').append(box);
   const ip = $('tv-ip'), on = $('tv-on'), st = $('tv-status');
   ip.value = tvLink.ip;
-  const ok = (v) => !!tvAddr(v) && /^(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}$/.test(tvAddr(v));
+  // the same rule as the app's Assets.lanIp (it refuses the rest, so the page must not say it's sending): a private
+  // address, not ending in .0 or .255 (network / broadcast addresses on a home Wi-Fi)
+  const ok = (v) => !!tvAddr(v) && /^(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}$/.test(tvAddr(v)) && !/\.(0|255)$/.test(tvAddr(v));
   const show = () => {
     if (!tvLink.on) st.textContent = tvLink.ip ? 'Not sending.' : 'Type the address the TV shows, or Find TV.';
     else if (!state.node) st.textContent = 'Start mic to send your pitch.';
@@ -1640,8 +1657,16 @@ function tvPanel() {
     if (tvLink.on && !state.node) startMic().catch(() => {}).finally(show);
     show();
   };
-  $('tv-find').onclick = () => { $('tv-find').disabled = true; st.textContent = 'Looking for the TV…'; NATIVE.tvFind(); };
+  // the app answers within ~2 s, but not at all if Android doesn't know this page yet (right after the Spotify login):
+  // the button comes back after 5 s either way
+  let findTimer = null;
+  $('tv-find').onclick = () => {
+    $('tv-find').disabled = true; st.textContent = 'Looking for the TV…';
+    clearTimeout(findTimer); findTimer = setTimeout(() => window.SHTVFound([]), 5000);
+    try { NATIVE.tvFind(); } catch (_) { window.SHTVFound([]); }
+  };
   window.SHTVFound = (list) => {
+    clearTimeout(findTimer);
     $('tv-find').disabled = false;
     if (!Array.isArray(list) || !list.length) { st.textContent = 'No TV answered. Is Singing Helper TV open, on the same Wi-Fi? You can type its address.'; return; }
     tvLink.ip = list[0].ip; tvLink.ack = 0; tvLink.since = Date.now(); ip.value = tvLink.ip; try { localStorage.setItem('tv_ip', tvLink.ip); } catch (_) { /* fine */ }
@@ -1810,3 +1835,4 @@ $('setup-copy').onclick = async () => {
 };
 
 window.__state = state; // handy for debugging in the console
+window.__tv = { link: tvLink, feed: tvFeed }; // for the tests (tests/e2e/review13.cjs)
