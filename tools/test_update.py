@@ -88,7 +88,16 @@ try:
 
     # the .bat uses it
     bat = open(os.path.join(HERE, "Start Singing Helper.bat"), encoding="utf-8").read()
-    check("Start Singing Helper.bat serves the folder update.py prints", "tools\\update.py" in bat and "%APP%" in bat and "server.py" in bat)
+    check("Start Singing Helper.bat lets update.py start the server (no path through cmd)", "tools\\update.py serve %PORT% %1" in bat and "for /f" not in bat)
+
+    # serve: runs the chosen copy's tools/server.py with the port (a stand-in server that records its arguments)
+    with open(os.path.join(app, "tools", "server.py"), "w") as fh:
+        fh.write("import sys, os\nopen(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ran.txt'), 'w').write(' '.join(sys.argv[1:]))\n")
+    sh(["git", "remote", "set-url", "origin", "file:///nowhere/gh.git"], app)  # offline: keep the stand-in
+    out, err, code = run(dict(env, SH_NO_BROWSER="1"), "serve", "8123")
+    ran = os.path.join(app, "tools", "ran.txt")
+    check("serve: the copy's server.py runs with the port", code == 0 and os.path.isfile(ran) and open(ran).read() == "--port 8123", err)
+    check("network git calls give up on a stalled download", "http.lowSpeedTime" in open(os.path.join(TOOLS, "update.py")).read())
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

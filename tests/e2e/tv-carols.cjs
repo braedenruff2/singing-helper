@@ -13,11 +13,11 @@ test('tv-carols', async ({ newPage, url, check, sleep }) => {
   await p.keyboard.press('Enter'); // Silent Night (focused first)
   await p.waitForSelector('#sing:not([hidden])');
   const notes = await p.evaluate(() => fetch('examples/carol-silent-night.txt').then((r) => r.text()));
-  // first notes: G4 A4 G4 E4 at #GAP 2000, 72 BPM (208 ms beats)
+  // first notes: G4 A4 G4 E4 at #GAP 2000, 100 BPM (150 ms beats); E4 from beat 12
   await p.waitForFunction(() => SHTV.state().t > 2100, null, { timeout: 6000 });
   const m1 = await p.evaluate(() => window.__melody);
   check('first note G4 sounds at its time', m1 && m1.midi === 67 && m1.i === 0, JSON.stringify(m1));
-  await p.waitForFunction(() => SHTV.state().t > 2000 + 6 * 208.33 + 100, null, { timeout: 6000 });
+  await p.waitForFunction(() => SHTV.state().t > 2000 + 12 * 150 + 100, null, { timeout: 6000 });
   const m4 = await p.evaluate(() => window.__melody);
   check('then E4 on "night" (the 4th note)', m4 && m4.midi === 64 && m4.i === 3, JSON.stringify(m4));
   check('words on screen', /Si/.test(await p.textContent('#line')), await p.textContent('#line'));
