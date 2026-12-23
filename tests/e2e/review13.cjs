@@ -36,6 +36,12 @@ test('review13', async ({ url, newPage, check }) => {
     window.__sent = [];
     feed(0, 0, 9000, 0.5); feed(230, 0.9, 9020, 0.52);
     out.newClock = window.__sent.map((m) => m.ms);
+    // the audio clock stalls 300 ms with the mic on (route switch): within ~0.1 s the stamps are back on time
+    window.__sent = []; L.clk = null; L.last = -1e9;
+    for (let i = 0; i < 100; i++) feed(220, 0.9, 20000 + i * 2.67, 30 + i * 0.00267); // on time
+    for (let i = 0; i < 200; i++) feed(220, 0.9, 20567 + i * 2.67, 30.267 + i * 0.00267); // 300 ms behind from now on
+    const last = window.__sent[window.__sent.length - 1];
+    out.stall = { ms: last.ms, now: 20567 + 199 * 2.67 };
     return out;
   });
   const s = r.silence;
@@ -44,6 +50,7 @@ test('review13', async ({ url, newPage, check }) => {
   const b = r.burst, spread = b[b.length - 1] - b[0];
   check('after a 200 ms stall the queued pitches still go out ~every 20 ms of singing', b.length >= 9 && b.length <= 12, b.length);
   check('... stamped when they were sung (spread over the 200 ms, not all at the catch-up moment)', spread >= 180 && b.every((x, i) => i === 0 || x - b[i - 1] >= 19.9), JSON.stringify(b));
+  check('after a 300 ms audio-clock stall the stamps are back on time (not 300 ms early)', Math.abs(r.stall.now - r.stall.ms) < 30, JSON.stringify(r.stall));
   check('a new mic\'s audio clock: stamped at the present', r.newClock.length === 2 && r.newClock[0] === 9000 && r.newClock[1] === 9020, JSON.stringify(r.newClock));
 
   // an address the app would refuse (ends in .255 / .0) is refused on the page too, not "sending" into nothing
