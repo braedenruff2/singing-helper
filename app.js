@@ -588,12 +588,18 @@ function vibratoStats(hits) {
       for (let j = Math.max(0, i - 4); j <= Math.min(n - 1, i + 4); j++) { s += tr[2 * j + 1]; k++; }
       c.push(s / k);
     }
-    const mean = c.reduce((a, b) => a + b, 0) / n;
-    let cross = 0;
-    for (let i = 1; i < n; i++) if ((c[i - 1] - mean) * (c[i] - mean) < 0) cross++;
-    const sorted = [...c].sort((a, b) => a - b);
+    // slow drift and steps within the note (sliding up to it, a held note going flat) out: around a ~0.4 s moving
+    // average, not the note's overall mean (a drift or step left whole wobbles on one side of it, uncounted)
+    const w = Math.max(5, Math.round(0.2 / (dur / n)));
+    const res = c.map((v, i) => { let s = 0, k = 0; for (let j = Math.max(0, i - w); j <= Math.min(n - 1, i + w); j++) { s += c[j]; k++; } return v - s / k; });
+    const sorted = [...res].sort((a, b) => a - b);
     const d = (sorted[Math.floor(n * 0.95)] - sorted[Math.floor(n * 0.05)]) / 2;
-    const r = cross / 2 / dur;
+    // crossings with a little hysteresis (noise near the middle isn't a wobble), rate over the crossings' own span
+    // (whole half-wobbles: counting over the note's length was off by up to a crossing, +-0.6 Hz on short notes)
+    const band = Math.max(3, d * 0.3), at = [];
+    let side = 0;
+    res.forEach((v, i) => { const sd = v > band ? 1 : v < -band ? -1 : 0; if (sd && side && sd !== side) at.push(tr[2 * i]); if (sd) side = sd; });
+    const r = at.length >= 3 ? (at.length - 1) / 2 / ((at[at.length - 1] - at[0]) / 1000) : 0;
     if (r >= 3.5 && r <= 9 && d >= 12) { count++; rate += r; depth += d; }
   }
   if (!long) return null;
@@ -1284,6 +1290,7 @@ $('capture').onclick = () => (state.refTrack ? stopCapture() : captureSong().cat
 window.__captureSong = captureSong; // lets tests feed a synthetic stream
 window.__songTarget = () => songTarget(songPos()); // for tests
 window.__songPos = () => songPos(); // for the tests (tests/e2e/review18.cjs)
+window.__vibratoStats = (h) => vibratoStats(h); // for the tests (tests/e2e/vibrato-summary.cjs)
 $('fold').onchange = (e) => { foldOn = e.target.checked; };
 $('mic-pick').onchange = async (e) => {
   const sel = e.target, id = sel.value, label = id && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent.replace(/ \(not connected\)$/, '') : '';
