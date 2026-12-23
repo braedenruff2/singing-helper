@@ -120,5 +120,26 @@ check('syllables like make_chart.py', [['singing', 'sing|ing'], ['little', 'lit|
   const heldLong = keepSung([{ s: 0, d: 300, m: 60 }, { s: 6000, d: 2000, m: 62 }], [{ t: 0, text: 'oh', words: [{ t: 0, end: 300, text: 'oh' }, { t: 300, end: 8000, text: '' }] }, { t: 10000, text: 'next' }]);
   check('keepSung: a chart line held past 4 s keeps its held notes', heldLong.length === 2, JSON.stringify(heldLong));
 }
+{ // review16 (chart maker)
+  // a pickup note 300 ms before a line's time belongs to that line, not to the line before the instrumental
+  const lrc = parseLrc('[00:01.00]one two three four\n[00:06.00]♪\n[00:36.00]five six seven eight\n');
+  const fr = sing([[1000, 400, 60], [1500, 400, 62], [2000, 400, 64], [2500, 400, 65], [35700, 250, 67], [36000, 400, 65], [36500, 400, 64], [37000, 400, 62], [37500, 400, 60]], 0);
+  const r = chartFromFrames(fr, { lines: lrc, artist: 'A', title: 'T' });
+  const back = parseUltraStar(r.text);
+  const l1 = back && back.lines[0], l2 = back && back.lines[1];
+  check('chart: a pickup note just before a line starts that line', l1 && l2 && l1.words.length === 4 && Math.abs(l2.t - 35700) < 30, r.text && r.text.split('\n').slice(5, 12).join(' | '));
+  const win = back ? singingWindows(back.lines) : [];
+  check('chart: the instrumental after line 1 is not sung in the made chart', win.length && !sungAt(win, 20000), JSON.stringify(win));
+  // legato into the next line: the break goes after the previous note ends, never inside it
+  const lrc2 = parseLrc('[00:00.50]la la\n[00:02.00]do re\n');
+  const fr2 = sing([[500, 500, 60], [1000, 1000, 62], [2000, 500, 64], [2500, 500, 65], [3000, 300, 64], [3300, 300, 62], [3600, 300, 60], [3900, 300, 62]], 0);
+  const t2 = chartFromFrames(fr2, { lines: lrc2 }).text || '';
+  const rows = t2.split('\n'), bi = rows.findIndex((x) => x.startsWith('- '));
+  const prev = bi > 0 ? rows[bi - 1].split(' ') : [], brk = bi > 0 ? +rows[bi].split(' ')[1] : NaN;
+  check('chart: line break not inside the previous note', bi > 0 && brk >= +prev[1] + +prev[2], rows.slice(Math.max(0, bi - 1), bi + 2).join(' | '));
+  // Chinese / Japanese lines: one character per note; capital accented vowels split
+  check('syllables: CJK one per character', JSON.stringify(syllables('我爱你')) === '["我","爱","你"]' && JSON.stringify(syllables('きょうも')) === '["きょ","う","も"]', JSON.stringify([syllables('我爱你'), syllables('きょうも')]));
+  check('syllables: capital accented vowels', syllables('ÉTÉ').length === 2, JSON.stringify(syllables('ÉTÉ')));
+}
 console.log(fails ? `notes: ${fails} FAILED` : 'notes: passed');
 process.exit(fails ? 1 : 0);

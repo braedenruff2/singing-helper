@@ -50,9 +50,19 @@ export function framesToNotes(frames, { minMs = 100, gapMs = 40, mergeGapMs = 60
 }
 
 // ---- lyrics: rough English-ish syllables, like make_chart.py ('singing' -> sing|ing, 'little' -> lit|tle)
-const VOWELS = new Set('aeiouyAEIOUYàáâäèéêëìíîïòóôöùúûü');
+const VOWELS = new Set('aeiouyAEIOUYàáâäèéêëìíîïòóôöùúûüÀÁÂÄÈÉÊËÌÍÎÏÒÓÔÖÙÚÛÜ');
+// Chinese, Japanese and Korean: each character (Hangul block, kana) is sung on its own note
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const DIGRAPHS = ['ng', 'ck', 'sh', 'ch', 'th', 'ph', 'wh', 'gh'];
 export function syllables(word) {
+  if (CJK.test(word)) { // one syllable per character; punctuation and small kana (ゃ, ッ, ー) stay with the one before
+    const out = [];
+    for (const ch of Array.from(word)) {
+      if (out.length && (!/[\p{L}\p{N}]/u.test(ch) || /[ぁぃぅぇぉゃゅょっゎァィゥェォャュョッヮー]/u.test(ch))) out[out.length - 1] += ch;
+      else out.push(ch);
+    }
+    return out.length ? out : [word];
+  }
   const groups = [];
   for (let i = 0; i < word.length;) {
     if (VOWELS.has(word[i]) && !(i === 0 && /y/i.test(word[i]))) {
@@ -83,6 +93,8 @@ export function sungText(text) {
   return /[\p{L}\p{N}]/u.test(t) ? t.replace(/\s+/g, ' ') : '';
 }
 
+// Notes from LEAD ms before a line's time belong to it (singers come in a little early; keepSung keeps them too).
+const LEAD = 400;
 // lines: [{t, text}] (synced lyrics, ms). Gives each note a syllable ("~" = a held vowel); returns {texts, lineStarts}.
 export function attachLyrics(notes, lines) {
   const texts = notes.map(() => '~'), lineStarts = [];
@@ -91,7 +103,7 @@ export function attachLyrics(notes, lines) {
     if (!body) return;
     const end = li + 1 < lines.length ? lines[li + 1].t : ln.t + 8000;
     const idx = [];
-    notes.forEach((n, k) => { if (n.s >= ln.t - 150 && n.s < end - 150) idx.push(k); });
+    notes.forEach((n, k) => { if (n.s >= ln.t - LEAD && n.s < end - LEAD) idx.push(k); });
     if (!idx.length) return;
     lineStarts.push(idx[0]);
     const syl = [];
@@ -154,7 +166,7 @@ export function keepSung(notes, lines) {
     const letters = sungText(l.text).replace(/\s/g, '').length;
     const heldEnd = held ? Math.max(...l.words.filter((w) => Number.isFinite(w.end)).map((w) => w.end)) : -Infinity;
     const end = Math.min(limit, Math.max(l.t + Math.max(4000, letters * 700), heldEnd));
-    const start = l.t - 400;
+    const start = l.t - LEAD;
     if (win.length && start <= win[win.length - 1][1]) win[win.length - 1][1] = Math.max(win[win.length - 1][1], end + 200);
     else win.push([start, end + 200]);
   });
@@ -168,9 +180,13 @@ export function toUltraStar(notes, texts, lineStarts, artist, title) {
   const out = [`#TITLE:${clean(title) || 'Unknown'}`, `#ARTIST:${clean(artist) || 'Unknown'}`, `#BPM:${bpm}`, '#GAP:0',
     '#COMMENT:made by Singing Helper from the song as it played (Live song pitch)'];
   const starts = new Set(lineStarts);
+  let prevEnd = null;
   notes.forEach((n, k) => {
-    if (starts.has(k) && k > 0) out.push(`- ${Math.floor(n.s / MS_PER_BEAT) - 1}`);
-    out.push(`: ${Math.floor(n.s / MS_PER_BEAT)} ${Math.max(1, Math.floor(n.d / MS_PER_BEAT))} ${n.m - 60} ${texts[k]}`);
+    const b = Math.floor(n.s / MS_PER_BEAT), len = Math.max(1, Math.floor(n.d / MS_PER_BEAT));
+    // the break goes after the previous note ends, never inside it (legato into the next line)
+    if (starts.has(k) && k > 0) out.push(`- ${Math.min(b, Math.max(prevEnd, b - 1))}`);
+    out.push(`: ${b} ${len} ${n.m - 60} ${texts[k]}`);
+    prevEnd = b + len;
   });
   out.push('E');
   return out.join('\n') + '\n';
