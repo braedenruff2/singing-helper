@@ -1,0 +1,75 @@
+#TITLE:O Come, All Ye Faithful
+#ARTIST:Traditional (public domain)
+#BPM:88
+#GAP:2000
+#MELODY:yes
+: 0 3 7 O 
+: 4 7 7 come, 
+: 12 3 2 all 
+: 16 3 7 ye 
+: 20 7 9 faith
+: 28 7 2 ful, 
+- 36
+: 38 3 11 joy
+: 42 3 9 ful 
+: 46 3 11 and 
+: 50 3 12 tri
+: 54 7 11 um
+: 62 3 9 phant, 
+- 66
+: 68 3 7 O 
+: 72 7 7 come 
+: 80 3 6 ye, 
+: 84 3 4 O 
+: 88 3 6 come 
+: 92 3 7 ~
+: 96 3 9 ye 
+: 100 3 11 to 
+: 104 7 6 Beth
+: 112 5 4 ~
+: 118 1 2 le
+: 120 15 2 hem; 
+- 136
+: 138 7 14 Come 
+: 146 3 12 and 
+: 150 3 11 be
+: 154 7 12 hold 
+: 162 7 11 Him, 
+- 170
+: 172 3 9 born 
+: 176 3 11 the 
+: 180 3 7 King 
+: 184 3 9 of 
+: 188 5 6 an
+: 194 1 4 ~
+: 196 3 2 gels; 
+- 200
+: 202 3 11 O 
+: 206 3 11 come, 
+: 210 3 9 let 
+: 214 3 11 us 
+: 218 3 12 a
+: 222 7 11 dore 
+: 230 3 9 Him, 
+- 234
+: 236 3 11 O 
+: 240 3 11 come, 
+: 244 3 9 let 
+: 248 3 11 us 
+: 252 3 12 a
+: 256 7 11 dore 
+: 264 3 9 Him, 
+- 268
+: 270 3 11 O 
+: 274 3 12 come, 
+: 278 3 11 let 
+: 282 3 9 us 
+: 286 3 7 a
+: 290 7 6 dore 
+: 298 3 7 Him, 
+- 302
+: 304 3 12 Christ 
+: 308 7 11 the 
+: 316 5 9 ~
+: 322 13 7 Lord. 
+E

@@ -8,7 +8,7 @@ test('tv-carols', async ({ newPage, url, check, sleep }) => {
   await p.goto(url + 'tv.html');
   await p.waitForSelector('#songs button');
   const titles = await p.$$eval('#songs .t', (e) => e.map((x) => x.textContent));
-  check('with no songs added the carols come first', titles[0] === 'Carol: Silent Night' && titles.filter((t) => t.startsWith('Carol: ')).length === 4, titles.join('|'));
+  check('with no songs added the carols come first', titles[0] === 'Carol: Silent Night' && titles.filter((t) => t.startsWith('Carol: ')).length === 6, titles.join('|'));
   check('no melody before a carol starts', await p.evaluate(() => window.__melody == null));
   await p.keyboard.press('Enter'); // Silent Night (focused first)
   await p.waitForSelector('#sing:not([hidden])');
