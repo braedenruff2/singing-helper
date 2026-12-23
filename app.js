@@ -188,6 +188,8 @@ function stopMic(msg) {
   state.pitch = null; state.smoothMidi = 0; state.audioPausedMsg = null;
   $('start').textContent = 'Start mic'; $('start').disabled = false;
   $('lat').textContent = msg;
+  // a range half sung when the mic went (background, unplugged) would be saved as far too narrow: drop it
+  if (state.rangeFind) cancelRange('The mic stopped, so nothing was saved. Start mic and try Find my range again.');
 }
 
 function onPitch(r) {
@@ -765,7 +767,7 @@ function listenAt(song) {
 }
 async function updateGuide(song) {
   const echo = !!(state.chart && state.chart.echo);
-  const want = (echo || $('guide').checked) && state.chart && song != null && !songPaused() && !document.hidden; // paused Spotify / hidden page: no endless tone
+  const want = (echo || $('guide').checked) && state.chart && song != null && !songPaused() && !document.hidden && !state.rangeFind; // paused Spotify / hidden page: no endless tone
   if (!want) { if (guide) { guide.stop(); guide = null; } return; }
   if (!guide) {
     // frames keep coming while the audio context starts; make only one voice
@@ -1276,14 +1278,16 @@ function applyKey() {
   }
   showKeyFit();
 }
-function setKey(k) {
+// fitted: the key was worked out for this exercise (its fit + his saved shift, maybe clamped): don't save it back as
+// his shift, or a clamp at +-12 would quietly shrink the shift for every other exercise
+function setKey(k, fitted) {
   state.key = k;
   $('key-v').textContent = (k > 0 ? '+' : '') + k;
   applyKey();
   if (state.track && !state.exerciseMode) try { if (k) localStorage.setItem('key_' + state.track.id, String(k)); else localStorage.removeItem('key_' + state.track.id); } catch (_) { /* ignore */ }
   // exercises share one key (moved to suit your voice once, it stays for every exercise)
   // (with a measured range each exercise gets its own fitting key; Key +/- then moves all of them by the same amount)
-  if (state.exerciseMode) try {
+  if (state.exerciseMode && !fitted) try {
     if (state.exFit != null) { const a = k - state.exFit; if (a) localStorage.setItem('key_ex_adj', String(a)); else localStorage.removeItem('key_ex_adj'); }
     else localStorage.setItem('key_exercises', String(k));
   } catch (_) { /* ignore */ }
@@ -1338,7 +1342,7 @@ async function startExercise(file) {
   state.exerciseMode = true;
   state.chart = chart;
   showParts();
-  setKey(exerciseKeyFor(chart));
+  setKey(exerciseKeyFor(chart), true);
   state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
   state.manualClock = performance.now() - (chart.notes[0].t - 2000); // first note 2 s from now
   state.exHiddenAt = document.hidden ? performance.now() : null;
@@ -1400,6 +1404,14 @@ function rangeFrame(now, midi) {
     $('range-status').textContent = `Lowest ${rangeNote(rf.lo)} · highest ${rangeNote(rf.hi)} so far. Slide on up and hold your top note, then press Done.`;
   }
 }
+function cancelRange(msg) {
+  const rf = state.rangeFind;
+  if (!rf) return;
+  clearTimeout(rf.timer);
+  state.rangeFind = null;
+  $('range-btn').textContent = 'Find my range';
+  $('range-status').textContent = msg;
+}
 function finishRange() {
   const rf = state.rangeFind;
   if (!rf) return;
@@ -1414,16 +1426,20 @@ function finishRange() {
   myRange = r;
   try { localStorage.setItem('range', JSON.stringify({ lo: r.lo, hi: r.hi, at: Date.now() })); localStorage.removeItem('key_ex_adj'); } catch (_) { /* ignore */ }
   showRange();
-  if (state.exerciseMode && state.chart) setKey(exerciseKeyFor(state.chart));
+  if (state.exerciseMode && state.chart) setKey(exerciseKeyFor(state.chart), true);
   else showKeyFit();
 }
 $('range-btn').onclick = () => {
   if (state.rangeFind) { finishRange(); return; }
   if (!state.node) { $('range-status').textContent = 'Start the mic first, then press Find my range.'; return; }
+  // the mic would hear the page's own tones as held notes (no echo cancelling here): exercise and drone off, guide quiet
+  let stopped = '';
+  if (state.exerciseMode) { leaveExercise(); stopped = 'Exercise stopped. '; }
+  if (droneOsc) { droneOsc.stop(); droneOsc = null; state.drone = null; $('drone').textContent = 'Drone'; stopped += 'Drone off. '; }
   state.rangeFind = new RangeFinder();
   state.rangeFind.timer = setTimeout(finishRange, RANGE_MS);
   $('range-btn').textContent = 'Done';
-  $('range-status').textContent = 'Sing your lowest comfortable note and hold it, then slide slowly up to your highest comfortable note and hold that. No straining.';
+  $('range-status').textContent = stopped + 'Pause any music. Sing your lowest comfortable note and hold it, then slide slowly up to your highest comfortable note and hold that. No straining.';
 };
 showRange();
 
@@ -1752,8 +1768,15 @@ $('setup-copy').onclick = async () => {
   const text = 'Singing Helper setup check (' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC)\n' + setupRows().map(([k, v]) => `${k}: ${v}`).join('\n');
   let ok = false;
   try { await navigator.clipboard.writeText(text); ok = true; } catch (_) { /* not allowed here */ }
-  $('setup-copied').textContent = ok ? 'Copied. Paste it into Notes for the autopilot.' : 'Couldn’t copy here: select the lines above and copy them.';
   setup.lastReport = text;
+  if (ok) { $('setup-copied').textContent = 'Copied. Paste it into Notes for the autopilot.'; return; }
+  // no clipboard here (plain http on the home network, some WebViews): stop updating and show the report to copy by hand
+  clearInterval(setup.timer); setup.timer = null;
+  $('setup-copied').textContent = 'Couldn’t copy here: the report is selected below; copy it (long-press or Ctrl+C).';
+  const ta = document.createElement('textarea');
+  ta.id = 'setup-report'; ta.readOnly = true; ta.rows = 10; ta.style.width = '100%'; ta.value = text;
+  $('setup-body').append(ta);
+  ta.focus(); ta.select();
 };
 
 window.__state = state; // handy for debugging in the console

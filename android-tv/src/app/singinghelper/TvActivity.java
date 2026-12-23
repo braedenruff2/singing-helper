@@ -143,8 +143,9 @@ public class TvActivity extends Activity {
 
     // ------------------------------------------------------------ the phone's pitch (UDP)
     private void listen(int g) {
+        DatagramSocket s = null;
         try {
-            DatagramSocket s = new DatagramSocket(null);
+            s = new DatagramSocket(null);
             s.setReuseAddress(true);
             s.setBroadcast(true);
             s.bind(new InetSocketAddress(TvFiles.PITCH_PORT));
@@ -170,6 +171,8 @@ public class TvActivity extends Activity {
             }
         } catch (Exception e) {
             if (alive(g)) toPage("window.SHTV&&SHTV.problem&&SHTV.problem(" + Assets.quote("The TV couldn't listen for the phone: " + e.getMessage()) + ")");
+        } finally {
+            if (s != null) s.close(); // this start's socket never outlives its thread (onStop may have closed another)
         }
     }
 
@@ -235,10 +238,10 @@ public class TvActivity extends Activity {
 
     // ------------------------------------------------------------ adding songs from a PC browser (HTTP, port 47322)
     private void uploads(int g) {
+        ServerSocket ss = null;
         try {
             // the port can still be held for a moment by the previous start's thread (it closes itself): try again briefly
             // (a ServerSocket whose bind failed is closed, so each try makes a new one)
-            ServerSocket ss;
             for (int i = 0; ; i++) {
                 ss = new ServerSocket();
                 ss.setReuseAddress(true);
@@ -251,7 +254,10 @@ public class TvActivity extends Activity {
                 final Socket c = ss.accept();
                 new Thread(() -> handle(c), "upload").start();
             }
-        } catch (Exception ignored) { }
+        } catch (Exception ignored) {
+        } finally {
+            try { if (ss != null) ss.close(); } catch (Exception ignored) { } // never left listening on 47322 after its start ended
+        }
     }
 
     private void handle(Socket c) {
