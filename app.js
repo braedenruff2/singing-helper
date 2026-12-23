@@ -438,7 +438,7 @@ async function jumpTo(song) {
     // Spotify's seek acts on whatever plays NOW: if he skipped to another song since the last poll, a loop jump
     // would seek that song. Ask first and leave another song alone (the next poll shows it). A failed check goes ahead.
     let np;
-    try { np = await sp.nowPlaying(); } catch (_) { np = undefined; }
+    try { np = await sp.nowPlaying(); } catch (e) { if (e.retryAfterMs || e.loggedOut) throw e; np = undefined; } // rate limit: no seek now
     if (np === null || (np && np.id !== tr.id) || state.track !== tr) return;
     const at = performance.now();
     const from = tr.isPlaying ? tr.progressMs + (at - tr.at) : tr.progressMs; // where Spotify was before the seek
@@ -466,9 +466,14 @@ setInterval(() => { if (state.loop) checkLoop(songPos()); }, 100);
 function checkLoop(song) {
   const lp = state.loop;
   if (!lp || lp.busy || song == null || song < lp.end + 500 || document.hidden) return;
+  if (performance.now() < pollPauseUntil) return; // Spotify said "too many requests": no calls; the loop waits
   lp.busy = true;
   jumpTo(lp.start - 1500)
-    .catch((e) => { state.loop = null; $('loop').textContent = 'Loop line'; alert(e.message); })
+    .catch((e) => {
+      // rate limited: keep the loop and jump when Spotify lets us (an alert and a lost loop before)
+      if (e.retryAfterMs) { pollPauseUntil = performance.now() + e.retryAfterMs; $('sp-status').textContent = e.message; return; }
+      state.loop = null; $('loop').textContent = 'Loop line'; alert(e.message);
+    })
     .finally(() => { lp.busy = false; });
 }
 

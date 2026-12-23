@@ -28,7 +28,7 @@ function b64url(bytes) {
 export function getClientId() { return LS.getItem('sp_client_id') || ''; }
 export function setClientId(id) { LS.setItem('sp_client_id', id.trim()); }
 export function isLoggedIn() { return !!LS.getItem('sp_refresh'); }
-export function logout() { ['sp_access', 'sp_refresh', 'sp_expires'].forEach((k) => LS.removeItem(k)); }
+export function logout() { ['sp_access', 'sp_refresh', 'sp_expires', 'sp_verifier'].forEach((k) => LS.removeItem(k)); }
 
 export async function login() {
   const clientId = getClientId();
@@ -67,13 +67,14 @@ async function tokenRequest(params) {
 // Call once on page load: finishes the redirect if we just came back from Spotify.
 export async function handleRedirect() {
   const u = new URL(location.href);
-  const code = u.searchParams.get('code');
-  if (!code) return false;
+  const code = u.searchParams.get('code'), err = u.searchParams.get('error');
+  if (!code && !err) return false;
   history.replaceState(null, '', redirectUri());
-  await tokenRequest({
-    grant_type: 'authorization_code', code, redirect_uri: redirectUri(),
-    code_verifier: LS.getItem('sp_verifier') || '',
-  });
+  const verifier = LS.getItem('sp_verifier') || '';
+  LS.removeItem('sp_verifier'); // one use only
+  // Cancel on Spotify's consent page comes back as ?error=access_denied: say so (it used to show nothing)
+  if (!code) throw new Error(err === 'access_denied' ? 'you pressed Cancel on Spotify\'s page. Click Connect Spotify to try again.' : err);
+  await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(), code_verifier: verifier });
   return true;
 }
 
@@ -111,7 +112,8 @@ export async function nowPlaying(retried = false) {
     // "nothing playing", which would look like the song stopped
     LS.setItem('sp_expires', '0');
     if (!retried) return nowPlaying(true);
-    throw new Error('Spotify login expired: click Disconnect, then Connect Spotify again.');
+    // refused again with a token just refreshed (app access removed): logged out, not a refresh every poll
+    logout(); throw loggedOutError();
   }
   if (r.status === 429) {
     const e = new Error('Spotify asked us to slow down; trying again shortly.');
@@ -142,6 +144,11 @@ export async function seek(ms) {
   const r = await fetchT('https://api.spotify.com/v1/me/player/seek?position_ms=' + Math.max(0, Math.round(ms)), {
     method: 'PUT', headers: { Authorization: 'Bearer ' + tok },
   }, 5000);
+  if (r.status === 429) { // too many requests: the loop waits and tries again (polling pauses too)
+    const e = new Error('Spotify asked us to slow down; trying again shortly.');
+    e.retryAfterMs = Math.min(60, Math.max(2, +r.headers.get('Retry-After') || 5)) * 1000;
+    throw e;
+  }
   if (r.status === 401 || r.status === 403) throw new Error('Spotify refused the seek: click Disconnect, then Connect Spotify again to allow playback control (Premium only).');
   if (!r.ok) throw new Error('Spotify seek failed (' + r.status + ')');
 }
