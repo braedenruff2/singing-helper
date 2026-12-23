@@ -1,58 +1,59 @@
 #TITLE:Silent Night
 #ARTIST:Traditional (public domain)
-#BPM:72
+#BPM:100
 #GAP:2000
 #MELODY:yes
-: 0 2 7 Si
-: 3 1 9 lent 
-: 4 1 7 night, 
-: 6 11 4 ~
-- 18
-: 20 2 7 Ho
-: 23 1 9 ly 
-: 24 1 7 night, 
-: 26 11 4 ~
-- 38
-: 40 3 14 All 
-: 44 1 14 is 
-: 46 11 11 calm, 
-- 58
-: 60 3 12 All 
-: 64 1 12 is 
-: 66 11 7 bright 
-- 78
-: 80 3 9 Round 
-: 84 1 9 yon 
-: 86 2 12 Vir
-: 89 1 11 ~
-: 90 1 9 gin 
-: 92 2 7 Mo
-: 95 1 9 ther 
-: 96 1 7 and 
-: 98 11 4 Child, 
-- 110
-: 112 3 9 Ho
-: 116 1 9 ly 
-: 118 2 12 In
-: 121 1 11 fant 
-: 122 1 9 so 
-: 124 2 7 ten
-: 127 1 9 der 
-: 128 1 7 and 
-: 130 11 4 mild, 
-- 142
-: 144 3 14 Sleep 
-: 148 1 14 in 
-: 150 2 17 hea
-: 153 1 14 ven
-: 154 1 11 ly 
-: 156 11 12 peace, 
-- 168
-: 170 2 12 Sleep 
-: 173 1 7 in 
-: 174 1 4 hea
-: 176 2 7 ven
-: 179 1 5 ly 
-: 180 1 2 ~
-: 182 11 0 peace. 
+: 0 5 7 Si
+: 6 1 9 lent 
+: 8 3 7 night, 
+: 12 11 4 ~
+- 24
+: 26 5 7 Ho
+: 32 1 9 ly 
+: 34 3 7 night, 
+: 38 11 4 ~
+- 50
+: 52 7 14 All 
+: 60 3 14 is 
+: 64 11 11 calm, 
+- 76
+: 78 7 12 All 
+: 86 3 12 is 
+: 90 11 7 bright 
+- 102
+: 104 7 9 Round 
+: 112 3 9 yon 
+: 116 5 12 Vir
+: 122 1 11 ~
+: 124 3 9 gin 
+: 128 5 7 Mo
+: 134 1 9 ther 
+: 136 3 7 and 
+: 140 11 4 Child, 
+- 152
+: 154 7 9 Ho
+: 162 3 9 ly 
+: 166 5 12 In
+: 172 1 11 fant 
+: 174 3 9 so 
+: 178 5 7 ten
+: 184 1 9 der 
+: 186 3 7 and 
+: 190 11 4 mild, 
+- 202
+: 204 7 14 Sleep 
+: 212 3 14 in 
+: 216 5 17 hea
+: 222 1 14 ven
+: 224 3 11 ly 
+: 228 11 12 peace, 
+: 240 11 16 ~
+- 252
+: 254 5 12 Sleep 
+: 260 1 7 in 
+: 262 3 4 hea
+: 266 5 7 ven
+: 272 1 5 ly 
+: 274 3 2 ~
+: 278 11 0 peace. 
 E

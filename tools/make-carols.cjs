@@ -13,16 +13,16 @@ const path = require('path');
 
 const CAROLS = [
   {
-    file: 'carol-silent-night.txt', title: 'Silent Night', bpm: 72, // Gruber 1818, words tr. J. F. Young 1859
+    file: 'carol-silent-night.txt', title: 'Silent Night', bpm: 100, // Gruber 1818, words tr. J. F. Young 1859 (3/4)
     lines: [
-      'G4:3:Si A4:1:lent_ G4:2:night,_ E4:12:~',
-      'G4:3:Ho A4:1:ly_ G4:2:night,_ E4:12:~',
-      'D5:4:All_ D5:2:is_ B4:12:calm,_',
-      'C5:4:All_ C5:2:is_ G4:12:bright_',
-      'A4:4:Round_ A4:2:yon_ C5:3:Vir B4:1:~ A4:2:gin_ G4:3:Mo A4:1:ther_ G4:2:and_ E4:12:Child,_',
-      'A4:4:Ho A4:2:ly_ C5:3:In B4:1:fant_ A4:2:so_ G4:3:ten A4:1:der_ G4:2:and_ E4:12:mild,_',
-      'D5:4:Sleep_ D5:2:in_ F5:3:hea D5:1:ven B4:2:ly_ C5:12:peace,_',
-      'C5:3:Sleep_ G4:1:in_ E4:2:hea G4:3:ven F4:1:ly_ D4:2:~ C4:12:peace._',
+      'G4:6:Si A4:2:lent_ G4:4:night,_ E4:12:~',
+      'G4:6:Ho A4:2:ly_ G4:4:night,_ E4:12:~',
+      'D5:8:All_ D5:4:is_ B4:12:calm,_',
+      'C5:8:All_ C5:4:is_ G4:12:bright_',
+      'A4:8:Round_ A4:4:yon_ C5:6:Vir B4:2:~ A4:4:gin_ G4:6:Mo A4:2:ther_ G4:4:and_ E4:12:Child,_',
+      'A4:8:Ho A4:4:ly_ C5:6:In B4:2:fant_ A4:4:so_ G4:6:ten A4:2:der_ G4:4:and_ E4:12:mild,_',
+      'D5:8:Sleep_ D5:4:in_ F5:6:hea D5:2:ven B4:4:ly_ C5:12:peace,_ E5:12:~',
+      'C5:6:Sleep_ G4:2:in_ E4:4:hea G4:6:ven F4:2:ly_ D4:4:~ C4:12:peace._',
     ],
   },
   {

@@ -4,7 +4,9 @@
 GitHub (braedenruff2/singing-helper, main) is where new versions are made, so the PC page should run that, not
 whatever this folder last got. This keeps a separate copy of GitHub's main in a folder of its own
 (%LOCALAPPDATA%\\SingingHelper\\app on Windows, ~/.singing-helper/app elsewhere), brings it up to date (a few
-seconds; quietly skipped when offline) and prints that folder's path on stdout; messages go to stderr.
+seconds; quietly skipped when offline) and prints that folder's path on stdout; messages go to stderr. With
+"serve PORT" it then runs that folder's tools/server.py itself (so the path never passes through cmd.exe, which reads
+a piped path in another code page and breaks accented user names).
 
 Nothing in this folder is changed, and his practice data isn't in either folder: the browser keeps it for
 http://127.0.0.1:8000/, which stays the same address whichever folder is served.
@@ -12,7 +14,7 @@ http://127.0.0.1:8000/, which stays the same address whichever folder is served.
 Falls back to this folder (prints its path) when: "local" is given, git isn't installed, or GitHub can't be reached
 and there is no copy yet. With a copy and no internet it serves the copy it has.
 
-    python tools/update.py [local]
+    python tools/update.py [serve PORT] [local]
 Env (tests): SH_APP_DIR (the copy's folder), SH_REPO_URL (where to get it), SH_GIT (the git command).
 """
 import os
@@ -27,11 +29,20 @@ def say(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def git(args, cwd=None, timeout=60):
-    """Runs git; returns (ok, output). Never raises (no git, a hang, a bad folder)."""
+# a stalled download gives up by itself (git cleans up its own lock files then); a timeout kill on Windows may not
+# end git's helper process, and would leave stale .lock files behind
+NET = ["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20"]
+
+
+def git(args, cwd=None, timeout=60, net=False):
+    """Runs git; returns (ok, output). Never raises (no git, a hang, a bad folder). Network commands get no pipes:
+    on Windows a child (git-remote-https) holding a pipe open would make a timed-out call wait for it forever."""
     try:
-        r = subprocess.run([os.environ.get("SH_GIT", "git")] + args, cwd=cwd, capture_output=True, text=True,
-                           timeout=timeout, stdin=subprocess.DEVNULL)
+        cmd = [os.environ.get("SH_GIT", "git")] + (NET if net else []) + args
+        if net:
+            r = subprocess.run(cmd, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, stdin=subprocess.DEVNULL)
+            return r.returncode == 0, ""
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
         return r.returncode == 0, (r.stdout or "") + (r.stderr or "")
     except (OSError, subprocess.SubprocessError) as e:
         return False, str(e)
@@ -66,7 +77,7 @@ def choose(argv):
     d = app_dir()
     url = os.environ.get("SH_REPO_URL", DEFAULT_URL)
     if is_copy(d):
-        ok, out = git(["fetch", "-q", "--depth", "1", "origin", "main"], cwd=d)
+        ok, out = git(["fetch", "-q", "--depth", "1", "origin", "main"], cwd=d, timeout=120, net=True)
         if ok:
             # the copy is this script's own (no files of his in it): it simply becomes GitHub's main
             ok, out = git(["reset", "-q", "--hard", "FETCH_HEAD"], cwd=d)
@@ -89,7 +100,7 @@ def choose(argv):
             return HERE
     os.makedirs(os.path.dirname(d), exist_ok=True)
     say("Singing Helper: getting the newest version from GitHub (once, about a minute)...")
-    ok, out = git(["clone", "-q", "--depth", "1", "--branch", "main", url, d], timeout=600)
+    ok, out = git(["clone", "-q", "--depth", "1", "--branch", "main", url, d], timeout=600, net=True)
     if ok and is_copy(d):
         say("Singing Helper: version " + version(d) + ".")
         return d
@@ -97,5 +108,23 @@ def choose(argv):
     return HERE
 
 
+def serve(argv):
+    """update.py serve PORT [local]: choose, then run that folder's server.py here (Ctrl+C / closing the window stops it)."""
+    i = argv.index("serve")
+    port = argv[i + 1] if i + 1 < len(argv) and argv[i + 1].isdigit() else "8000"
+    d = choose(argv)
+    if not os.environ.get("SH_NO_BROWSER"):
+        # opened here, after a first download that can take a minute, not on a fixed timer in the .bat
+        import threading
+        import webbrowser
+        threading.Timer(1.5, lambda: webbrowser.open("http://127.0.0.1:" + port + "/")).start()
+    try:
+        return subprocess.call([sys.executable, os.path.join(d, "tools", "server.py"), "--port", port])
+    except KeyboardInterrupt:
+        return 0
+
+
 if __name__ == "__main__":
+    if "serve" in sys.argv[1:]:
+        sys.exit(serve(sys.argv))
     print(choose(sys.argv))

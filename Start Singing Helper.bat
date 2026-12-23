@@ -10,13 +10,9 @@ if not defined PY (
   pause
   exit /b 1
 )
-rem the newest version from GitHub (a copy kept in its own folder; this folder isn't changed). Offline: the last copy.
-rem "Start Singing Helper.bat local" runs this folder as it is.
-set "APP=%~dp0."
-for /f "usebackq delims=" %%d in (`%PY% tools\update.py %1`) do set "APP=%%d"
-rem open the page once the server has had a moment to start
-start "" /min cmd /c "timeout /t 2 /nobreak >nul & start http://127.0.0.1:%PORT%/"
 echo Singing Helper: http://127.0.0.1:%PORT%/   (use 127.0.0.1, not localhost, for Spotify)
-rem server.py also turns on "Make notes from audio" when its Python packages are installed
-%PY% "%APP%\tools\server.py" --port %PORT%
+rem update.py runs the newest version from GitHub (a copy kept in its own folder; this folder isn't changed; offline:
+rem the last copy) with its tools\server.py, which also turns on "Make notes from audio" when its packages are installed.
+rem It opens the page in the browser once it's ready. "Start Singing Helper.bat local" runs this folder as it is.
+%PY% tools\update.py serve %PORT% %1
 pause
