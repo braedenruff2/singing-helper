@@ -47,14 +47,19 @@ test('live-ahead', async ({ url, newPage, check }) => {
   check('stopping clears the delay', (await p.evaluate(() => window.__state.refDelay)) == null);
   check('look-ahead setting remembered', await p.evaluate(() => JSON.parse(localStorage.getItem('prefs') || '{}').ahead === true));
 
-  // auto-sync with look-ahead: the "song" plays the warm-up 700 ms late and you hear it 2 s later still
+  // auto-sync with look-ahead: the "song" plays the warm-up 700 ms late and you hear it 2 s later still. The test's
+  // stream loops back into the page's own audio context, which adds some latency of its own (30-80 ms in headless
+  // Chromium, more under load), so the look-ahead run is compared with the same run without look-ahead: the
+  // difference must be the 2 s, and each must be near its expected value.
   await p.setInputFiles('#usfile', path.join(EXAMPLES, 'warmup-scale.txt'));
-  await p.evaluate(async () => {
+  const playWarmup = () => p.evaluate(async () => {
     const ac = window.__state.ctx; const dest = ac.createMediaStreamDestination();
     const o = ac.createOscillator(); o.type = 'sawtooth'; const g = ac.createGain(); g.gain.value = 0;
     o.connect(g).connect(dest);
     await window.__captureSong(dest.stream);
-    const t0 = ac.currentTime; document.getElementById('clock').click();
+    const clock = document.getElementById('clock');
+    if (window.__state.manualClock != null) clock.click(); // stop the last run's clock
+    const t0 = ac.currentTime; clock.click();
     const steps = [0, 2, 4, 5, 7, 9, 11, 12, 11, 9, 7, 5, 4, 2, 0];
     let beat = 0;
     for (const base of [0, 2, 4]) {
@@ -66,10 +71,24 @@ test('live-ahead', async ({ url, newPage, check }) => {
       beat += 8;
     }
     o.start();
+    window.__stopWarmup = () => { o.stop(); };
   });
-  await p.waitForTimeout(11000);
-  await p.click('#sync');
-  const sync = await p.textContent('#sync-status');
-  const so = /offset ([+-]?\d+) ms/.exec(sync);
-  check('auto-sync allows for the look-ahead (about -2700 ms)', so && Math.abs(+so[1] + 2700) <= 60, sync);
+  const syncNow = async () => {
+    await p.waitForTimeout(11000);
+    await p.click('#sync');
+    const text = await p.textContent('#sync-status');
+    const m = /offset ([+-]?\d+) ms/.exec(text);
+    await p.evaluate(() => window.__stopWarmup());
+    await p.click('#capture'); // stop the song pitch
+    await p.evaluate(() => { const o = document.getElementById('offset'); o.value = 0; o.dispatchEvent(new Event('input')); });
+    return { text, off: m ? +m[1] : null };
+  };
+  await playWarmup();
+  const ahead = await syncNow();
+  await p.uncheck('#ahead');
+  await playWarmup();
+  const plain = await syncNow();
+  check('auto-sync with look-ahead finds about -2700 ms', ahead.off != null && Math.abs(ahead.off + 2700) <= 120, ahead.text);
+  check('auto-sync without look-ahead finds about -700 ms (same stream)', plain.off != null && Math.abs(plain.off + 700) <= 120, plain.text);
+  check('the look-ahead adds exactly its 2 s', ahead.off != null && plain.off != null && Math.abs(ahead.off - plain.off + 2000) <= 40, `${ahead.off} vs ${plain.off}`);
 }, { mic: 'sing.wav' });
