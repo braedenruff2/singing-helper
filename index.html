@@ -98,12 +98,16 @@
       <div id="lyr-next"></div>
       <div class="row tools"><button id="loop">Loop line</button><button id="summary-btn">Summary</button></div>
     </div>
+    <dialog id="setup"><form method="dialog"><h2>Check my setup</h2><div id="setup-body"></div>
+      <div class="row" style="margin-top:10px"><button type="button" id="setup-copy">Copy report</button><button>Close</button></div>
+      <p class="hint" id="setup-copied"></p></form></dialog>
     <dialog id="summary"><form method="dialog"><h2>Practice summary</h2><div id="summary-body"></div><button>Close</button></form></dialog>
   </section>
   <aside>
     <div>
       <h2>Microphone</h2>
       <div class="row"><select id="mic-pick" aria-label="Microphone"><option value="">Phone / computer default</option></select><button id="mic-refresh" title="Look for mics again (after plugging one in)">↻</button></div>
+      <div class="row" style="margin-top:6px"><button id="setup-btn">Check my setup</button><span class="hint">about 2 minutes: mic, a sung note, Spotify, TV; then copy the report into Notes for the autopilot</span></div>
       <p class="hint" id="mic-hint">Pick the headset or external mic here. The names show once the mic has been allowed (press Start mic).</p>
     </div>
     <div>

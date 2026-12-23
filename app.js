@@ -1671,4 +1671,89 @@ if (savedOffset && Number.isFinite(+savedOffset)) { $('offset').value = savedOff
 
 resize();
 requestAnimationFrame(frame);
+// ---------------------------------------------------------------- check my setup
+// One page that shows whether each part works (mic and its level, a sung note, Spotify, the TV) and a plain-text report
+// to paste into Notes for the autopilot. Nothing is recorded: only the level and the note names are shown.
+const setup = { timer: null, an: null, buf: null, peak: 0, notes: new Map(), held: null };
+function setupRows() {
+  const r = [];
+  const tr = state.micStream && state.micStream.getAudioTracks()[0];
+  const mics = [...$('mic-pick').options].filter((o) => o.value).map((o) => o.textContent);
+  r.push(['Mic', state.node ? `on: ${(tr && tr.label) || 'default mic'}` + (state.ctx ? ` (${(state.ctx.sampleRate / 1000).toFixed(1)} kHz)` : '') : 'off (press Start mic)']);
+  r.push(['Mics seen', mics.length ? mics.join(', ') + (mics.some((m) => /usb/i.test(m)) ? ' (a USB one is there)' : ' (no USB one)') : 'none listed yet']);
+  const lvl = setup.peak ? `${Math.round(20 * Math.log10(setup.peak))} dB peak` : 'nothing heard yet';
+  r.push(['Level', state.node ? lvl + (setup.peak > 0.9 ? ' (too loud: it clips)' : setup.peak && setup.peak < 0.01 ? ' (very quiet)' : '') : '—']);
+  const top = [...setup.notes.entries()].sort((a, b) => b[1] - a[1])[0];
+  r.push(['Sung note', setup.held ? `${setup.held} held steadily` : top ? `${top[0]} heard (hold one note a moment)` : 'sing any note and hold it']);
+  r.push(['Spotify', sp.isLoggedIn() ? (state.track ? `connected, playing “${state.track.name}”` : 'connected, nothing playing') : 'not connected']);
+  if (NATIVE && NATIVE.tvSend) r.push(['TV', tvLink.ip ? `${tvLink.ip}: ${$('tv-status') ? $('tv-status').textContent || 'not sending' : ''}` : 'no TV address yet (Karaoke on TV > Find TV)']);
+  const u = updState();
+  r.push(['App', u ? `phone app ${u.version}` : `web page (${/Android/.test(navigator.userAgent) ? 'Android' : /Windows/.test(navigator.userAgent) ? 'Windows' : 'other'}, ${location.protocol}//${location.host})`]);
+  r.push(['Speaker lag', state.outDelay ? `${Math.round(state.outDelay)} ms (calibrated)` : 'not calibrated']);
+  if (myRange) r.push(['Range', `${rangeNote(myRange.lo)}–${rangeNote(myRange.hi)}`]);
+  return r;
+}
+function drawSetup() {
+  const box = $('setup-body');
+  box.textContent = '';
+  const tbl = document.createElement('table');
+  for (const [k, v] of setupRows()) {
+    const tr = document.createElement('tr'), a = document.createElement('th'), b = document.createElement('td');
+    a.textContent = k; a.style.textAlign = 'left'; a.style.paddingRight = '10px'; b.textContent = v; tr.append(a, b); tbl.append(tr);
+  }
+  box.append(tbl);
+  const m = document.createElement('div');
+  m.style.cssText = 'height:10px;background:var(--line);border-radius:5px;margin-top:8px;overflow:hidden';
+  const bar = document.createElement('div');
+  bar.style.cssText = `height:100%;width:${Math.min(100, Math.round((setup.level || 0) * 300))}%;background:${(setup.level || 0) > 0.3 ? '#e5484d' : '#46a758'}`;
+  m.append(bar); box.append(m);
+}
+function setupTick() {
+  if (setup.an && setup.src !== state.micSrc) { // the mic was restarted (another mic, back from the background)
+    try { setup.src.disconnect(setup.an); } catch (_) { /* already */ }
+    setup.an = null;
+  }
+  if (setup.an) {
+    setup.an.getFloatTimeDomainData(setup.buf);
+    let pk = 0, e = 0;
+    for (const v of setup.buf) { const a = Math.abs(v); if (a > pk) pk = a; e += v * v; }
+    setup.peak = Math.max(setup.peak, pk);
+    setup.level = Math.sqrt(e / setup.buf.length);
+  } else if (state.micSrc && state.ctx) {
+    setup.an = state.ctx.createAnalyser(); setup.an.fftSize = 2048; setup.buf = new Float32Array(2048);
+    state.micSrc.connect(setup.an); setup.src = state.micSrc;
+  }
+  const p = state.pitch;
+  if (p) {
+    const n = NAMES[((Math.round(p.midi) % 12) + 12) % 12] + (Math.floor(Math.round(p.midi) / 12) - 1);
+    setup.notes.set(n, (setup.notes.get(n) || 0) + 1);
+    // held: within about half a semitone of where it started for 0.6 s (vibrato doesn't break it; this ticks every 100 ms)
+    if (setup.run && Math.abs(p.midi - setup.runMidi) < 0.6) setup.run++; else { setup.run = 1; setup.runMidi = p.midi; }
+    if (setup.run >= 6) setup.held = NAMES[((Math.round(setup.runMidi) % 12) + 12) % 12] + (Math.floor(Math.round(setup.runMidi) / 12) - 1);
+  } else setup.run = 0;
+  drawSetup();
+}
+function closeSetup() {
+  clearInterval(setup.timer); setup.timer = null;
+  try { if (setup.an && setup.src) setup.src.disconnect(setup.an); } catch (_) { /* already */ }
+  setup.an = null;
+}
+$('setup-btn').onclick = async () => {
+  setup.peak = 0; setup.level = 0; setup.notes = new Map(); setup.held = null; setup.run = 0; setup.an = null;
+  $('setup-copied').textContent = '';
+  if (!state.node) await startMic().catch(() => {});
+  drawSetup();
+  $('setup').showModal();
+  clearInterval(setup.timer);
+  setup.timer = setInterval(setupTick, 100);
+};
+$('setup').addEventListener('close', closeSetup);
+$('setup-copy').onclick = async () => {
+  const text = 'Singing Helper setup check (' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC)\n' + setupRows().map(([k, v]) => `${k}: ${v}`).join('\n');
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (_) { /* not allowed here */ }
+  $('setup-copied').textContent = ok ? 'Copied. Paste it into Notes for the autopilot.' : 'Couldn’t copy here: select the lines above and copy them.';
+  setup.lastReport = text;
+};
+
 window.__state = state; // handy for debugging in the console

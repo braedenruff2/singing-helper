@@ -13,10 +13,11 @@ test('review10', async ({ url, newPage, check, sleep }) => {
   await p.evaluate(() => localStorage.clear());
   await p.reload();
   const hist = () => p.evaluate(() => JSON.parse(localStorage.getItem('history') || '[]'));
+  // waits for the newly picked exercise's chart (switching from another one, the old chart is there until it loads)
   const pick = async (file) => {
+    await p.evaluate(() => { window.__prevChart = window.__state.chart; });
     await p.selectOption('#exercise', file);
-    await p.waitForFunction((f) => window.__state.exerciseMode && window.__state.chart && window.__state.chart.notes.length && window.__state.chart.title
-      && (f.includes('echo') === !!window.__state.chart.echo), file);
+    await p.waitForFunction(() => window.__state.exerciseMode && window.__state.chart && window.__state.chart !== window.__prevChart && window.__state.chart.notes.length);
   };
   // sing the first `n` notes of the chart: `good` of every 10 frames on pitch
   const sing = (n, good) => p.evaluate(([n, good]) => {
