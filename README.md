@@ -48,7 +48,12 @@ It was built in one day (24 Oct 2026) in 7 rounds. **Nobody has yet tried it wit
 ## Run it (PC)
 
 No build step. Easiest: double-click **`Start Singing Helper.bat`** in this folder (needs Python; it runs `tools/server.py`
-and opens the page in your browser; "Make notes from audio" appears once its packages are installed). Or by hand,
+and opens the page in your browser; "Make notes from audio" appears once its packages are installed). It first gets
+GitHub's newest version (`tools/update.py`: with git installed, a copy of braedenruff2/singing-helper main kept in
+`%LOCALAPPDATA%\SingingHelper\app`, updated at each start, a few seconds; offline it runs the copy it has, or this folder
+when there's none yet; this folder itself isn't changed) and says which version it runs. Your scores, charts and
+settings stay in the browser for http://127.0.0.1:8000/ whichever copy runs. `Start Singing Helper.bat local` runs this
+folder as it is. Or by hand,
 in this folder (`C:\Users\braed\Desktop\singing-helper`):
 
 ```

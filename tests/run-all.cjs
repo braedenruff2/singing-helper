@@ -37,6 +37,15 @@ if (process.env.MELODY_REAL) step('melody-real', 'melody-real.mjs', false); // r
     }
   } else if (!py) console.log('(make_chart tests skipped: no Python with numpy)');
 }
+// "Start Singing Helper.bat" serves GitHub's newest copy (tools/update.py): needs Python and git only
+{
+  const py = ['python3', 'python', 'py'].find((c) => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
+  if (py && (!only.length || only.some((o) => 'update'.includes(o)))) {
+    const r = spawnSync(py, [path.join(here, '..', 'tools', 'test_update.py')], { encoding: 'utf8' });
+    process.stdout.write(r.stdout + r.stderr);
+    results.push({ name: 'update', ok: r.status === 0, tries: 1 });
+  } else if (!py) console.log('(update test skipped: no Python)');
+}
 for (const f of fs.readdirSync(path.join(here, 'e2e')).filter((f) => f.endsWith('.cjs') && f !== 'lib.cjs').sort()) {
   if (f === 'make-notes.cjs' && !process.env.MAKE_NOTES) continue;
   if (f === 'lyrics-live.cjs' && !process.env.LIVE) continue; // needs internet
