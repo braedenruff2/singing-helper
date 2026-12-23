@@ -48,14 +48,14 @@ test('calibration-tuner-pwa', async ({ url, newPage, check }) => {
   check('manifest readable', mf === 'Singing Helper', mf);
   // offline: the page still opens, even with a Spotify-style ?query in the address, and pages are cached once
   // (not once per login query)
-  await p.goto(url + '?error=access_denied&state=x'); // like Spotify's redirect (a ?code= would start a real login)
+  await p.goto(url + '?state=x&from=spotify'); // a query like a redirect's (?code= starts a real login, ?error= says it failed)
   await p.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 5000 }).catch(() => {});
   await p.waitForTimeout(500);
   const keys = await p.evaluate(async () => { const c = await caches.open((await caches.keys())[0]); return (await c.keys()).map((r) => r.url).filter((u) => u.includes('?')); });
   check('pages cached without their ?query', keys.length === 0, JSON.stringify(keys));
   await p.context().setOffline(true);
   let offlineOk = false;
-  try { await p.goto(url + '?error=again', { timeout: 5000 }); offlineOk = !!(await p.$('#start')); } catch (_) { /* offline page failed */ }
+  try { await p.goto(url + '?from=again', { timeout: 5000 }); offlineOk = !!(await p.$('#start')); } catch (_) { /* offline page failed */ }
   await p.context().setOffline(false);
   check('opens offline (from the cache)', offlineOk);
   // double-clicking Drone before the audio has started must not leave a second drone playing
