@@ -127,7 +127,7 @@ it to the TV. No screen mirroring (it adds about a second of delay).
 
 - **The TV app** `dist/SingingHelperTV.apk` (sideload it on the Fire TV; built by `tools/build-tv-apk.sh` from
   `android-tv/`, same signing key as the phone app). It shows `tv.html` full screen: the song list (songs you add,
-  plus three warm-ups), driven by the remote (up/down, OK to sing; during a song OK pauses, Back stops, and left/right move the words
+  plus the four built-in carols, which need no audio: the TV plays their melody note by note, and three warm-ups), driven by the remote (up/down, OK to sing; during a song OK pauses, Back stops, and left/right move the words
   50 ms earlier/later when a chart doesn't match his recording: kept per song, `shiftChart` in karaoke.js). While
   singing: big lyrics with a gold wipe and countdown dots before a line after a long gap, a progress line, and with
   **Pitch bars: On** the song's notes scrolling past (gold = golden notes, green once sung right) with your pitch as
