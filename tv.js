@@ -35,7 +35,7 @@ window.SHTV = {
     if (!m) return false;
     const now = arrived == null ? performance.now() : arrived;
     // Find TV on the phone: the phone is there, but its mic isn't sending yet (that's "Send my pitch to the TV")
-    if (m.type === 'hello') { S.helloAt = now; S.phone = m.name; status(); return true; }
+    if (m.type === 'hello') { S.helloAt = now; S.phone = m.name; S.problem = null; status(); return true; }
     // the phone app restarted (its numbers start again) or went quiet for a while: a new session
     if (S.lastSeq != null && (now - S.lastMsg > 2000 || ((S.lastSeq - m.seq) >>> 0) < 0x80000000 && ((S.lastSeq - m.seq) >>> 0) > 500)) { S.lastSeq = null; S.phoneOff = null; }
     if (!newer(m.seq, S.lastSeq)) return false;
@@ -56,7 +56,7 @@ window.SHTV = {
   },
   // the TV app: songs were added from a PC; something went wrong listening for the phone
   songsChanged() { if (S.screen === 'library') loadLibrary().then(() => { if (S.screen === 'library') show('library'); }); else S.reload = true; },
-  problem(text) { S.problem = String(text); status(); },
+  problem(text) { S.problem = text ? String(text) : null; status(); },
   // the TV app is leaving the screen (Home, another app): pause the song
   hide() { if (S.screen === 'sing' && !S.paused) togglePause(); },
   state: () => ({ screen: S.screen, points: S.scorer ? S.scorer.points : 0, song: S.song && S.song.title, pitchOn: S.pitchOn, t: songTime(), paused: S.paused, offset: S.offset || 0, first: S.chart && S.chart.notes[0] ? S.chart.notes[0].t : null, mel: mel ? mel.ctx.state : null }),
@@ -340,7 +340,7 @@ function lagOffer() {
   for (const f of S.raw) sc.frame(f.t - e.lag, f.midi);
   const now = new Scorer(S.chart, { tolerance: LEVELS[S.level] || LEVELS.normal });
   for (const f of S.raw) now.frame(f.t - S.lag, f.midi);
-  if (sc.points <= now.points) return; // it wouldn't have scored more: keep his Mic delay
+  if (sc.points <= now.points || sc.points <= (S.scorer ? S.scorer.points : 0)) return; // it wouldn't have scored more: keep his Mic delay
   const nice = Math.round(e.lag / 10) * 10;
   box.innerHTML = '<p>Your pitch reached the TV about <b>' + nice + ' ms</b> after the song (Mic delay is ' + S.lag + ' ms). With ' + nice + ' ms this would have scored ' + sc.points.toLocaleString() + '.</p>';
   const b = document.createElement('button'); b.id = 'lag-use'; b.textContent = 'Use ' + nice + ' ms from now on';
