@@ -1,0 +1,67 @@
+// Review 12 (23 Dec) of the TV karaoke path; each check fails on the code before the fix:
+// - a duet on the clock ran until the FIRST singer's last note only (the second singer's closing line was cut off)
+// - the melody's AudioContext kept running after a carol (Back, end): now suspended, and resumed for the next one
+// - a song with audio went to the score the moment the audio ended, dropping the last pitch (it arrives Mic delay later)
+// - warm-ups on the TV had no sound at all: the TV now plays their notes like the carols' melody
+//   node tests/e2e/tv-review12.cjs
+const { test } = require('./lib.cjs');
+// P1 sings 0.3-0.6 s, P2 3.3-3.6 s (BPM 300 = 50 ms beats, #GAP 300); no audio, so it runs on the clock
+const DUET = '#TITLE:Late duet\n#ARTIST:Two\n#BPM:300\n#GAP:300\n#P1:Ann\n#P2:Bob\nP1\n: 0 6 0 Ann-one\nP2\n: 60 6 4 Bob-last\nE\n';
+const WITH_AUDIO = '#TITLE:With audio\n#ARTIST:Tester\n#MP3:tones.wav\n#BPM:300\n#GAP:1000\n: 0 20 0 la \n: 20 20 2 la\nE\n';
+const fs = require('fs');
+const path = require('path');
+const { FIXTURES } = require('./lib.cjs');
+test('tv-review12', async ({ newPage, url, check, sleep }) => {
+  const p = await newPage({ viewport: { width: 960, height: 540 } });
+  await p.route('**/songs/index.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ txt: 'songs/duet.txt' }, { txt: 'songs/audio.txt' }]) }));
+  await p.route('**/songs/duet.txt', (r) => r.fulfill({ contentType: 'text/plain', body: DUET }));
+  await p.route('**/songs/audio.txt', (r) => r.fulfill({ contentType: 'text/plain', body: WITH_AUDIO }));
+  await p.route('**/songs/tones.wav', (r) => r.fulfill({ contentType: 'audio/wav', body: fs.readFileSync(path.join(FIXTURES, 'tones.wav')) }));
+  await p.goto(url + 'tv.html');
+  await p.waitForSelector('#songs button');
+
+  // duet on the clock: still singing after P1's last note + 1.5 s, P2's closing line shows, then the score
+  await p.keyboard.press('Enter'); // Late duet (focused first)
+  await p.waitForSelector('#sing:not([hidden])');
+  await p.waitForFunction(() => SHTV.state().t > 2600, null, { timeout: 6000 });
+  check('duet: not finished at the first singer\'s last note + 1.5 s', (await p.evaluate(() => SHTV.state().screen)) === 'sing');
+  await p.waitForFunction(() => /Bob-last/.test(document.querySelector('#line').textContent), null, { timeout: 4000 }).catch(() => {});
+  check('duet: the second singer\'s closing line is shown', /Bob-last/.test(await p.textContent('#line')), await p.textContent('#line'));
+  await p.waitForFunction(() => SHTV.state().t > 4800 || SHTV.state().screen !== 'sing', null, { timeout: 5000 }).catch(() => {});
+  check('duet: still singing until 1.5 s after the last line of any part', (await p.evaluate(() => SHTV.state().screen)) === 'sing');
+  await p.waitForFunction(() => SHTV.state().screen === 'done', null, { timeout: 3000 }).catch(() => {});
+  check('duet: then the score', (await p.evaluate(() => SHTV.state().screen)) === 'done');
+  await p.keyboard.press('Escape'); await sleep(150);
+
+  // audio song: the end of the audio waits Mic delay (+300 ms) for the last pitch before the score
+  await p.click('#songs button[data-i="1"]');
+  await p.waitForSelector('#sing:not([hidden])');
+  await p.waitForFunction(() => !document.getElementById('audio').paused, null, { timeout: 5000 });
+  const lag = await p.evaluate(() => { document.getElementById('audio').dispatchEvent(new Event('ended')); return Number(localStorage.getItem('shtv.lag')) || 120; });
+  await sleep(60);
+  check('audio ended: still on the singing screen for the last pitch', (await p.evaluate(() => SHTV.state().screen)) === 'sing');
+  await sleep(lag + 600);
+  check('... then the score', (await p.evaluate(() => SHTV.state().screen)) === 'done');
+  await p.keyboard.press('Escape'); await sleep(150);
+
+  // carol: melody plays; Back suspends its AudioContext; the next carol resumes it
+  const titles = await p.$$eval('#songs .t', (e) => e.map((x) => x.textContent));
+  const carol = titles.findIndex((t) => t.startsWith('Carol: '));
+  await p.focus(`#songs button[data-i="${carol}"]`); await p.keyboard.press('Enter');
+  await p.waitForSelector('#sing:not([hidden])');
+  await p.waitForFunction(() => window.__melody != null, null, { timeout: 6000 });
+  check('carol: melody context running while it plays', (await p.evaluate(() => SHTV.state().mel)) === 'running');
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => SHTV.state().mel === 'suspended', null, { timeout: 2000 }).catch(() => {});
+  check('back on the list: the melody context is suspended (no audio stream left running)', (await p.evaluate(() => SHTV.state().mel)) === 'suspended', await p.evaluate(() => SHTV.state().mel));
+
+  // warm-up: the TV plays its notes (it has no audio), and the context runs again
+  const warm = titles.findIndex((t) => t.startsWith('Warm-up: '));
+  await p.focus(`#songs button[data-i="${warm}"]`); await p.keyboard.press('Enter');
+  await p.waitForSelector('#sing:not([hidden])');
+  await p.waitForFunction(() => window.__melody != null, null, { timeout: 6000 }).catch(() => {});
+  check('warm-up: its notes are played', await p.evaluate(() => window.__melody != null), titles[warm]);
+  await p.waitForFunction(() => SHTV.state().mel === 'running', null, { timeout: 2000 }).catch(() => {});
+  check('warm-up: melody context resumed', (await p.evaluate(() => SHTV.state().mel)) === 'running');
+  await p.keyboard.press('Escape');
+});
