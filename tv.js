@@ -4,7 +4,8 @@
 // passes each message to SHTV.message(). Only one singer: the mic receiver mixes every mic into one signal, so for
 // duets or groups turn pitch bars off and just sing.
 // Songs: songs/index.json next to this page ([{"txt": "songs/x.txt", "audio": "songs/x.mp3"}]; "audio" defaults to
-// the chart's #MP3 next to it), plus three warm-ups from examples/ (no audio; they run on a clock).
+// the chart's #MP3 next to it), then the built-in carols (examples/carol-*.txt: no audio, the TV plays their melody)
+// and three warm-ups from examples/ (no audio; they run on a clock).
 import { parseUltraStar, Scorer, LEVELS, foldTo, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset } from './karaoke.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,6 +14,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('tv_' + k, JSON.stringify(v)); } catch (_) { /* storage off: keep going */ } },
 };
 const WARMUPS = ['examples/warmup-scale.txt', 'examples/arpeggios.txt', 'examples/sustain.txt'];
+const CAROLS = ['examples/carol-silent-night.txt', 'examples/carol-jingle-bells.txt', 'examples/carol-deck-the-halls.txt', 'examples/carol-we-wish-you.txt'];
 const LAGS = [0, 40, 80, 120, 160, 200, 250, 300, 400, 500];
 const NATIVE = window.SHTVAndroid || null;
 
@@ -129,15 +131,16 @@ async function loadLibrary() {
     const list = JSON.parse(await getText('songs/index.json'));
     if (Array.isArray(list)) for (const e of list) if (e && typeof e.txt === 'string') entries.push({ txt: e.txt, audio: typeof e.audio === 'string' ? e.audio : null });
   } catch (_) { /* no songs folder yet: warm-ups only */ }
-  for (const w of WARMUPS) entries.push({ txt: w, audio: null, warmup: true });
+  for (const c of CAROLS) entries.push({ txt: c, audio: null, builtin: true });
+  for (const w of WARMUPS) entries.push({ txt: w, audio: null, warmup: true, builtin: true });
   const songs = [];
   for (const e of entries) {
     try {
       const text = await getText(e.txt);
       const c = parseUltraStar(text);
       const mp3 = (/^#AUDIO:(.*)$/mi.exec(text) || /^#MP3:(.*)$/mi.exec(text) || [])[1]; // #AUDIO: UltraStar format 1.x
-      const audio = e.warmup ? null : e.audio || (mp3 && mp3.trim() ? new URL(encodeURIComponent(audioName(mp3)), new URL(e.txt, location.href)).href : null);
-      songs.push({ txt: e.txt, text, audio, title: c.title || e.txt.replace(/^.*\//, ''), artist: c.artist || '', warmup: !!e.warmup, parts: c.parts });
+      const audio = e.builtin ? null : e.audio || (mp3 && mp3.trim() ? new URL(encodeURIComponent(audioName(mp3)), new URL(e.txt, location.href)).href : null);
+      songs.push({ txt: e.txt, text, audio, title: c.title || e.txt.replace(/^.*\//, ''), artist: c.artist || '', warmup: !!e.warmup, parts: c.parts, ...(c.melody ? { melody: true } : {}) });
     } catch (_) { /* a bad chart is left out */ }
   }
   S.songs = songs;
@@ -152,7 +155,7 @@ function drawLibrary() {
     b.dataset.i = i;
     const best = store.get('best_' + s.txt, null);
     b.innerHTML = '<span class="t"></span><span class="a"></span><span class="best"></span>';
-    b.querySelector('.t').textContent = (s.warmup ? 'Warm-up: ' : '') + s.title;
+    b.querySelector('.t').textContent = (s.warmup ? 'Warm-up: ' : s.melody ? 'Carol: ' : '') + s.title;
     b.querySelector('.a').textContent = s.artist;
     b.querySelector('.best').textContent = best != null ? 'best ' + best.toLocaleString() : '';
     b.onclick = () => start(s);
@@ -206,6 +209,39 @@ function start(song) {
     audio.removeAttribute('src');
     S.clock = { base: 0, at: performance.now() };
   }
+  if (song.melody) melodyStart(); // a click on the remote: the audio may start now
+}
+// ---------------------------------------------------------------- the carols' melody (no backing track)
+// A soft tone plays each note of a #MELODY:yes chart, struck at the note's start and fading a little while held, so
+// repeated notes are heard as separate notes. Quiet while paused, between notes, and off the singing screen.
+let mel = null;
+function melodyStart() {
+  if (mel) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx(), o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), g2 = ctx.createGain();
+    o.type = 'triangle'; g2.gain.value = 0.25; o2.connect(g2).connect(g); o.connect(g); g.gain.value = 0; g.connect(ctx.destination);
+    o.start(); o2.start();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    mel = { ctx, o, o2, g, k: -1 };
+  } catch (_) { mel = null; } // no sound: the words and bars still run
+}
+function melodyAt(t, off) {
+  if (!mel) return;
+  const on = !off && S.screen === 'sing' && S.song && S.song.melody && !S.paused && !S.ended;
+  const n = on ? S.chart.notes.find((x) => t >= x.t && t < x.t + x.dur) : null;
+  const now = mel.ctx.currentTime;
+  if (!n) { if (mel.k !== -1) { mel.g.gain.cancelScheduledValues(now); mel.g.gain.setTargetAtTime(0, now, 0.03); mel.k = -1; window.__melody = null; } return; }
+  if (n.i === mel.k) return;
+  mel.k = n.i;
+  const f = 440 * Math.pow(2, (n.midi - 69) / 12);
+  mel.o.frequency.setValueAtTime(f, now); mel.o2.frequency.setValueAtTime(2 * f, now);
+  mel.g.gain.cancelScheduledValues(now);
+  mel.g.gain.setValueAtTime(0, now);
+  mel.g.gain.linearRampToValueAtTime(0.2, now + 0.015);
+  mel.g.gain.setTargetAtTime(0.12, now + 0.015, 0.25);
+  window.__melody = { midi: n.midi, i: n.i }; // for the tests
 }
 // Song time in ms. With audio: its currentTime, moved on smoothly between the element's coarse updates.
 let anchor = { ct: -1, at: 0 };
@@ -253,7 +289,7 @@ function moveWords(dir) {
   el.textContent = to ? 'Words ' + Math.abs(to) + ' ms ' + (to > 0 ? 'later' : 'earlier') + ' (kept for this song)' : 'Words as the chart has them';
   el.hidden = false; clearTimeout(offsTimer); offsTimer = setTimeout(() => { el.hidden = true; }, 2500);
 }
-function stopSong() { audio.pause(); S.clock = null; }
+function stopSong() { audio.pause(); S.clock = null; melodyAt(0, true); }
 function finish() {
   if (S.ended) return;
   S.ended = true;
@@ -337,6 +373,7 @@ function frame() {
   requestAnimationFrame(frame);
   if (S.screen !== 'sing' || !S.chart) return;
   const t = songTime();
+  melodyAt(t);
   const notes = S.chart.notes, last = notes[notes.length - 1];
   if (!S.ended && (!S.song.audio || S.clock) && t > last.t + last.dur + 1500) { finish(); return; } // on the clock (no audio, or it wouldn't play)
   // lyrics
