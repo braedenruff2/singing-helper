@@ -13,7 +13,7 @@ const path = require('path');
 
 const CAROLS = [
   {
-    file: 'carol-silent-night.txt', title: 'Silent Night', bpm: 100, // Gruber 1818, words tr. J. F. Young 1859 (3/4)
+    file: 'carol-silent-night.txt', title: 'Silent Night', bpm: 100, // Gruber 1818, words tr. J. F. Young 1859 (3/4); notes checked against Mutopia ftp/GruberFX/stille_nacht (CC0)
     lines: [
       'G4:6:Si A4:2:lent_ G4:4:night,_ E4:12:~',
       'G4:6:Ho A4:2:ly_ G4:4:night,_ E4:12:~',
@@ -22,7 +22,7 @@ const CAROLS = [
       'A4:8:Round_ A4:4:yon_ C5:6:Vir B4:2:~ A4:4:gin_ G4:6:Mo A4:2:ther_ G4:4:and_ E4:12:Child,_',
       'A4:8:Ho A4:4:ly_ C5:6:In B4:2:fant_ A4:4:so_ G4:6:ten A4:2:der_ G4:4:and_ E4:12:mild,_',
       'D5:8:Sleep_ D5:4:in_ F5:6:hea D5:2:ven B4:4:ly_ C5:12:peace,_ E5:12:~',
-      'C5:6:Sleep_ G4:2:in_ E4:4:hea G4:6:ven F4:2:ly_ D4:4:~ C4:12:peace._',
+      'C5:6:Sleep_ G4:2:in_ E4:4:hea G4:6:ven F4:2:ly_ D4:4:~ C4:24:peace._',
     ],
   },
   {
