@@ -53,14 +53,21 @@ export function framesToNotes(frames, { minMs = 100, gapMs = 40, mergeGapMs = 60
 const VOWELS = new Set('aeiouyAEIOUYàáâäèéêëìíîïòóôöùúûüÀÁÂÄÈÉÊËÌÍÎÏÒÓÔÖÙÚÛÜ');
 // Chinese, Japanese and Korean: each character (Hangul block, kana) is sung on its own note
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const CJK_TOKENS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー])[\p{L}\p{N}\p{M}'’-])+|[^\p{L}\p{N}]+/gu;
 const DIGRAPHS = ['ng', 'ck', 'sh', 'ch', 'th', 'ph', 'wh', 'gh'];
 export function syllables(word) {
-  if (CJK.test(word)) { // one syllable per character; punctuation and small kana (ゃ, ッ, ー) stay with the one before
+  if (CJK.test(word)) { // one syllable per CJK character; small kana (ゃ, ッ, ー) and punctuation stay with the one
+    // before (leading punctuation with the one after); a Latin run in the middle ("我love你") is split as a word
     const out = [];
-    for (const ch of Array.from(word)) {
-      if (out.length && (!/[\p{L}\p{N}]/u.test(ch) || /[ぁぃぅぇぉゃゅょっゎァィゥェォャュョッヮー]/u.test(ch))) out[out.length - 1] += ch;
-      else out.push(ch);
+    let lead = '';
+    for (const tok of word.match(CJK_TOKENS) || []) {
+      if (!/[\p{L}\p{N}]/u.test(tok)) { if (out.length) out[out.length - 1] += tok; else lead += tok; continue; }
+      if (/^[ぁぃぅぇぉゃゅょっゎァィゥェォャュョッヮー]/u.test(tok) && out.length) { out[out.length - 1] += tok; continue; }
+      const parts = CJK.test(tok) ? [tok] : syllables(tok);
+      parts[0] = lead + parts[0]; lead = '';
+      out.push(...parts);
     }
+    if (lead) out.push(lead);
     return out.length ? out : [word];
   }
   const groups = [];
@@ -95,6 +102,9 @@ export function sungText(text) {
 
 // Notes from LEAD ms before a line's time belong to it (singers come in a little early; keepSung keeps them too).
 const LEAD = 400;
+// attachLyrics: a note right after a rest may come in up to LEAD early (a pickup); otherwise only 150 ms, so a line's
+// last syllable sung just before the next line's time (fast songs, stamps a bit early) stays on its own line
+const leadOf = (notes, k) => (k === 0 || notes[k].s - (notes[k - 1].s + notes[k - 1].d) >= 250 ? LEAD : 150);
 // lines: [{t, text}] (synced lyrics, ms). Gives each note a syllable ("~" = a held vowel); returns {texts, lineStarts}.
 export function attachLyrics(notes, lines) {
   const texts = notes.map(() => '~'), lineStarts = [];
@@ -103,7 +113,7 @@ export function attachLyrics(notes, lines) {
     if (!body) return;
     const end = li + 1 < lines.length ? lines[li + 1].t : ln.t + 8000;
     const idx = [];
-    notes.forEach((n, k) => { if (n.s >= ln.t - LEAD && n.s < end - LEAD) idx.push(k); });
+    notes.forEach((n, k) => { const at = n.s + leadOf(notes, k); if (at >= ln.t && at < end) idx.push(k); });
     if (!idx.length) return;
     lineStarts.push(idx[0]);
     const syl = [];
@@ -162,7 +172,9 @@ export function keepSung(notes, lines) {
     const held = (l.words || []).some((w) => Number.isFinite(w.t) && Number.isFinite(w.end) && w.end > w.t);
     if (!sungText(l.text) && !held) return;
     const next = ls.slice(i + 1).find((x) => x.t > l.t);
-    const limit = Number.isFinite(l.end) && l.end > l.t ? l.end : next ? next.t : l.t + 8000;
+    // the last line: at least 8 s (parseLrc gives it a nominal 5 s end)
+    const own = Number.isFinite(l.end) && l.end > l.t ? l.end : null;
+    const limit = next ? (own != null ? own : next.t) : Math.max(own || 0, l.t + 8000);
     const letters = sungText(l.text).replace(/\s/g, '').length;
     const heldEnd = held ? Math.max(...l.words.filter((w) => Number.isFinite(w.end)).map((w) => w.end)) : -Infinity;
     const end = Math.min(limit, Math.max(l.t + Math.max(4000, letters * 700), heldEnd));

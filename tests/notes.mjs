@@ -139,6 +139,11 @@ check('syllables like make_chart.py', [['singing', 'sing|ing'], ['little', 'lit|
   check('chart: line break not inside the previous note', bi > 0 && brk >= +prev[1] + +prev[2], rows.slice(Math.max(0, bi - 1), bi + 2).join(' | '));
   // Chinese / Japanese lines: one character per note; capital accented vowels split
   check('syllables: CJK one per character', JSON.stringify(syllables('我爱你')) === '["我","爱","你"]' && JSON.stringify(syllables('きょうも')) === '["きょ","う","も"]', JSON.stringify([syllables('我爱你'), syllables('きょうも')]));
+  // review of this run: mixed CJK + Latin, brackets; a fast song's last syllable stays on its line
+  check('syllables: mixed CJK and Latin, brackets', JSON.stringify(syllables('我love你')) === '["我","love","你"]' && JSON.stringify(syllables('「こんにちは」')) === '["「こ","ん","に","ち","は」"]' && JSON.stringify(syllables('我爱你baby')) === '["我","爱","你","ba","by"]', JSON.stringify([syllables('我love你'), syllables('「こんにちは」'), syllables('我爱你baby')]));
+  const fast = attachLyrics([{ s: 0, d: 280, m: 60 }, { s: 300, d: 280, m: 62 }, { s: 600, d: 280, m: 64 }, { s: 900, d: 280, m: 65 }, { s: 1200, d: 280, m: 64 }, { s: 1500, d: 280, m: 62 }],
+    [{ t: 0, text: 'one two three four' }, { t: 1200, text: 'five six' }]);
+  check('attachLyrics: legato last syllable 300 ms before the next line stays on its line', JSON.stringify(fast.lineStarts) === '[0,4]' && fast.texts[3].trim() === 'four', JSON.stringify(fast));
   check('syllables: capital accented vowels', syllables('ÉTÉ').length === 2, JSON.stringify(syllables('ÉTÉ')));
 }
 console.log(fails ? `notes: ${fails} FAILED` : 'notes: passed');
