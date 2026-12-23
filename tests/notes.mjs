@@ -112,6 +112,13 @@ check('syllables like make_chart.py', [['singing', 'sing|ing'], ['little', 'lit|
   const unsorted = [{ t: 9000, text: 'second' }, { t: 1000, text: 'first' }];
   const ku = keepSung([{ s: 1200, d: 200, m: 60 }, { s: 6000, d: 200, m: 50 }, { s: 9200, d: 200, m: 62 }], unsorted);
   check('keepSung: unsorted lines do not keep notes in the gap', ku.length === 2 && ku[0].s === 1200 && ku[1].s === 9200, JSON.stringify(ku));
+  // a slow LRCLIB line ("Silent night" sung over ~6 s): its later notes are the singer, not the band (singingWindows'
+  // 250 ms-a-letter guess cut it at 4.2 s); a long instrumental after a short line is still dropped
+  const slow = keepSung([{ s: 0, d: 900, m: 64 }, { s: 1500, d: 900, m: 66 }, { s: 5000, d: 1200, m: 64 }, { s: 6200, d: 600, m: 61 }, { s: 12000, d: 300, m: 40 }, { s: 20000, d: 300, m: 64 }],
+    parseLrc('[00:00.00]Silent night\n[00:20.00]Holy night\n'));
+  check('keepSung: a slow line keeps its later notes, the gap after it is dropped', JSON.stringify(slow.map((n) => n.s)) === '[0,1500,5000,6200,20000]', JSON.stringify(slow.map((n) => n.s)));
+  const heldLong = keepSung([{ s: 0, d: 300, m: 60 }, { s: 6000, d: 2000, m: 62 }], [{ t: 0, text: 'oh', words: [{ t: 0, end: 300, text: 'oh' }, { t: 300, end: 8000, text: '' }] }, { t: 10000, text: 'next' }]);
+  check('keepSung: a chart line held past 4 s keeps its held notes', heldLong.length === 2, JSON.stringify(heldLong));
 }
 console.log(fails ? `notes: ${fails} FAILED` : 'notes: passed');
 process.exit(fails ? 1 : 0);

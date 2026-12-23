@@ -139,8 +139,25 @@ export function sungAt(win, t) {
 }
 
 // With synced lyrics, a note far from any sung line is the band (Live song pitch can't tell in instrumental parts).
+// For a saved chart a dropped sung note is worse than a kept band note, so a line keeps its notes until the next line
+// starts (or its own end; 8 s for the last) but at most ~700 ms a letter (at least 4 s): looser than singingWindows'
+// 250 ms a letter, which cut slow lines ("Silent night" over 6 s lost its second word). Lines sorted; chart lines of
+// held notes only count as sung.
 export function keepSung(notes, lines) {
-  const win = singingWindows(lines);
+  const ls = (lines || []).filter((l) => l && Number.isFinite(l.t)).slice().sort((a, b) => a.t - b.t);
+  const win = [];
+  ls.forEach((l, i) => {
+    const held = (l.words || []).some((w) => Number.isFinite(w.t) && Number.isFinite(w.end) && w.end > w.t);
+    if (!sungText(l.text) && !held) return;
+    const next = ls.slice(i + 1).find((x) => x.t > l.t);
+    const limit = Number.isFinite(l.end) && l.end > l.t ? l.end : next ? next.t : l.t + 8000;
+    const letters = sungText(l.text).replace(/\s/g, '').length;
+    const heldEnd = held ? Math.max(...l.words.filter((w) => Number.isFinite(w.end)).map((w) => w.end)) : -Infinity;
+    const end = Math.min(limit, Math.max(l.t + Math.max(4000, letters * 700), heldEnd));
+    const start = l.t - 400;
+    if (win.length && start <= win[win.length - 1][1]) win[win.length - 1][1] = Math.max(win[win.length - 1][1], end + 200);
+    else win.push([start, end + 200]);
+  });
   if (!win.length) return notes;
   return notes.filter((n) => sungAt(win, n.s));
 }
