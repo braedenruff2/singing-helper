@@ -44,6 +44,8 @@ public class MainActivity extends Activity {
     private WebView web;
     static final int TV_PORT = 47321;
     private volatile java.net.DatagramSocket tvSocket;
+    private final Object tvLock = new Object();
+    private boolean tvClosed; // set in onDestroy (under tvLock): no new socket / acks thread after that
     private android.widget.FrameLayout root;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingMic;
@@ -213,8 +215,9 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        java.net.DatagramSocket s = tvSocket; tvSocket = null; // its acks thread ends when it's closed
-        if (s != null) try { s.close(); } catch (Exception e) { /* already */ }
+        java.net.DatagramSocket s;
+        synchronized (tvLock) { tvClosed = true; s = tvSocket; tvSocket = null; } // a send racing this can't open a new one
+        if (s != null) try { s.close(); } catch (Exception e) { /* already; its acks thread ends when it's closed */ }
         if (web != null) { root.removeView(web); web.destroy(); web = null; }
         super.onDestroy();
     }
@@ -258,9 +261,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean tvSend(String ip, String msg) {
             if (!Assets.ownPage(pageHost) || !Assets.lanIp(ip) || msg == null || msg.length() > 512) return false;
             try {
-                if (tvSocket == null) { tvSocket = new java.net.DatagramSocket(); tvAcks(tvSocket); }
+                java.net.DatagramSocket s;
+                synchronized (tvLock) {
+                    if (tvClosed) return false; // the app is closing
+                    if (tvSocket == null) { tvSocket = new java.net.DatagramSocket(); tvAcks(tvSocket); }
+                    s = tvSocket;
+                }
                 byte[] b = msg.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                tvSocket.send(new java.net.DatagramPacket(b, b.length, java.net.InetAddress.getByName(ip), TV_PORT));
+                s.send(new java.net.DatagramPacket(b, b.length, java.net.InetAddress.getByName(ip), TV_PORT));
                 return true;
             } catch (Exception e) { return false; }
         }
