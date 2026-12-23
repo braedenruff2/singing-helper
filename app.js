@@ -1,5 +1,5 @@
 import * as sp from './spotify.js';
-import { fetchSyncedLyrics, parseUltraStar } from './lyrics.js';
+import { fetchSyncedLyrics, parseUltraStar, decodeText } from './lyrics.js';
 import { encodePitch, duetLines } from './karaoke.js';
 import { melodyPitch, resetMelody } from './melody.js';
 import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
@@ -1509,13 +1509,10 @@ $('usfile').onchange = async (e) => {
   e.target.value = ''; // picking the same (edited) file again still loads it
   useChart(await readText(f), f.name);
 };
-// UltraStar charts are often saved as Windows-1252 (ANSI), not UTF-8: try UTF-8 strictly, else read it as ANSI
+// UltraStar charts are often saved as Windows-1252 (ANSI) or the code page in their #ENCODING tag (decodeText)
 async function readText(f) {
   const b = await f.arrayBuffer();
-  const u8 = new Uint8Array(b);
-  if (u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
-  if (u8.length >= 2 && u8[0] === 0xfe && u8[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (_) { return new TextDecoder('windows-1252').decode(b); }
+  return decodeText(b);
 }
 
 // "Make notes from audio": only when the page is served by tools/server.py

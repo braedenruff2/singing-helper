@@ -1,6 +1,6 @@
 // Unit tests for lyrics.js (LRC + UltraStar parsing, LRCLIB lookup with a fake fetch). Node only.
 //   node tests/unit.mjs
-import { parseLrc, parseUltraStar, fetchSyncedLyrics } from '../lyrics.js';
+import { parseLrc, parseUltraStar, fetchSyncedLyrics, decodeText } from '../lyrics.js';
 import { readFileSync } from 'fs';
 import { createRequire } from 'module';
 
@@ -223,6 +223,25 @@ const np = { name: 'Song', firstArtist: 'Artist', album: 'Album', durationMs: 20
   check('Joy to the World: words read as sung, starts on D5 and ends on D4', joy.lines[0].text === 'Joy to the world! the Lord is come!' && joy.lines[6].text === "And heav'n, and heav'n, and nature sing." && joy.notes[0].midi === 74 && joy.notes[joy.notes.length - 1].midi === 62, joy.lines.map((l) => l.text).join(' | '));
   const ad = parseUltraStar(readFileSync(new URL('../examples/carol-o-come-all-ye-faithful.txt', import.meta.url), 'utf8'));
   check('O Come, All Ye Faithful: words read as sung, ends on a long G4', ad.lines[2].text === 'O come ye, O come ye to Bethlehem;' && ad.lines[8].text === 'Christ the Lord.' && ad.notes[ad.notes.length - 1].midi === 67 && ad.notes[ad.notes.length - 1].dur > 2000, ad.lines.map((l) => l.text).join(' | '));
+}
+
+// ---- review17: file decoding and [offset:]
+{
+  // a Polish USDB chart in CP1250 (not UTF-8): its #ENCODING tag decides, not Windows-1252
+  const cp1250 = Uint8Array.from([...Buffer.from('#ENCODING:CP1250\r\n#TITLE:Za', 'latin1'), 0xbf, 0xf3, 0xb3, 0xe6, ...Buffer.from('\r\n#BPM:300\r\n: 0 2 0 ', 'latin1'), 0x9c, ...Buffer.from('piew\r\nE\r\n', 'latin1')]);
+  const t = decodeText(cp1250.buffer);
+  check('decodeText: #ENCODING:CP1250 read as Windows-1250', /#TITLE:Zażółć/.test(t) && parseUltraStar(t).notes[0].text === 'śpiew', JSON.stringify(t.slice(18, 40)));
+  check('decodeText: no tag -> Windows-1252', decodeText(Uint8Array.from([0x23, 0x54, 0x3a, 0xe9])) === '#T:é');
+  check('decodeText: UTF-8 wins over a wrong tag', decodeText(new TextEncoder().encode('#ENCODING:CP1250\n#TITLE:Zażółć')).endsWith('Zażółć'));
+  check('decodeText: unknown label -> Windows-1252', decodeText(Uint8Array.from([...Buffer.from('#ENCODING:NOPE\n#T:', 'latin1'), 0xe9])).endsWith('é'));
+  check('decodeText: UTF-16 by BOM', decodeText(Uint8Array.from([0xff, 0xfe, 0x41, 0, 0x42, 0])) === 'AB');
+  // a positive [offset:] that puts two lines before the song start: they don't merge into "first / second"
+  const o = parseLrc('[offset:+2000]\n[00:00.50]first\n[00:01.50]second\n[00:04.00]third\n');
+  check('parseLrc: offset before the start keeps the last early line only, at 0', o.length === 2 && o[0].t === 0 && o[0].text === 'second' && o[1].t === 2000, JSON.stringify(o.map((l) => [l.t, l.text])));
+  const ow = parseLrc('[offset:+1000]\n[00:00.50]<00:00.50>early <00:01.50>word\n[00:03.00]next\n');
+  check('parseLrc: word times clamped to 0, the rest kept', ow[0].t === 0 && ow[0].words[0].t === 0 && ow[0].words[1].t === 500, JSON.stringify(ow[0]));
+  const rep = parseLrc('[offset:+1000]\n[00:00.50][00:10.00]<00:00.50>la <00:01.00>la\n');
+  check('parseLrc: a repeated line keeps its word times with a positive offset', rep.length === 2 && rep[1].t === 9000 && rep[1].words[1].t === 9500, JSON.stringify(rep.map((l) => [l.t, l.words.map((w) => w.t)])));
 }
 
 console.log(fails ? `unit: ${fails} FAILED` : 'unit: passed');
