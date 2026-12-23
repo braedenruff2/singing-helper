@@ -672,6 +672,9 @@ function click(ctx, t) {
 // Speakers: play clicks and find them in the mic signal. Returns output delay in ms.
 async function measureWithMic() {
   if (!state.micSrc) throw new Error('Start the mic first.');
+  // the mic would hear the drone in the quiet lead-in and raise the click threshold to the click's own level
+  if (droneOsc) { droneOsc.stop(); droneOsc = null; state.drone = null; $('drone').textContent = 'Drone'; }
+  if (guide) { guide.stop(); guide = null; } // (updateGuide stays quiet while calibrating)
   const ctx = state.ctx;
   const tap = new AudioWorkletNode(ctx, 'tap-processor');
   const blocks = [];
@@ -679,7 +682,9 @@ async function measureWithMic() {
   const mute = ctx.createGain(); mute.gain.value = 0;
   const src = state.micSrc;
   src.connect(tap); tap.connect(mute).connect(ctx.destination);
-  const t0 = ctx.currentTime + 0.6, gap = 0.45, n = 8;
+  // 0.8 s apart, each click looked for up to 0.75 s after it: Bluetooth speaker + mic round trips run 300-700 ms
+  // (with 0.45 s, one over ~405 ms was found in the NEXT click's window: 550 ms measured as 100)
+  const t0 = ctx.currentTime + 0.6, gap = 0.8, n = 8, look = 0.75;
   for (let i = 0; i < n; i++) click(ctx, t0 + i * gap);
   await sleep((0.6 + n * gap + 0.6) * 1000);
   try { src.disconnect(tap); } catch (_) { /* already gone */ }
@@ -698,8 +703,8 @@ async function measureWithMic() {
     const ts = t0 + i * gap;
     let hit = null;
     for (const b of blocks) {
-      if (b.t + 128 / sr < ts || b.t > ts + gap * 0.9) continue;
-      for (let k = 0; k < b.x.length && hit == null; k++) if (Math.abs(b.x[k]) > th && b.t + k / sr >= ts) hit = b.t + k / sr;
+      if (b.t + 128 / sr < ts || b.t > ts + look) continue;
+      for (let k = 0; k < b.x.length && hit == null; k++) if (Math.abs(b.x[k]) > th && b.t + k / sr >= ts && b.t + k / sr <= ts + look) hit = b.t + k / sr;
       if (hit != null) break;
     }
     if (hit != null) delays.push((hit - ts) * 1000);
@@ -715,7 +720,9 @@ async function measureWithMic() {
 async function measureWithTaps() {
   const ctx = await audioCtx();
   if (ctx.state !== 'running') await ctx.resume();
-  const t0 = ctx.currentTime + 0.8, gap = 0.6, n = 12;
+  // 0.8 s apart: a tap is matched to the click up to 0.1 s after it (tapping a little early) or 0.7 s before it
+  // (Bluetooth headphones lag 150-500 ms; with 0.6 s and the nearest click, a 400 ms lag matched the NEXT click: 0 ms)
+  const t0 = ctx.currentTime + 0.8, gap = 0.8, n = 12;
   for (let i = 0; i < n; i++) click(ctx, t0 + i * gap);
   state.tapClicks = { t0, gap, n }; // lets tests tap on time
   const taps = [];
@@ -727,7 +734,7 @@ async function measureWithTaps() {
   // match each tap to the nearest click, skip the first 4 while you find the beat
   const d = [];
   for (const t of taps) {
-    const i = Math.round((t - t0) / gap);
+    const i = Math.floor((t - t0 + 0.1) / gap);
     if (i >= 4 && i < n) d.push((t - (t0 + i * gap)) * 1000);
   }
   if (d.length < 5) throw new Error('Not enough taps. Press Space (or the Tap button) on every click.');
@@ -792,7 +799,7 @@ function listenAt(song) {
 }
 async function updateGuide(song) {
   const echo = !!(state.chart && state.chart.echo);
-  const want = (echo || $('guide').checked) && state.chart && song != null && !songPaused() && !document.hidden && !state.rangeFind; // paused Spotify / hidden page: no endless tone
+  const want = (echo || $('guide').checked) && state.chart && song != null && !songPaused() && !document.hidden && !state.rangeFind && !calibrating; // paused Spotify / hidden page / measuring: no tone
   if (!want) { if (guide) { guide.stop(); guide = null; } return; }
   if (!guide) {
     // frames keep coming while the audio context starts; make only one voice
@@ -801,7 +808,8 @@ async function updateGuide(song) {
     try { guide = toneVoice(await audioCtx()); } finally { guideStarting = false; }
   }
   // the tone is heard outDelay ms after it's played (calibrated: Bluetooth, speakers): play it that much early
-  const t = echo ? listenAt(song + (state.outDelay || 0)) : targetAt(song);
+  // (the melody guide too: with 250 ms headphones it was heard 250 ms after the note, so following it sang late)
+  const t = echo ? listenAt(song + (state.outDelay || 0)) : targetAt(song + (state.outDelay || 0));
   guide.set(t, t != null);
 }
 // the tone is set from the drawing loop, which stops when the page is hidden: never leave it sounding then
@@ -1270,6 +1278,7 @@ $('start').onclick = () => startMic().catch((e) => {
 $('capture').onclick = () => (state.refTrack ? stopCapture() : captureSong().catch((e) => { if (e.name !== 'NotAllowedError') alert(e.message); }));
 window.__captureSong = captureSong; // lets tests feed a synthetic stream
 window.__songTarget = () => songTarget(songPos()); // for tests
+window.__songPos = () => songPos(); // for the tests (tests/e2e/review18.cjs)
 $('fold').onchange = (e) => { foldOn = e.target.checked; };
 $('mic-pick').onchange = async (e) => {
   const sel = e.target, id = sel.value, label = id && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent.replace(/ \(not connected\)$/, '') : '';
@@ -1294,7 +1303,7 @@ $('clock').onclick = () => {
   // a new clock is a new time base: old auto-sync samples would point at the wrong offset
   state.ref.hist = [];
   if (state.manualClock == null) { state.manualClock = performance.now(); $('clock').textContent = 'Stop clock'; newRun(); }
-  else { state.manualClock = null; $('clock').textContent = 'Start clock'; }
+  else { state.manualClock = null; $('clock').textContent = 'Start clock'; state.loop = null; $('loop').textContent = 'Loop line'; }
 };
 // Key shift: move every chart note by whole semitones to suit your voice.
 function applyKey() {
@@ -1307,6 +1316,7 @@ function applyKey() {
 // fitted: the key was worked out for this exercise (its fit + his saved shift, maybe clamped): don't save it back as
 // his shift, or a clamp at +-12 would quietly shrink the shift for every other exercise
 function setKey(k, fitted) {
+  k = Math.max(-12, Math.min(12, Math.round(+k) || 0)); // as saved keys are read back (Key + pressed 15 times was +15, then +12)
   state.key = k;
   $('key-v').textContent = (k > 0 ? '+' : '') + k;
   applyKey();
@@ -1339,6 +1349,7 @@ function useChart(text, label, forTrack) {
     if (state.exerciseMode) leaveExercise(); // back to the song's key and offset first
     newRun();
     state.chart = chart;
+    state.loop = null; $('loop').textContent = 'Loop line'; // a loop of the old chart's line would jump to its times
     state.pendingChart = null;
     if (state.track) try { localStorage.removeItem('part_' + state.track.id); } catch (_) { /* ignore */ }
     showParts();
