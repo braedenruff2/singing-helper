@@ -275,6 +275,7 @@ function togglePause() {
   if (S.clock) { if (S.paused) S.clock = { base: S.clock.base + (performance.now() - S.clock.at), at: 0 }; else S.clock.at = performance.now(); }
   else if (S.paused) audio.pause(); else audio.play().catch(() => {});
   S.scorer.last = null; // no credit for the paused time
+  if (S.paused) melodyAt(0, true); // now: a page hidden by Home draws no more frames to quiet it
 }
 // Left / right while singing: the words (and pitch bars) come earlier / later, 50 ms a press, kept for this song.
 let offsTimer = null;
