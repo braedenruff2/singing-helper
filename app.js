@@ -1607,8 +1607,17 @@ window.SHTVAck = (ip) => { if (tvAddr(ip) && tvAddr(ip) === tvAddr(tvLink.ip)) t
 function tvSungAt(now, at) {
   if (at == null || !isFinite(at)) return now;
   const off = now - at * 1000, o = tvLink.clk;
-  if (!o || off < o.min || off - o.min > 1000 || now - o.seen > 1000) tvLink.clk = { min: off, seen: now };
-  else { o.min += 0.002 * (off - o.min); o.seen = now; } // creeps up if the audio clock runs slow against the page's
+  if (!o || off < o.min || off - o.min > 1000 || now - o.seen > 1000) tvLink.clk = { min: off, seen: now, n: 0, cand: off };
+  else {
+    o.min += 0.002 * (off - o.min); o.seen = now; // creeps up if the audio clock runs slow against the page's
+    // the audio clock stood still for a moment (an audio route switch) and is now behind for good: ~40 pitches in a
+    // row (~0.1 s) all 30 ms or more past the smallest delay, and steady (within 10 ms of each other: a backlog after a
+    // page stall isn't, its delays shrink as it catches up) -> take the smallest of those
+    if (off - o.min >= 30 && (!o.n || (Math.max(o.hi, off) - Math.min(o.cand, off) < 10))) {
+      o.cand = o.n ? Math.min(o.cand, off) : off; o.hi = o.n ? Math.max(o.hi, off) : off;
+      if (++o.n >= 40) { o.min = o.cand; o.n = 0; }
+    } else o.n = 0;
+  }
   return Math.min(now, at * 1000 + tvLink.clk.min);
 }
 function tvFeed(hz, conf, now, at) {
