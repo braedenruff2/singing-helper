@@ -1,8 +1,9 @@
 // Offline support: network first (so updates show up immediately), cached copy when offline.
-const CACHE = 'singing-helper-v7';
+const CACHE = 'singing-helper-v8';
 const SHELL = ['./', 'index.html', 'app.js', 'spotify.js', 'lyrics.js', 'karaoke.js', 'tv.html', 'tv.js', 'melody.js', 'notes.js', 'range.js', 'pitch-worklet.js', 'manifest.webmanifest', 'icon.svg',
   'examples/warmup-scale.txt', 'examples/sustain.txt', 'examples/arpeggios.txt', 'examples/echo.txt', 'examples/echo-intervals.txt',
-  'examples/carol-silent-night.txt', 'examples/carol-jingle-bells.txt', 'examples/carol-deck-the-halls.txt', 'examples/carol-we-wish-you.txt'];
+  'examples/carol-silent-night.txt', 'examples/carol-jingle-bells.txt', 'examples/carol-deck-the-halls.txt', 'examples/carol-we-wish-you.txt',
+  'examples/carol-joy-to-the-world.txt', 'examples/carol-o-come-all-ye-faithful.txt'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 // drop caches from older versions of this file

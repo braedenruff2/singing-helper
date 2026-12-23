@@ -60,6 +60,35 @@ const CAROLS = [
       'G4:2:and_ G4:2:a_ A4:4:hap D5:4:py_ B4:4:New_ C5:8:Year!_',
     ],
   },
+  // The next two: notes and lengths copied from the Mutopia Project's public-domain (CC0) engravings
+  // (ftp/HandelGF/antioch/antioch.ly, from cyberhymnal.org; ftp/WadeJF/adeste_fideles/adeste_fideles.ly, with the
+  // word placement of ftp/WadeJF/adeste/adeste.ly), not written from memory.
+  {
+    file: 'carol-joy-to-the-world.txt', title: 'Joy to the World', bpm: 100, // tune ANTIOCH (L. Mason 1839), words I. Watts 1719 (2/4)
+    lines: [
+      'D5:4:Joy_ C#5:3:to_ B4:1:the_ A4:6:world!_ G4:2:the_ F#4:4:Lord_ E4:4:is_ D4:6:come!_',
+      'A4:2:Let_ B4:6:earth_ B4:2:re C#5:6:ceive_ C#5:2:her_ D5:6:King;_',
+      'D5:2:Let_ D5:2:ev C#5:2:ery_ B4:2:heart_ A4:2:pre A4:3:pare_ G4:1:Him_ A4:2:room,_',
+      'D5:2:And_ D5:2:heav C#5:2:en_ B4:2:and_ A4:2:na A4:3:ture_ G4:1:~ F#4:2:sing,_',
+      'F#4:2:And_ F#4:2:heav F#4:2:en_ F#4:2:and_ F#4:1:na G4:1:ture_ A4:6:sing,_',
+      'G4:1:And_ F#4:1:~ E4:2:heav E4:2:en_ E4:2:and_ E4:1:na F#4:1:ture_ G4:6:sing,_',
+      'F#4:1:And_ E4:1:~ D4:2:heav\'n,_ D5:4:and_ B4:2:heav\'n,_ A4:3:and_ G4:1:~ F#4:2:na G4:2:ture_ F#4:4:sing._ E4:4:~ D4:8:~',
+    ],
+  },
+  {
+    file: 'carol-o-come-all-ye-faithful.txt', title: 'O Come, All Ye Faithful', bpm: 88, // tune ADESTE FIDELES (J. F. Wade c. 1751), words tr. F. Oakeley 1841 (4/4)
+    lines: [
+      'G4:4:O_ G4:8:come,_ D4:4:all_ G4:4:ye_ A4:8:faith D4:8:ful,_',
+      'B4:4:joy A4:4:ful_ B4:4:and_ C5:4:tri B4:8:um A4:4:phant,_',
+      'G4:4:O_ G4:8:come_ F#4:4:ye,_ E4:4:O_ F#4:4:come_ G4:4:~ A4:4:ye_ B4:4:to_ F#4:8:Beth E4:6:~ D4:2:le D4:16:hem;_',
+      'D5:8:Come_ C5:4:and_ B4:4:be C5:8:hold_ B4:8:Him,_',
+      'A4:4:born_ B4:4:the_ G4:4:King_ A4:4:of_ F#4:6:an E4:2:~ D4:4:gels;_',
+      'B4:4:O_ B4:4:come,_ A4:4:let_ B4:4:us_ C5:4:a B4:8:dore_ A4:4:Him,_',
+      'B4:4:O_ B4:4:come,_ A4:4:let_ B4:4:us_ C5:4:a B4:8:dore_ A4:4:Him,_',
+      'B4:4:O_ C5:4:come,_ B4:4:let_ A4:4:us_ G4:4:a F#4:8:dore_ G4:4:Him,_',
+      'C5:4:Christ_ B4:8:the_ A4:6:~ G4:14:Lord._',
+    ],
+  },
 ];
 
 const NAMES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };

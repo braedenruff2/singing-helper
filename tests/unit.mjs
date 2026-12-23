@@ -200,7 +200,7 @@ const np = { name: 'Song', firstArtist: 'Artist', album: 'Album', durationMs: 20
   // built-in carols (examples/carol-*.txt, written by tools/make-carols.cjs): files match the script, every chart
   // parses with words on every line, a melody flag, a singable range, and phrases a singer can breathe between
   const { CAROLS, chart } = createRequire(import.meta.url)('../tools/make-carols.cjs');
-  check('carols: 4 or more', CAROLS.length >= 4, CAROLS.length);
+  check('carols: 6 or more', CAROLS.length >= 6, CAROLS.length);
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   for (const c of CAROLS) {
@@ -219,6 +219,10 @@ const np = { name: 'Song', firstArtist: 'Artist', album: 'Album', durationMs: 20
   check('no #MELODY: no melody flag', !('melody' in plain));
   const sn = parseUltraStar(readFileSync(new URL('../examples/carol-silent-night.txt', import.meta.url), 'utf8'));
   check('Silent Night: words read as sung', sn.lines[0].text === 'Silent night,' && sn.lines[7].text === 'Sleep in heavenly peace.', sn.lines.map((l) => l.text).join(' | '));
+  const joy = parseUltraStar(readFileSync(new URL('../examples/carol-joy-to-the-world.txt', import.meta.url), 'utf8'));
+  check('Joy to the World: words read as sung, starts on D5 and ends on D4', joy.lines[0].text === 'Joy to the world! the Lord is come!' && joy.lines[6].text === "And heav'n, and heav'n, and nature sing." && joy.notes[0].midi === 74 && joy.notes[joy.notes.length - 1].midi === 62, joy.lines.map((l) => l.text).join(' | '));
+  const ad = parseUltraStar(readFileSync(new URL('../examples/carol-o-come-all-ye-faithful.txt', import.meta.url), 'utf8'));
+  check('O Come, All Ye Faithful: words read as sung, ends on a long G4', ad.lines[2].text === 'O come ye, O come ye to Bethlehem;' && ad.lines[8].text === 'Christ the Lord.' && ad.notes[ad.notes.length - 1].midi === 67 && ad.notes[ad.notes.length - 1].dur > 2000, ad.lines.map((l) => l.text).join(' | '));
 }
 
 console.log(fails ? `unit: ${fails} FAILED` : 'unit: passed');

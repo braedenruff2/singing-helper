@@ -1,0 +1,69 @@
+#TITLE:Joy to the World
+#ARTIST:Traditional (public domain)
+#BPM:100
+#GAP:2000
+#MELODY:yes
+: 0 3 14 Joy 
+: 4 2 13 to 
+: 7 1 11 the 
+: 8 5 9 world! 
+: 14 1 7 the 
+: 16 3 6 Lord 
+: 20 3 4 is 
+: 24 5 2 come! 
+- 30
+: 32 1 9 Let 
+: 34 5 11 earth 
+: 40 1 11 re
+: 42 5 13 ceive 
+: 48 1 13 her 
+: 50 5 14 King; 
+- 56
+: 58 1 14 Let 
+: 60 1 14 ev
+: 62 1 13 ery 
+: 64 1 11 heart 
+: 66 1 9 pre
+: 68 2 9 pare 
+: 71 1 7 Him 
+: 72 1 9 room, 
+- 74
+: 76 1 14 And 
+: 78 1 14 heav
+: 80 1 13 en 
+: 82 1 11 and 
+: 84 1 9 na
+: 86 2 9 ture 
+: 89 1 7 ~
+: 90 1 6 sing, 
+- 92
+: 94 1 6 And 
+: 96 1 6 heav
+: 98 1 6 en 
+: 100 1 6 and 
+: 102 1 6 na
+: 103 1 7 ture 
+: 104 5 9 sing, 
+- 110
+: 112 1 7 And 
+: 113 1 6 ~
+: 114 1 4 heav
+: 116 1 4 en 
+: 118 1 4 and 
+: 120 1 4 na
+: 121 1 6 ture 
+: 122 5 7 sing, 
+- 128
+: 130 1 6 And 
+: 131 1 4 ~
+: 132 1 2 heav'n, 
+: 134 3 14 and 
+: 138 1 11 heav'n, 
+: 140 2 9 and 
+: 143 1 7 ~
+: 144 1 6 na
+: 146 1 7 ture 
+: 148 3 6 sing. 
+: 152 3 4 ~
+: 156 7 2 ~
+E

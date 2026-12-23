@@ -14,7 +14,8 @@ const store = {
   set(k, v) { try { localStorage.setItem('tv_' + k, JSON.stringify(v)); } catch (_) { /* storage off: keep going */ } },
 };
 const WARMUPS = ['examples/warmup-scale.txt', 'examples/arpeggios.txt', 'examples/sustain.txt'];
-const CAROLS = ['examples/carol-silent-night.txt', 'examples/carol-jingle-bells.txt', 'examples/carol-deck-the-halls.txt', 'examples/carol-we-wish-you.txt'];
+const CAROLS = ['examples/carol-silent-night.txt', 'examples/carol-jingle-bells.txt', 'examples/carol-deck-the-halls.txt', 'examples/carol-we-wish-you.txt',
+  'examples/carol-joy-to-the-world.txt', 'examples/carol-o-come-all-ye-faithful.txt'];
 const LAGS = [0, 40, 80, 120, 160, 200, 250, 300, 400, 500];
 const NATIVE = window.SHTVAndroid || null;
 
