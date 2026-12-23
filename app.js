@@ -2,7 +2,7 @@ import * as sp from './spotify.js';
 import { fetchSyncedLyrics, parseUltraStar } from './lyrics.js';
 import { encodePitch } from './karaoke.js';
 import { melodyPitch, resetMelody } from './melody.js';
-import { chartFromFrames, STEP_MS } from './notes.js';
+import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
 import { RangeFinder, voiceType, exerciseKey, songKeyFit, loadRange, noteName as rangeNote } from './range.js';
 
 const $ = (id) => document.getElementById(id);
@@ -272,14 +272,26 @@ const lookAheadMs = () => (state.refTrack && state.lookAhead) || 0;
 // ms between Spotify's reported position and what you hear: speakers/Bluetooth, plus the look-ahead delay
 const heardDelay = () => (state.track ? state.outDelay + lookAheadMs() : 0);
 
+// Lyrics say when the singer sings: Live song pitch outside those times is the band (intros, solos, the gap after a
+// line), so it isn't drawn or used as the note to match. No synced lyrics (or no song clock): everything counts.
+const lyricLines = () => (state.chart && state.chart.lines && state.chart.lines.some((l) => l.text) && state.chart.lines) || state.lyrics;
+const winCache = new WeakMap();
+function refSung(s) {
+  const lines = lyricLines();
+  if (s == null || !lines || !lines.length) return true;
+  let w = winCache.get(lines);
+  if (!w) { w = singingWindows(lines); winCache.set(lines, w); }
+  return !w.length || sungAt(w, s);
+}
+
 // the song pitch you're hearing right now (with look-ahead, the one found lookAhead ms ago)
 function refHeardNow() {
   const la = lookAheadMs();
-  if (!la) return state.ref.pitch ? state.ref.pitch.midi : null;
+  if (!la) return state.ref.pitch && refSung(state.ref.pitch.s) ? state.ref.pitch.midi : null;
   const tr = state.ref.trace, t = performance.now() - la;
   let lo = 0, hi = tr.length - 1, k = -1;
   while (lo <= hi) { const mid = (lo + hi) >> 1; if (tr[mid].wall <= t) { k = mid; lo = mid + 1; } else hi = mid - 1; }
-  return k >= 0 && t - tr[k].wall < 60 ? tr[k].midi : null;
+  return k >= 0 && t - tr[k].wall < 60 && refSung(tr[k].s) ? tr[k].midi : null;
 }
 
 function onRefPitch(midi) {
@@ -289,7 +301,10 @@ function onRefPitch(midi) {
   if (ref.recent.length > 5) ref.recent.shift();
   const good = ref.recent.filter((m) => !isNaN(m)).sort((a, b) => a - b);
   ref.pitch = good.length >= 3 ? { midi: good[good.length >> 1] } : null;
-  if (ref.pitch) ref.trace.push({ wall: now, midi: ref.pitch.midi });
+  // its place in the song (the lyrics' clock, offset included), to tell singing from the band
+  const at = songPos();
+  if (ref.pitch && at != null) ref.pitch.s = at + (state.track ? state.outDelay : 0) + lookAheadMs() - REF_DELAY_MS;
+  if (ref.pitch) ref.trace.push({ wall: now, midi: ref.pitch.midi, s: ref.pitch.s });
   while (ref.trace.length && now - ref.trace[0].wall > PAST_MS + lookAheadMs() + 500) ref.trace.shift();
   // song-time history (without the offset) for auto-sync
   const song = songPos();
@@ -919,6 +934,7 @@ function frame() {
   let rp = null;
   const la = lookAheadMs(); // with look-ahead, what was found now is heard la ms from now
   for (const p of state.ref.trace) {
+    if (!refSung(p.s)) { rp = null; continue; } // the band between sung lines: not drawn
     const x = nowX - (now - la - p.wall) * pxPerMs;
     const yy = y(state.pitch && foldOn ? fold(p.midi, state.pitch.midi) : p.midi);
     if (rp && p.wall - rp.wall < 80 && Math.abs(yy - rp.y) < rowH * 4) { g.beginPath(); g.moveTo(rp.x, rp.y); g.lineTo(x, yy); g.stroke(); }
@@ -1046,7 +1062,7 @@ function lineWords(l) {
 let shown = { lines: null, i: -2 }, wordEls = [];
 function drawLyrics(song) {
   // a chart made without lyrics has only blank lines: show the song's own lyrics then
-  const lines = (state.chart && state.chart.lines && state.chart.lines.some((l) => l.text) && state.chart.lines) || state.lyrics;
+  const lines = lyricLines();
   const curEl = $('lyr-cur'), nextEl = $('lyr-next'), cd = $('lyr-count');
   if (!lines || !lines.length || song == null) {
     if (shown.i !== -2) { curEl.textContent = ''; nextEl.textContent = ''; cd.textContent = ''; shown = { lines: null, i: -2 }; }
