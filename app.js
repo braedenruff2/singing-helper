@@ -1636,12 +1636,16 @@ for (const id of PREF_IDS) $(id).addEventListener('change', savePrefs);
 {
   const say = (t) => { $('bk-status').textContent = t; };
   const words = (c) => [`${c.sessions} practice session${c.sessions === 1 ? '' : 's'}`, `${c.charts} saved chart${c.charts === 1 ? '' : 's'}`, c.range ? 'your range' : ''].filter(Boolean).join(', ');
+  // the phone app's answer; at once when the app was restarted while Android's "save where?" screen was open
+  let saved = '';
+  window.SHFileSaved = (r) => say(r === 'ok' ? `Saved ${saved || 'your backup'}.` : r === 'cancelled' ? 'Not saved.' : 'Couldn’t save the file (it may be there but empty: delete it). Try again, or another folder.');
+  try { const r = window.SHAndroid?.saveResult?.(); if (r) window.SHFileSaved(r); } catch (_) { /* fine */ }
   $('bk-save').onclick = () => {
     if (state.chart && state.hits.size >= 5) saveSession(); // the run being sung counts too
     let ver = ''; try { ver = JSON.parse(window.SHAndroid?.updateStatus?.() || '{}').version || ''; } catch (_) { /* fine */ }
     const b = makeBackup(localStorage, ver), name = backupName();
     if (window.SHAndroid && window.SHAndroid.saveFile) { // the phone app: Android asks where to put it (Drive, Downloads)
-      window.SHFileSaved = (r) => say(r === 'ok' ? `Saved ${name}: ${words(b.counts)}.` : r === 'cancelled' ? 'Not saved.' : 'Couldn’t save the file there. Try another folder.');
+      saved = `${name}: ${words(b.counts)}`;
       window.SHAndroid.saveFile(name, b.text);
       return;
     }

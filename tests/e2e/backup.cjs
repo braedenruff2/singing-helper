@@ -37,6 +37,10 @@ test('backup', async ({ url, newPage, check, sleep, browser }) => {
   check('phone app: saved', /^Saved singing-helper-backup/.test(await a.textContent('#bk-status')), await a.textContent('#bk-status'));
   await a.click('#bk-save'); await a.evaluate(() => window.SHFileSaved('error'));
   check('phone app: a failure is said', /Couldn’t save/.test(await a.textContent('#bk-status')));
+  const k = await newPage({ viewport: { width: 412, height: 840 } });
+  await k.addInitScript(() => { window.SHAndroid = { isApp: () => true, updateStatus: () => '{"version":"0.1.9"}', updateCheck() {}, updateAllow() {}, updateInstall() {}, saveFile() {}, saveResult: () => 'ok' }; });
+  await k.goto(url);
+  check('phone app restarted while saving: the page still says how it went', (await k.textContent('#bk-status')) === 'Saved your backup.', await k.textContent('#bk-status'));
   const o = await newPage({ viewport: { width: 412, height: 840 } });
   await o.addInitScript(() => { window.SHAndroid = { isApp: () => true, updateStatus: () => '{}', updateCheck() {}, updateAllow() {}, updateInstall() {} }; });
   await o.goto(url); await o.click('#bk-save');
