@@ -27,6 +27,7 @@ step('bench', 'bench.cjs', false);
 step('java', 'java.cjs', false); // the phone app's plain-Java helpers
 step('ship', 'ship.cjs', false); // tools/ship-signed.sh: needs BT (Android build-tools), else skipped
 step('real-voice', 'real-voice.cjs', false); // real singers (Vocadito, CC BY 4.0); skips unless VOCADITO points at the data
+step('real-score', 'real-score.mjs', false); // the TV's scores and Mic delay finder on the same singers; skips without the data
 step('melody', 'melody.mjs', false);
 if (process.env.MELODY_REAL) step('melody-real', 'melody-real.mjs', false); // real singers over a synthetic band, ~5 min
 // chart-maker tests (Python + numpy); skipped when Python or numpy is missing
