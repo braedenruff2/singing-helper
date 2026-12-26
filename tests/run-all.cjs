@@ -2,6 +2,7 @@
 // (the fake mic isn't synced to the app clock, so timing-based scores can miss under load).
 //   node tests/run-all.cjs            (add MAKE_NOTES=1 with tools/server.py running on 8124 for make-notes,
 //                                      MELODY_REAL=1 for Live song pitch on real singers, ~5 min, needs Vocadito)
+//   NO_RETRY=1 node tests/run-all.cjs   (flake hunt: a browser test that fails even once counts)
 // Needs Node and the `playwright` package with Chromium (npm i playwright && npx playwright install chromium).
 const { spawnSync } = require('child_process');
 const path = require('path');
@@ -13,7 +14,7 @@ const results = [];
 function step(name, file, retry) {
   if (only.length && !only.some((o) => name.includes(o))) return;
   let r = run(file), tries = 1;
-  if (r.status !== 0 && retry) { process.stdout.write(r.stdout + r.stderr + `(retrying ${name} once)\n`); r = run(file); tries++; }
+  if (r.status !== 0 && retry && !process.env.NO_RETRY) { process.stdout.write(r.stdout + r.stderr + `(retrying ${name} once)\n`); r = run(file); tries++; }
   process.stdout.write(r.stdout + r.stderr);
   results.push({ name, ok: r.status === 0, tries });
 }
@@ -23,6 +24,7 @@ step('karaoke', 'karaoke.mjs', false);
 step('range', 'range.mjs', false); // "Find my range": held lowest/highest notes, voice type, fitting keys // the TV karaoke screen's logic (UltraStar read/write, scoring, phone messages)
 step('bench', 'bench.cjs', false);
 step('java', 'java.cjs', false); // the phone app's plain-Java helpers
+step('ship', 'ship.cjs', false); // tools/ship-signed.sh: needs BT (Android build-tools), else skipped
 step('real-voice', 'real-voice.cjs', false); // real singers (Vocadito, CC BY 4.0); skips unless VOCADITO points at the data
 step('melody', 'melody.mjs', false);
 if (process.env.MELODY_REAL) step('melody-real', 'melody-real.mjs', false); // real singers over a synthetic band, ~5 min

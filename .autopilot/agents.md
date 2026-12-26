@@ -23,6 +23,7 @@ breaking each other's. Both follow them. (Same idea as braedenruff2/wellness's `
 ## APKs (dist/)
 - Only an agent that can read the signing key `singing.keystore` builds `dist/` (phone: `tools/build-apk.sh`, TV:
   `tools/build-tv-apk.sh`); never commit `dist/` built with another key, never commit a keystore.
+- Use `tools/ship-signed.sh` for it (checks the key, runs the suite, builds and checks both apps before `dist/` changes).
 - Today that is nobody in the cloud: the key isn't in a Drive folder the cloud tasks may read (question to Braeden in
   braedenruff2/autopilot `focus.md`). Fixes stay on GitHub until it is.
 
