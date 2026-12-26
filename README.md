@@ -194,6 +194,9 @@ and lets you seek), scores kept anywhere but the TV, the home-lab hosting.
   shown in 7.6% of breaths/silences (was 11% before the detector stopped showing readings with no clear dip, maxD 0.25).
   Most of those are the fuzzy edges of a note's label: more than 120 ms away from any singing it's 1.2%.
   The synthetic benchmark above is much kinder than real voices; this is the one to watch when changing the detector.
+- Karaoke scores on real singers: `VOCADITO=<folder> node tests/real-score.mjs` (the 40 Vocadito voices through the detector and
+  the TV's Scorer, against their own notes). 26 Dec 2026, Normal: median 8,886 points (lowest 7,585); a semitone off 3,493;
+  100 ms late 6,455 and 500 ms late 2,125, so a right Mic delay matters; the TV's delay finder was within 10 ms for all 40.
 - Live song pitch on real singers: `node tests/melody-real.mjs` (Vocadito voices over a synthetic band in the singer's key,
   ~5 min; `MELODY_REAL=1` adds it to run-all). 18 Nov 2026: the right note 76% of the time while they sing (synthetic
   voices: 85-100%), and while the singer rests it shows the band's pitch almost all the time (99.6%): Live song pitch has
