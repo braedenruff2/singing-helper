@@ -155,7 +155,8 @@ function drawLibrary() {
     b.dataset.i = i;
     const best = store.get('best_' + s.txt, null);
     b.innerHTML = '<span class="t"></span><span class="a"></span><span class="best"></span>';
-    b.querySelector('.t').textContent = (s.warmup ? 'Warm-up: ' : s.melody ? 'Carol: ' : '') + s.title;
+    const pfx = s.warmup && !/^Warm-up:\s*/i.test(s.title) ? 'Warm-up: ' : s.melody && !/^Carol:\s*/i.test(s.title) ? 'Carol: ' : '';
+    b.querySelector('.t').textContent = pfx + s.title;
     b.querySelector('.a').textContent = s.artist;
     b.querySelector('.best').textContent = best != null ? 'best ' + best.toLocaleString() : '';
     b.onclick = () => start(s);
