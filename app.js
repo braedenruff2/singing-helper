@@ -1,6 +1,6 @@
 import * as sp from './spotify.js';
 import { fetchSyncedLyrics, parseUltraStar, decodeText } from './lyrics.js';
-import { encodePitch, duetLines } from './karaoke.js';
+import { encodePitch, duetLines, builtinSongs, isCarol } from './karaoke.js';
 import { melodyPitch, resetMelody } from './melody.js';
 import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
 import { RangeFinder, voiceType, exerciseKey, songKeyFit, loadRange, noteName as rangeNote } from './range.js';
@@ -1387,6 +1387,14 @@ function useChart(text, label, forTrack) {
 // ---------------------------------------------------------------- exercises
 // Built-in warm-ups (examples/*.txt) on their own clock, with a short count-in. Works with or without Spotify.
 let exerciseLoad = 0;
+// the songs and carols in the order for the season (builtinSongs), the group that leads first
+{
+  const sel = $('exercise'), order = builtinSongs(window.__today || new Date());
+  const at = (o) => order.indexOf(o.value);
+  const groups = [...sel.querySelectorAll('optgroup')];
+  for (const gr of groups) [...gr.children].sort((a, b) => at(a) - at(b)).forEach((o) => gr.append(o));
+  groups.sort((a, b) => at(a.children[0]) - at(b.children[0])).forEach((gr) => sel.append(gr));
+}
 async function startExercise(file) {
   const ticket = ++exerciseLoad;
   const text = await (await fetch(file)).text();
@@ -1409,7 +1417,7 @@ async function startExercise(file) {
   const how = chart.echo ? 'Listen to each outlined note, then sing it back'
     : chart.melody ? `Sing along with the melody${state.guideAuto ? ' (guide tone on for this song; untick “guide tone” under Tuner to sing alone; headphones keep the mic from hearing it)' : ''}`
       : 'Sing along';
-  $('us-status').textContent = `${chart.melody ? 'Carol' : 'Exercise'}: “${chart.title}” (${chart.notes.length} notes). ${how}; Y for the summary. Pick “—” to go back to the song.`;
+  $('us-status').textContent = `${chart.melody ? (isCarol(file) ? 'Carol' : 'Song') : 'Exercise'}: “${chart.title}” (${chart.notes.length} notes). ${how}; Y for the summary. Pick “—” to go back to the song.`;
 }
 // Carols (#MELODY:yes charts) have no song to sing with, so the guide tone plays their melody: ticked for the carol
 // only, never saved as his setting, and unticked again when he leaves it (unless he ticked or unticked it himself)

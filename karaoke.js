@@ -84,6 +84,17 @@ export { parseUltraStar };
 // freestyle notes aren't scored. A frame counts as right when the sung pitch, moved into the note's octave (any voice
 // fits), is within `tolerance` semitones (0.5 = the right note; Easy 1.5, Normal 0.75, Hard 0.5). Time-based: each
 // pitch frame credits the time since the last one (at most 60 ms), so staying silent scores nothing.
+// The built-in songs with words (charts in examples/, no audio: the melody is played), in the order for this day: the
+// carols lead from 1 December to 6 January, the all-year songs the rest of the year, and Auld Lang Syne around New Year.
+const CAROLS = ['silent-night', 'jingle-bells', 'deck-the-halls', 'we-wish-you', 'joy-to-the-world', 'o-come-all-ye-faithful'].map((n) => `examples/carol-${n}.txt`);
+const SONGS = ['amazing-grace', 'twinkle-twinkle', 'happy-birthday', 'auld-lang-syne'].map((n) => `examples/song-${n}.txt`);
+export function builtinSongs(d = new Date()) {
+  const m = d.getMonth() + 1, day = d.getDate(), auld = SONGS[3];
+  const season = m === 12 || (m === 1 && day <= 6);
+  const all = season ? [...CAROLS, ...SONGS] : [...SONGS, ...CAROLS];
+  return (m === 12 && day >= 27) || (m === 1 && day <= 2) ? [auld, ...all.filter((f) => f !== auld)] : all;
+}
+export const isCarol = (file) => /(^|\/)carol-[^/]*$/.test(file || '');
 export const LEVELS = { easy: 1.5, normal: 0.75, hard: 0.5 };
 export function foldTo(midi, target) { return midi - 12 * Math.round((midi - target) / 12); }
 export function hzToMidi(hz) { return 69 + 12 * Math.log2(hz / 440); }

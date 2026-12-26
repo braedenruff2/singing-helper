@@ -215,6 +215,20 @@ const np = { name: 'Song', firstArtist: 'Artist', album: 'Album', durationMs: 20
     check(`${c.file}: notes don't overlap, none shorter than 80 ms`, u.notes.every((n, i) => n.dur >= 80 && (i === 0 || n.t >= u.notes[i - 1].t + u.notes[i - 1].dur - 1e-6)));
     check(`${c.file}: listed in the exercise menu and the offline cache`, html.includes(`value="examples/${c.file}"`) && sw.includes(`'examples/${c.file}'`));
   }
+  // the all-year songs: words as sung, and where each tune starts and ends
+  const song = (f) => parseUltraStar(readFileSync(new URL('../examples/' + f, import.meta.url), 'utf8'));
+  const ends = (u) => [u.notes[0].midi, u.notes[u.notes.length - 1].midi].join();
+  const auld = song('song-auld-lang-syne.txt'), grace = song('song-amazing-grace.txt'), tw = song('song-twinkle-twinkle.txt'), hb = song('song-happy-birthday.txt');
+  check('Auld Lang Syne: words and key (C4 up to F4)', auld.lines[0].text === 'Should auld acquaintance be forgot,' && auld.lines[6].text === "we'll take a cup of kindness yet," && ends(auld) === '60,65', auld.lines.map((l) => l.text).join(' | '));
+  check('Amazing Grace: words, D4 to G4, "me" held', grace.lines[2].text === 'I once was lost, but now am found,' && ends(grace) === '62,67' && Math.max(...grace.notes.map((n) => n.dur)) > 2500, grace.lines.map((l) => l.text).join(' | '));
+  check('Twinkle and Happy Birthday: words, end on the home note', tw.lines[1].text === 'how I wonder what you are!' && ends(tw) === '60,60' && hb.lines[2].text === 'happy birthday, dear friend,' && ends(hb) === '60,65', hb.lines.map((l) => l.text).join(' | '));
+  const { builtinSongs, isCarol } = await import('../karaoke.js');
+  const first = (m, d) => builtinSongs(new Date(2026, m - 1, d))[0].replace(/^examples\/|\.txt$/g, '');
+  check('built-in songs by season: carols from 1 Dec to 6 Jan, Auld Lang Syne 27 Dec to 2 Jan, all-year songs otherwise',
+    [first(11, 30), first(12, 1), first(12, 26), first(12, 27), first(12, 31), first(1, 2), first(1, 3), first(1, 6), first(1, 7)].join() ===
+    'song-amazing-grace,carol-silent-night,carol-silent-night,song-auld-lang-syne,song-auld-lang-syne,song-auld-lang-syne,carol-silent-night,carol-silent-night,song-amazing-grace');
+  check('every built-in song is listed once, whatever the day, and matches the files made', [1, 6, 12].every((m) => { const l = builtinSongs(new Date(2026, m - 1, 28)); return l.length === CAROLS.length && new Set(l).size === l.length && CAROLS.every((c) => l.includes('examples/' + c.file)); }));
+  check('carols told apart from songs', isCarol('examples/carol-silent-night.txt') && !isCarol('examples/song-auld-lang-syne.txt') && !isCarol('songs/my carol-x/a.txt'));
   const plain = parseUltraStar(readFileSync(new URL('../examples/warmup-scale.txt', import.meta.url), 'utf8'));
   check('no #MELODY: no melody flag', !('melody' in plain));
   const sn = parseUltraStar(readFileSync(new URL('../examples/carol-silent-night.txt', import.meta.url), 'utf8'));

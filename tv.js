@@ -4,9 +4,9 @@
 // passes each message to SHTV.message(). Only one singer: the mic receiver mixes every mic into one signal, so for
 // duets or groups turn pitch bars off and just sing.
 // Songs: songs/index.json next to this page ([{"txt": "songs/x.txt", "audio": "songs/x.mp3"}]; "audio" defaults to
-// the chart's #MP3 next to it), then the built-in carols (examples/carol-*.txt: no audio, the TV plays their melody)
+// the chart's #MP3 next to it), then the built-in songs and carols (karaoke.js builtinSongs: no audio, the TV plays their melody)
 // and three warm-ups from examples/ (no audio; they run on a clock).
-import { parseUltraStar, Scorer, LEVELS, foldTo, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset } from './karaoke.js';
+import { parseUltraStar, Scorer, LEVELS, foldTo, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset, builtinSongs, isCarol } from './karaoke.js';
 import { decodeText } from './lyrics.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,8 +15,6 @@ const store = {
   set(k, v) { try { localStorage.setItem('tv_' + k, JSON.stringify(v)); } catch (_) { /* storage off: keep going */ } },
 };
 const WARMUPS = ['examples/warmup-scale.txt', 'examples/arpeggios.txt', 'examples/sustain.txt'];
-const CAROLS = ['examples/carol-silent-night.txt', 'examples/carol-jingle-bells.txt', 'examples/carol-deck-the-halls.txt', 'examples/carol-we-wish-you.txt',
-  'examples/carol-joy-to-the-world.txt', 'examples/carol-o-come-all-ye-faithful.txt'];
 const LAGS = [0, 40, 80, 120, 160, 200, 250, 300, 400, 500];
 const NATIVE = window.SHTVAndroid || null;
 
@@ -131,7 +129,7 @@ async function loadLibrary() {
     const list = JSON.parse(await getText('songs/index.json'));
     if (Array.isArray(list)) for (const e of list) if (e && typeof e.txt === 'string') entries.push({ txt: e.txt, audio: typeof e.audio === 'string' ? e.audio : null });
   } catch (_) { /* no songs folder yet: warm-ups only */ }
-  for (const c of CAROLS) entries.push({ txt: c, audio: null, builtin: true });
+  for (const c of builtinSongs(window.__today || new Date())) entries.push({ txt: c, audio: null, builtin: true });
   for (const w of WARMUPS) entries.push({ txt: w, audio: null, warmup: true, builtin: true });
   const songs = [];
   for (const e of entries) {
@@ -155,7 +153,7 @@ function drawLibrary() {
     b.dataset.i = i;
     const best = store.get('best_' + s.txt, null);
     b.innerHTML = '<span class="t"></span><span class="a"></span><span class="best"></span>';
-    const pfx = s.warmup && !/^Warm-up:\s*/i.test(s.title) ? 'Warm-up: ' : s.melody && !/^Carol:\s*/i.test(s.title) ? 'Carol: ' : '';
+    const pfx = s.warmup && !/^Warm-up:\s*/i.test(s.title) ? 'Warm-up: ' : isCarol(s.txt) && !/^Carol:\s*/i.test(s.title) ? 'Carol: ' : '';
     b.querySelector('.t').textContent = pfx + s.title;
     b.querySelector('.a').textContent = s.artist;
     b.querySelector('.best').textContent = best != null ? 'best ' + best.toLocaleString() : '';

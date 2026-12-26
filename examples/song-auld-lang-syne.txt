@@ -1,0 +1,69 @@
+#TITLE:Auld Lang Syne
+#ARTIST:Traditional (public domain)
+#BPM:100
+#GAP:2000
+#MELODY:yes
+: 0 3 0 Should 
+: 4 5 5 auld 
+: 10 1 5 ac
+: 12 3 5 quain
+: 16 3 9 tance 
+: 20 5 7 be 
+: 26 1 5 for
+: 28 3 7 got, 
+- 32
+: 34 3 9 and 
+: 38 5 5 nev
+: 44 1 5 er 
+: 46 3 9 brought 
+: 50 3 12 to 
+: 54 11 14 mind? 
+- 66
+: 68 3 14 Should 
+: 72 5 12 auld 
+: 78 1 9 ac
+: 80 3 9 quain
+: 84 3 5 tance 
+: 88 5 7 be 
+: 94 1 5 for
+: 96 3 7 got, 
+- 100
+: 102 3 9 and 
+: 106 5 5 days 
+: 112 1 2 of 
+: 114 3 2 auld 
+: 118 3 0 lang 
+: 122 11 5 syne? 
+- 134
+: 136 3 14 For 
+: 140 5 12 auld 
+: 146 1 9 ~
+: 148 3 9 lang 
+: 152 3 5 ~
+: 156 5 7 syne, 
+: 162 1 5 my 
+: 164 3 7 dear, 
+- 168
+: 170 3 14 for 
+: 174 5 12 auld 
+: 180 1 9 ~
+: 182 3 9 lang 
+: 186 3 12 ~
+: 190 11 14 syne, 
+- 202
+: 204 3 14 we'll 
+: 208 5 12 take 
+: 214 1 9 a 
+: 216 3 9 cup 
+: 220 3 5 of 
+: 224 5 7 kind
+: 230 1 5 ness 
+: 232 3 7 yet, 
+- 236
+: 238 3 9 for 
+: 242 5 5 auld 
+: 248 1 2 ~
+: 250 3 2 lang 
+: 254 3 0 ~
+: 258 11 5 syne. 
+E

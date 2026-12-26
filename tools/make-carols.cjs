@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Writes the built-in Christmas carols (examples/carol-*.txt) as UltraStar charts. Public-domain tunes and words
+// Writes the built-in Christmas carols (examples/carol-*.txt) and all-year songs (examples/song-*.txt) as UltraStar charts. Public-domain tunes and words
 // (first verse / chorus only). Run: node tools/make-carols.cjs  (tests/unit.mjs checks the files match this script).
 //
 // Notation: one string per lyric line, notes separated by spaces: <note>:<sixteenths>:<syllable>
@@ -87,6 +87,49 @@ const CAROLS = [
       'B4:4:O_ B4:4:come,_ A4:4:let_ B4:4:us_ C5:4:a B4:8:dore_ A4:4:Him,_',
       'B4:4:O_ C5:4:come,_ B4:4:let_ A4:4:us_ G4:4:a F#4:8:dore_ G4:4:Him,_',
       'C5:4:Christ_ B4:8:the_ A4:6:~ G4:14:Lord._',
+    ],
+  },
+  // All year round (examples/song-*.txt)
+  {
+    file: 'song-auld-lang-syne.txt', title: 'Auld Lang Syne', bpm: 100, // words R. Burns 1788, Scots tune (4/4), as usually sung today; outline checked against Thompson 1799 (folktunefinder 129621)
+    lines: [
+      'C4:4:Should_ F4:6:auld_ F4:2:ac F4:4:quain A4:4:tance_ G4:6:be_ F4:2:for G4:4:got,_',
+      'A4:4:and_ F4:6:nev F4:2:er_ A4:4:brought_ C5:4:to_ D5:12:mind?_',
+      'D5:4:Should_ C5:6:auld_ A4:2:ac A4:4:quain F4:4:tance_ G4:6:be_ F4:2:for G4:4:got,_',
+      'A4:4:and_ F4:6:days_ D4:2:of_ D4:4:auld_ C4:4:lang_ F4:12:syne?_',
+      'D5:4:For_ C5:6:auld_ A4:2:~ A4:4:lang_ F4:4:~ G4:6:syne,_ F4:2:my_ G4:4:dear,_',
+      'D5:4:for_ C5:6:auld_ A4:2:~ A4:4:lang_ C5:4:~ D5:12:syne,_',
+      'D5:4:we\'ll_ C5:6:take_ A4:2:a_ A4:4:cup_ F4:4:of_ G4:6:kind F4:2:ness_ G4:4:yet,_',
+      'A4:4:for_ F4:6:auld_ D4:2:~ D4:4:lang_ C4:4:~ F4:12:syne._',
+    ],
+  },
+  {
+    file: 'song-amazing-grace.txt', title: 'Amazing Grace', bpm: 90, // tune NEW BRITAIN (1829), words J. Newton 1779 (3/4); notes checked against folktunefinder 112231 (hymn setting)
+    lines: [
+      'D4:4:A G4:8:maz B4:2:ing_ G4:2:~ B4:8:grace,_ A4:4:how_ G4:8:sweet_ E4:4:the_ D4:8:sound_',
+      'D4:4:that_ G4:8:saved_ B4:2:a_ G4:2:~ B4:8:wretch_ A4:4:like_ D5:20:me!_',
+      'B4:4:I_ D5:6:once_ B4:2:~ D5:2:was_ B4:2:~ G4:8:lost,_ D4:4:but_ E4:6:now_ G4:2:~ G4:2:am_ E4:2:~ D4:8:found,_',
+      'D4:4:was_ G4:8:blind,_ B4:2:but_ G4:2:~ B4:8:now_ A4:4:I_ G4:12:see._',
+    ],
+  },
+  {
+    file: 'song-twinkle-twinkle.txt', title: 'Twinkle, Twinkle, Little Star', bpm: 110, // French tune (1761), words J. Taylor 1806
+    lines: [
+      'C4:4:Twin C4:4:kle,_ G4:4:twin G4:4:kle,_ A4:4:lit A4:4:tle_ G4:8:star,_',
+      'F4:4:how_ F4:4:I_ E4:4:won E4:4:der_ D4:4:what_ D4:4:you_ C4:8:are!_',
+      'G4:4:Up_ G4:4:a F4:4:bove_ F4:4:the_ E4:4:world_ E4:4:so_ D4:8:high,_',
+      'G4:4:like_ G4:4:a_ F4:4:dia F4:4:mond_ E4:4:in_ E4:4:the_ D4:8:sky._',
+      'C4:4:Twin C4:4:kle,_ G4:4:twin G4:4:kle,_ A4:4:lit A4:4:tle_ G4:8:star,_',
+      'F4:4:how_ F4:4:I_ E4:4:won E4:4:der_ D4:4:what_ D4:4:you_ C4:8:are!_',
+    ],
+  },
+  {
+    file: 'song-happy-birthday.txt', title: 'Happy Birthday to You', bpm: 110, // tune M. & P. Hill 1893, words by 1912 (3/4); public domain
+    lines: [
+      'C4:3:Hap C4:1:py_ D4:4:birth C4:4:day_ F4:4:to_ E4:8:you,_',
+      'C4:3:hap C4:1:py_ D4:4:birth C4:4:day_ G4:4:to_ F4:8:you,_',
+      'C4:3:hap C4:1:py_ C5:4:birth A4:4:day,_ F4:4:dear_ E4:4:friend,_ D4:4:~',
+      'Bb4:3:hap Bb4:1:py_ A4:4:birth F4:4:day_ G4:4:to_ F4:8:you!_',
     ],
   },
 ];
