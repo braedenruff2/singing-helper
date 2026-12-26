@@ -198,6 +198,12 @@
       <div id="score">–</div>
       <p class="hint">Share of chart notes you held within 50 cents.</p>
     </div>
+    <div>
+      <h2>Your progress</h2>
+      <div class="row" style="flex-wrap:wrap"><button id="bk-save">Back up my progress</button><button id="bk-load">Restore a backup</button></div>
+      <input id="bk-file" type="file" accept=".json,application/json" hidden>
+      <p class="hint" id="bk-status">One file with your practice sessions, range, saved charts, keys, timing and settings (not your Spotify login). Use it to move to another phone or computer, or before reinstalling.</p>
+    </div>
   </aside>
 </main>
 <script type="module" src="app.js"></script>
