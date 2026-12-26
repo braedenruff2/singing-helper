@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     private boolean tvClosed; // set in onDestroy (under tvLock): no new socket / acks thread after that
     private android.widget.FrameLayout root;
     private ValueCallback<Uri[]> fileCallback;
-    private String saveText; // the backup waiting for Android's "save where?" screen
+    private volatile String saveResult = ""; // how the last backup went, until the page has shown it
     private PermissionRequest pendingMic;
     private boolean ownScreenOnTop; // set when the app opens something over itself (file picker, a link, Settings)
 
@@ -178,21 +178,36 @@ public class MainActivity extends Activity {
         }
         if (req == SAVE_FILE) {
             Uri u = res == RESULT_OK && data != null ? data.getData() : null;
-            final String text = saveText; saveText = null;
             if (u == null) { fileSaved("cancelled"); return; }
-            if (text == null) { fileSaved("error"); return; } // the app was restarted while Android's file screen was open
-            new Thread(() -> { // Drive can take a moment
-                String r = "error";
-                try (java.io.OutputStream o = getContentResolver().openOutputStream(u, "w")) {
-                    if (o != null) { o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); r = "ok"; }
-                } catch (Exception e) { r = "error"; }
-                fileSaved(r);
-            }).start();
+            new Thread(() -> fileSaved(writeBackup(u) ? "ok" : "error")).start(); // Drive can take a moment
         }
     }
 
+    /** The backup waits in the app's cache, not in memory: Android may end the app while its file screen is open, and the
+     *  file he picked exists (empty) by then. */
+    private java.io.File backupFile() { return new java.io.File(getCacheDir(), "backup.json"); }
+    private boolean writeBackup(Uri u) {
+        java.io.File f = backupFile();
+        if (!f.exists() || f.length() == 0) return false;
+        // "wt" empties a file he chose to overwrite first ("w" leaves the old end behind a shorter backup)
+        for (String mode : new String[]{ "wt", "rwt" }) {
+            try (InputStream in = new java.io.FileInputStream(f); java.io.OutputStream o = getContentResolver().openOutputStream(u, mode)) {
+                if (o == null) continue;
+                byte[] b = new byte[65536]; int n;
+                while ((n = in.read(b)) > 0) o.write(b, 0, n);
+                o.flush();
+                return true;
+            } catch (Exception e) { /* some file apps take only one of the modes */ }
+        }
+        return false;
+    }
+
+    /** Tells the page, which answers 1; a page still loading asks for it itself (Bridge.saveResult). */
     private void fileSaved(String r) {
-        runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.SHFileSaved&&SHFileSaved('" + r + "')", null); });
+        runOnUiThread(() -> {
+            saveResult = r;
+            if (web != null) web.evaluateJavascript("window.SHFileSaved?(SHFileSaved('" + r + "'),1):0", (v) -> { if ("1".equals(v)) saveResult = ""; });
+        });
     }
 
     @Override protected void onStart() {
@@ -272,10 +287,17 @@ public class MainActivity extends Activity {
             if (!Assets.ownPage(pageHost) || name == null || text == null || text.length() > 20000000 || !name.matches("[A-Za-z0-9._-]{1,80}\\.json")) return;
             runOnUiThread(() -> {
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
-                saveText = text;
+                try (java.io.OutputStream o = new java.io.FileOutputStream(backupFile())) { o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+                catch (Exception e) { fileSaved("error"); return; }
                 try { ownScreenOnTop = true; startActivityForResult(i, SAVE_FILE); }
-                catch (Exception e) { ownScreenOnTop = false; saveText = null; fileSaved("error"); }
+                catch (Exception e) { ownScreenOnTop = false; fileSaved("error"); }
             });
+        }
+        /** How a backup went that finished while the page was (re)loading: "ok", "cancelled", "error" or "". */
+        @JavascriptInterface public String saveResult() {
+            if (!Assets.ownPage(pageHost)) return "";
+            String r = saveResult; saveResult = "";
+            return r;
         }
         /** The app's page in Android's Settings (to allow the mic after he refused it twice). */
         @JavascriptInterface public void openSettings() {
