@@ -24,6 +24,7 @@
   main { display: grid; grid-template-columns: 1fr 300px; min-height: calc(100vh - var(--hdr, 58px)); align-items: start; }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
   @media (max-width: 520px) {
+    header { gap: 8px; padding: 8px 12px; } header h1 { font-size: 15px; margin-right: 0; }
     .readout { gap: 12px; }
     #note { font-size: 48px; width: 96px; }
     .meter .labels { font-size: 11px; }
@@ -36,7 +37,8 @@
   section.stage { display: flex; flex-direction: column; min-width: 0; height: calc(100vh - var(--hdr, 58px)); position: sticky; top: 0; }
   .rollbox { position: relative; flex: 1; min-height: 200px; }
   .rollbox canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  @media (max-width: 860px) { section.stage { height: auto; position: static; } .rollbox { flex: none; height: 55vh; min-height: 260px; } }
+  /* narrow (a phone upright): the readout, notes, lyrics and buttons fill the screen, the settings start just below */
+  @media (max-width: 860px) { section.stage { height: calc(100vh - var(--hdr, 58px) - 34px); min-height: 440px; position: static; } body.stage section.stage { height: calc(100vh - var(--hdr, 58px)); } }
   .readout { display: flex; align-items: center; gap: 24px; padding: 14px 16px 6px; }
   #note { font-size: 64px; font-weight: 700; width: 140px; font-variant-numeric: tabular-nums; line-height: 1; }
   #note sub { font-size: 28px; color: var(--dim); }
@@ -64,6 +66,28 @@
   aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 8px; }
   aside label { display: block; font-size: 13px; color: var(--dim); margin: 8px 0 4px; }
   [hidden] { display: none !important; }
+  #lat { min-width: 0; }
+  aside select { max-width: 100%; min-width: 0; }
+  #exercise { flex: 1 1 140px; } #exercise + .hint { flex: 0 1 84px; } /* its long titles pushed the page sideways */
+  aside .row button:has(+ .hint) { flex: none; }
+  @media (max-width: 860px) { #lat.specs { order: 1; flex: 1 0 100%; margin-top: -6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+  /* a phone on its side: everything smaller, so the lyrics stay on the screen under the notes */
+  @media (max-height: 520px) {
+    header { padding: 4px 12px; flex-wrap: nowrap; }
+    header h1 { font-size: 15px; white-space: nowrap; }
+    header button { padding: 5px 10px; white-space: nowrap; }
+    #lat { flex: 1 1 0; } #lat.specs { order: 0; flex: 1 1 0; margin-top: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .readout { padding: 4px 12px 2px; gap: 14px; }
+    #note { font-size: 34px; width: 80px; } #note sub { font-size: 18px; }
+    .meter .labels { margin-top: 1px; font-size: 11px; }
+    section.stage { min-height: 0; height: calc(100vh - var(--hdr, 46px)); }
+    .rollbox { min-height: 90px; }
+    .lyrics { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: center; padding: 2px 12px 6px; min-height: 0; }
+    #lyr-count { grid-column: 1 / -1; min-height: 0; line-height: 1; }
+    #lyr-cur { font-size: 22px; line-height: 1.25; min-height: 28px; } #lyr-next { font-size: 15px; min-height: 21px; margin-top: 0; }
+    .tools { grid-column: 2; grid-row: 2 / 4; margin-top: 0; flex-direction: column; gap: 4px; } .tools button { padding: 3px 10px; }
+    #lyr-cur, #lyr-next { grid-column: 1; }
+  }
   .row { display: flex; gap: 8px; align-items: center; }
   #np { display: flex; gap: 10px; align-items: center; min-height: 48px; }
   #np img { width: 48px; height: 48px; border-radius: 6px; }

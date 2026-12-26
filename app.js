@@ -43,8 +43,8 @@ async function makeCtx() {
     state.ctx = ctx;
     // the browser can pause audio (sleep, another tab, a phone call); say so instead of silently freezing
     state.ctx.onstatechange = () => {
-      if (state.ctx.state === 'running') { if (state.audioPausedMsg) { $('lat').textContent = state.audioPausedMsg; state.audioPausedMsg = null; } }
-      else if (state.ctx.state !== 'closed' && state.node && !state.audioPausedMsg) { state.audioPausedMsg = $('lat').textContent; $('lat').textContent = 'Audio paused by the browser: click or press a key to carry on.'; }
+      if (state.ctx.state === 'running') { if (state.audioPausedMsg) { micLine(state.audioPausedMsg, state.audioPausedSpecs); state.audioPausedMsg = null; } }
+      else if (state.ctx.state !== 'closed' && state.node && !state.audioPausedMsg) { state.audioPausedMsg = $('lat').textContent; state.audioPausedSpecs = $('lat').classList.contains('specs'); micLine('Audio paused by the browser: click or press a key to carry on.'); }
     };
   }
   return state.ctx;
@@ -155,7 +155,7 @@ async function openMic() {
   if (NATIVE && document.hidden && !(await backWithin(1500))) {
     stream.getTracks().forEach((t) => t.stop());
     ctx.suspend().catch(() => {});
-    $('lat').textContent = 'Mic stopped while the app was in the background. Tap Start mic.';
+    micLine('Mic stopped while the app was in the background. Tap Start mic.');
     return;
   }
   state.micStream = stream;
@@ -169,13 +169,20 @@ async function openMic() {
   if (ctx.baseLatency) parts.push(`audio buffer ${(ctx.baseLatency * 1000).toFixed(1)} ms`);
   if (s.latency) parts.push(`device ${(s.latency * 1000).toFixed(1)} ms`);
   if (track.label) parts.unshift(track.label);
-  $('lat').textContent = note + parts.join(' · ');
+  micLine(note + parts.join(' · '), !note);
   fillMics(); // names are only given once the mic is allowed
   micHint(track.label);
   $('start').textContent = 'Mic on';
   $('start').disabled = true;
   // unplugged headset, Bluetooth switching, another app taking the mic: let Start mic open it again
   track.onended = () => stopMic('Mic disconnected. Click Start mic to use the current mic.');
+}
+
+// The line next to Start mic. specs: the mic's name and numbers, cut to one line on a phone so they don't push the lyrics
+// off the screen; messages (errors, what to tap) always show in full.
+function micLine(text, specs = false) {
+  $('lat').textContent = text;
+  $('lat').classList.toggle('specs', !!specs);
 }
 
 function stopMic(msg) {
@@ -187,7 +194,7 @@ function stopMic(msg) {
   state.node = state.micSrc = state.micStream = null;
   state.pitch = null; state.smoothMidi = 0; state.audioPausedMsg = null;
   $('start').textContent = 'Start mic'; $('start').disabled = false;
-  $('lat').textContent = msg;
+  micLine(msg);
   // a range half sung when the mic went (background, unplugged) would be saved as far too narrow: drop it
   if (state.rangeFind) cancelRange('The mic stopped, so nothing was saved. Start mic and try Find my range again.');
 }
@@ -1277,10 +1284,10 @@ $('part').onchange = (e) => {
 
 // ---------------------------------------------------------------- wiring
 $('start').onclick = () => startMic().catch((e) => {
-  $('lat').textContent = 'Mic error: ' + e.message;
+  micLine('Mic error: ' + e.message);
   // the phone app with the mic refused (Android stops asking after two refusals): offer its settings page
   if (NATIVE && NATIVE.openSettings && e.name === 'NotAllowedError') {
-    $('lat').textContent = 'The app isn’t allowed to use the mic. ';
+    micLine('The app isn’t allowed to use the mic. ');
     const b = document.createElement('button'); b.id = 'mic-settings'; b.textContent = 'Open app settings';
     b.onclick = () => NATIVE.openSettings();
     $('lat').append(b);
@@ -1297,7 +1304,7 @@ $('mic-pick').onchange = async (e) => {
   saveMic(id ? { id, label } : null);
   micHint();
   sel.blur(); // keys go back to the app
-  if (state.node) { stopMic('Switching mic…'); await startMic().catch((err) => { $('lat').textContent = 'Mic error: ' + err.message; }); }
+  if (state.node) { stopMic('Switching mic…'); await startMic().catch((err) => { micLine('Mic error: ' + err.message); }); }
 };
 $('mic-refresh').onclick = () => fillMics();
 window.SHMicsChanged = () => fillMics(); // the phone app: "Nearby devices" was just allowed, so the headset may be listed now
@@ -1397,6 +1404,7 @@ async function startExercise(file) {
   state.exHiddenAt = document.hidden ? performance.now() : null;
   state.offset = 0; $('offset').value = 0; $('offset-v').textContent = '0'; // not saved: the song keeps its offset
   $('clock').textContent = 'Stop exercise';
+  showStage();
   autoGuide(!!chart.melody);
   const how = chart.echo ? 'Listen to each outlined note, then sing it back'
     : chart.melody ? `Sing along with the melody${state.guideAuto ? ' (guide tone on for this song; untick “guide tone” under Tuner to sing alone; headphones keep the mic from hearing it)' : ''}`
@@ -1560,8 +1568,14 @@ $('genfile').onchange = async (e) => {
   } finally { clearInterval(tick); e.target.disabled = false; e.target.value = ''; }
 };
 
+// On a phone the settings are below the stage: starting something from down there goes back up to the notes and lyrics
+// (an exercise's first note is only 2 s away).
+function showStage() {
+  if (document.querySelector('section.stage').getBoundingClientRect().top < 0) scrollTo({ top: 0, behavior: 'instant' });
+}
 const toggleStage = (on) => {
   const st = document.body.classList.toggle('stage', on);
+  if (st) scrollTo({ top: 0, behavior: 'instant' });
   $('stage').textContent = st ? 'Show settings' : 'Stage view';
 };
 $('stage').onclick = () => { toggleStage(); resize(); };
