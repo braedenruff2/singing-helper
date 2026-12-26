@@ -15,7 +15,7 @@ test('carols', async ({ url, newPage, check, sleep }) => {
   await p.reload();
   await p.click('#start');
   await p.waitForFunction(() => window.__state.node);
-  const opts = await p.evaluate(() => [...document.querySelectorAll('#exercise optgroup option')].map((o) => o.value));
+  const opts = await p.evaluate(() => [...document.querySelectorAll('#exercise optgroup:has(option[value*="carol-"]) option')].map((o) => o.value));
   check('carols listed in their own group', opts.length >= 4 && opts.every((v) => /examples\/carol-/.test(v)), JSON.stringify(opts));
 
   await p.uncheck('#guide');
@@ -62,4 +62,15 @@ test('carols', async ({ url, newPage, check, sleep }) => {
   await p.selectOption('#exercise', '');
   await p.waitForFunction(() => !window.__state.exerciseMode);
   check('his own guide setting kept', await p.isChecked('#guide') && (await p.evaluate(() => JSON.parse(localStorage.getItem('prefs')).guide)) === true);
+  // the order follows the season: on New Year's Eve the Songs group leads with Auld Lang Syne
+  for (const [d, want] of [[[2026, 11, 31], 'examples/song-auld-lang-syne.txt'], [[2026, 11, 10], 'examples/carol-silent-night.txt'], [[2026, 5, 10], 'examples/song-amazing-grace.txt']]) {
+    const q = await newPage(); await q.addInitScript((x) => { window.__today = new Date(...x); }, d); await q.goto(url);
+    const o = await q.evaluate(() => [...document.querySelectorAll('#exercise optgroup option')].map((x) => x.value));
+    check(`list on ${d[0]}-${d[1] + 1}-${d[2]} starts with ${want.replace(/.*\//, '')}`, o[0] === want && o.length === 10, o[0]);
+    if (d[2] === 31) {
+      await q.selectOption('#exercise', want); await q.waitForFunction(() => window.__state.exerciseMode && window.__state.chart && window.__state.chart.melody);
+      check('a song is called a song, not a carol', /^Song: “Auld Lang Syne”/.test(await q.textContent('#us-status')), await q.textContent('#us-status'));
+    }
+    await q.close();
+  }
 });

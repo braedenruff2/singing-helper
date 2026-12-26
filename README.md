@@ -31,6 +31,7 @@ It was built in one day (24 Oct 2026) in 7 rounds. **Nobody has yet tried it wit
 - **Phone layout** (upright and on its side: note, notes roll, both lyric lines and the buttons always fit on the screen; starting an exercise from the settings goes back up to them; test: `screens`), **installable** from Chrome/Edge, works **offline** (Spotify and lyrics still need the internet).
 - **Exercises**: pick one from the **Exercise** list (major scale warm-up, arpeggios, long held notes, and **Hear it, sing it back**: the page plays a note, then you sing it back on your own; outlined notes are for listening and aren't scored, so it trains pitch matching rather than singing along; **Hear two notes, sing them back** does the same with intervals): it starts 2 s later on its own clock, also while Spotify is connected (the song's chart, key and offset are left alone and come back when you pick "—"). The files are in `examples/` and also load with **Start clock** and no Spotify.
 - **Christmas carols** (in the Exercise list, own group): Silent Night, Jingle Bells (chorus), Deck the Halls, We Wish You a Merry Christmas, Joy to the World and O Come, All Ye Faithful, first verse, public-domain tunes and words written as charts by `tools/make-carols.cjs` (Joy, O Come and Silent Night checked note for note against the Mutopia Project's CC0 engravings) (`#MELODY:yes`). There's no backing track: the guide tone plays the melody, ticked for the carol only (not saved as your setting, unticked again when you leave it, unless you changed it yourself meanwhile); headphones keep the mic from hearing it. Words show like a song's lyrics; scored and summarised like any exercise.
+- **Songs all year** (Exercise list, own group; also on the TV): Auld Lang Syne, Amazing Grace, Twinkle, Twinkle, Little Star and Happy Birthday to You, made and played like the carols (`examples/song-*.txt`). The list follows the season (`builtinSongs` in karaoke.js): carols lead from 1 December to 6 January, Auld Lang Syne from 27 December to 2 January, these songs the rest of the year. Tests: `unit`, `carols`, `tv-carols`.
 - **Chart generator** `tools/make_chart.py`: Demucs vocal separation → CREPE pitch → notes → LRCLIB lyrics spread over the notes, with syllable splitting (sing-ing, lit-tle, mo-ther). Recovered every note exactly on a test vocal.
 
 ## Half-built, untested or limited
@@ -132,7 +133,7 @@ it to the TV. No screen mirroring (it adds about a second of delay).
 
 - **The TV app** `dist/SingingHelperTV.apk` (sideload it on the Fire TV; built by `tools/build-tv-apk.sh` from
   `android-tv/`, same signing key as the phone app). It shows `tv.html` full screen: the song list (songs you add,
-  plus the six built-in carols and three warm-ups, which need no audio: the TV plays their notes as a soft tone, **Melody: On/Off**), driven by the remote (up/down, OK to sing; during a song OK pauses, Back stops, and left/right move the words
+  plus the six built-in carols, four all-year songs and three warm-ups, which need no audio: the TV plays their notes as a soft tone, **Melody: On/Off**), driven by the remote (up/down, OK to sing; during a song OK pauses, Back stops, and left/right move the words
   50 ms earlier/later when a chart doesn't match his recording: kept per song, `shiftChart` in karaoke.js). While
   singing: big lyrics with a gold wipe and countdown dots before a line after a long gap, a progress line, and with
   **Pitch bars: On** the song's notes scrolling past (gold = golden notes, green once sung right) with your pitch as
@@ -231,7 +232,7 @@ and lets you seek), scores kept anywhere but the TV, the home-lab hosting.
 | `karaoke.js` | UltraStar read/write, karaoke scoring, lyric line on screen, phone -> TV messages |
 | `android-tv/`, `tools/build-tv-apk.sh` | The Fire TV app (WebView, phone pitch on UDP 47321, song uploads on 47322) |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Offline/installable app (network-first cache) |
-| `examples/` | Exercise charts: scale warm-up, arpeggios, sustain, echo, and the carols (`carol-*.txt`, made by `tools/make-carols.cjs`) |
+| `examples/` | Exercise charts: scale warm-up, arpeggios, sustain, echo, and the carols and songs (`carol-*.txt`, `song-*.txt`, made by `tools/make-carols.cjs`) |
 | `tools/make_chart.py`, `tools/server.py`, `tools/requirements.txt` | Chart generator and local server with POST `/api/chart` (listens on 127.0.0.1 only) |
 | `tests/run-all.cjs`, `tests/unit.mjs`, `tests/bench.cjs`, `tests/e2e/` | Test runner, unit tests, benchmark and browser tests (with WAV fixtures) |
 

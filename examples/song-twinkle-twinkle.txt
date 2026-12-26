@@ -1,0 +1,53 @@
+#TITLE:Twinkle, Twinkle, Little Star
+#ARTIST:Traditional (public domain)
+#BPM:110
+#GAP:2000
+#MELODY:yes
+: 0 3 0 Twin
+: 4 3 0 kle, 
+: 8 3 7 twin
+: 12 3 7 kle, 
+: 16 3 9 lit
+: 20 3 9 tle 
+: 24 7 7 star, 
+- 32
+: 34 3 5 how 
+: 38 3 5 I 
+: 42 3 4 won
+: 46 3 4 der 
+: 50 3 2 what 
+: 54 3 2 you 
+: 58 7 0 are! 
+- 66
+: 68 3 7 Up 
+: 72 3 7 a
+: 76 3 5 bove 
+: 80 3 5 the 
+: 84 3 4 world 
+: 88 3 4 so 
+: 92 7 2 high, 
+- 100
+: 102 3 7 like 
+: 106 3 7 a 
+: 110 3 5 dia
+: 114 3 5 mond 
+: 118 3 4 in 
+: 122 3 4 the 
+: 126 7 2 sky. 
+- 134
+: 136 3 0 Twin
+: 140 3 0 kle, 
+: 144 3 7 twin
+: 148 3 7 kle, 
+: 152 3 9 lit
+: 156 3 9 tle 
+: 160 7 7 star, 
+- 168
+: 170 3 5 how 
+: 174 3 5 I 
+: 178 3 4 won
+: 182 3 4 der 
+: 186 3 2 what 
+: 190 3 2 you 
+: 194 7 0 are! 
+E

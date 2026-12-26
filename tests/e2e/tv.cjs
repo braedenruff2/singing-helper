@@ -15,10 +15,11 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   await p.route('**/songs/audio.txt', (r) => r.fulfill({ contentType: 'text/plain', body: WITH_AUDIO }));
   await p.route('**/songs/broken.txt', (r) => r.fulfill({ contentType: 'text/plain', body: 'not a chart' }));
   await p.route('**/songs/tones.wav', (r) => r.fulfill({ contentType: 'audio/wav', body: fs.readFileSync(path.join(FIXTURES, 'tones.wav')) }));
+  await p.addInitScript(() => { window.__today = new Date(2026, 11, 20); }); // the built-in songs' order follows the season
   await p.goto(url + 'tv.html');
   await p.waitForSelector('#songs button');
   const titles = await p.$$eval('#songs .t', (e) => e.map((x) => x.textContent));
-  check('song list: songs/index.json first, then the carols, then the warm-ups; a broken chart left out', titles.length === 11 && titles[0] === 'Short song' && titles[1] === 'With audio' && titles.slice(2, 8).every((t) => t.startsWith('Carol: ')) && titles.slice(8).every((t) => t.startsWith('Warm-up: ')), titles.join('|'));
+  check('song list: songs/index.json first, then the built-in carols and songs, then the warm-ups; a broken chart left out', titles.length === 15 && titles[0] === 'Short song' && titles[1] === 'With audio' && titles.slice(2, 8).every((t) => t.startsWith('Carol: ')) && !titles.slice(8, 12).some((t) => /^(Carol|Warm-up): /.test(t)) && titles.slice(12).every((t) => t.startsWith('Warm-up: ')), titles.join('|'));
   check('the first song has focus (the remote needs one)', await p.evaluate(() => document.activeElement && document.activeElement.dataset.i === '0'));
   await p.keyboard.press('ArrowDown');
   check('down moves to the next song', await p.evaluate(() => document.activeElement.dataset.i === '1'));
@@ -171,7 +172,7 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   check('TV app: how to add songs from a PC, with the code', /http:\/\/192\.168\.1\.50:47322\/.*0427/.test(await q.textContent('#add')), await q.textContent('#add'));
   list = [{ txt: 'songs/new.txt' }, { txt: 'songs/short.txt' }];
   await q.evaluate(() => SHTV.songsChanged());
-  await q.waitForFunction(() => document.querySelectorAll('#songs button').length === 11); // 2 songs, 6 carols, 3 warm-ups
+  await q.waitForFunction(() => document.querySelectorAll('#songs button').length === 15); // 2 songs, 6 carols, 4 songs, 3 warm-ups
   check('songs added from the PC appear in the list', (await q.textContent('#songs')).includes('New song'));
   check('... with a song still focused', await q.evaluate(() => !!document.activeElement && !!document.activeElement.closest('#songs')));
   // the TV app keeps uploads under a safe name ("Halo [Karaoke].mp3" -> "Halo _Karaoke_.mp3"): the chart still finds it

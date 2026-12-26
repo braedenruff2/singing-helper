@@ -4,6 +4,7 @@
 const { test } = require('./lib.cjs');
 test('tv-carols', async ({ newPage, url, check, sleep }) => {
   const p = await newPage({ viewport: { width: 960, height: 540 } });
+  await p.addInitScript(() => { window.__today = new Date(2026, 11, 20); }); // the list's order follows the season
   await p.route('**/songs/index.json', (r) => r.fulfill({ status: 404, body: '' })); // no songs added yet
   await p.goto(url + 'tv.html');
   await p.waitForSelector('#songs button');
@@ -36,4 +37,14 @@ test('tv-carols', async ({ newPage, url, check, sleep }) => {
   await p.keyboard.press('Escape'); await sleep(200); // Back to the list
   check('back on the list: melody silent', await p.evaluate(() => SHTV.state().screen === 'library' && window.__melody == null));
   check('chart text served', /#MELODY:yes/.test(notes));
+  // New Year's Eve: Auld Lang Syne first (not called a carol), and it plays
+  const q = await newPage({ viewport: { width: 960, height: 540 } });
+  await q.addInitScript(() => { window.__today = new Date(2026, 11, 31); });
+  await q.route('**/songs/index.json', (r) => r.fulfill({ status: 404, body: '' }));
+  await q.goto(url + 'tv.html'); await q.waitForSelector('#songs button');
+  const ny = await q.$$eval('#songs .t', (e) => e.map((x) => x.textContent));
+  check("New Year's Eve: Auld Lang Syne leads, then the carols, songs and warm-ups", ny[0] === 'Auld Lang Syne' && ny[1] === 'Carol: Silent Night' && ny.includes('Amazing Grace') && ny.length === 13, ny.join('|'));
+  await q.keyboard.press('Enter');
+  await q.waitForFunction(() => window.__melody && window.__melody.midi === 65, null, { timeout: 8000 }).catch(() => {});
+  check('its melody plays (C4, then F4)', await q.evaluate(() => window.__melody && window.__melody.midi === 65 && /Should auld/.test(document.getElementById('line').textContent)));
 });
