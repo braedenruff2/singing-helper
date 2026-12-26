@@ -3,6 +3,7 @@ import { fetchSyncedLyrics, parseUltraStar, decodeText } from './lyrics.js';
 import { encodePitch, duetLines, builtinSongs, isCarol } from './karaoke.js';
 import { melodyPitch, resetMelody } from './melody.js';
 import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
+import { makeBackup, backupName, readBackup, restoreBackup } from './backup.js';
 import { RangeFinder, voiceType, exerciseKey, songKeyFit, loadRange, noteName as rangeNote } from './range.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1631,6 +1632,40 @@ try {
 } catch (_) { /* ignore */ }
 $('guide').addEventListener('change', () => { state.guideAuto = false; }); // his own choice from now on (before savePrefs)
 for (const id of PREF_IDS) $(id).addEventListener('change', savePrefs);
+// ---------------------------------------------------------------- back up and restore (backup.js)
+{
+  const say = (t) => { $('bk-status').textContent = t; };
+  const words = (c) => [`${c.sessions} practice session${c.sessions === 1 ? '' : 's'}`, `${c.charts} saved chart${c.charts === 1 ? '' : 's'}`, c.range ? 'your range' : ''].filter(Boolean).join(', ');
+  $('bk-save').onclick = () => {
+    if (state.chart && state.hits.size >= 5) saveSession(); // the run being sung counts too
+    let ver = ''; try { ver = JSON.parse(window.SHAndroid?.updateStatus?.() || '{}').version || ''; } catch (_) { /* fine */ }
+    const b = makeBackup(localStorage, ver), name = backupName();
+    if (window.SHAndroid && window.SHAndroid.saveFile) { // the phone app: Android asks where to put it (Drive, Downloads)
+      window.SHFileSaved = (r) => say(r === 'ok' ? `Saved ${name}: ${words(b.counts)}.` : r === 'cancelled' ? 'Not saved.' : 'Couldn’t save the file there. Try another folder.');
+      window.SHAndroid.saveFile(name, b.text);
+      return;
+    }
+    if (window.SHAndroid) { say('This version of the app can’t save files yet: update it first (App updates, below).'); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([b.text], { type: 'application/json' })); a.download = name;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    say(`${name} is in your downloads: ${words(b.counts)}.`);
+  };
+  $('bk-load').onclick = () => $('bk-file').click();
+  $('bk-file').onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      if (f.size > 20e6) throw new Error('That file isn’t a Singing Helper backup.');
+      const b = readBackup(await f.text());
+      if (state.chart && state.hits.size >= 5) saveSession(); // the run being sung is kept with the restored ones
+      const r = restoreBackup(localStorage, b);
+      const day = b.at ? ` from ${new Date(b.at).toLocaleDateString()}` : '';
+      try { sessionStorage.setItem('restored', `Backup${day} restored: ${words(r)}. ${r.total} session${r.total === 1 ? '' : 's'} in Progress now.`); } catch (_) { /* fine */ }
+      location.reload(); // everything reads its saved value again
+    } catch (err) { say(err.message); }
+  };
+  try { const t = sessionStorage.getItem('restored'); if (t) { sessionStorage.removeItem('restored'); say(t); } } catch (_) { /* fine */ }
+}
 // ---------------------------------------------------------------- phone app (android/: the same page in a WebView)
 // ---------------------------------------------------------------- karaoke on the TV (phone app only)
 // The TV app (tv.html in the Fire TV app) plays the song and shows lyrics and pitch bars; the phone, with the mic

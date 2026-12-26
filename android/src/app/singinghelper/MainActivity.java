@@ -31,7 +31,7 @@ import java.util.Map;
  * to Android through window.SHAndroid (app updates); Android calls back window.SHUpdateState().
  */
 public class MainActivity extends Activity {
-    private static final int PICK_FILE = 1, MIC = 2, NOTIFY = 3, BT = 4;
+    private static final int PICK_FILE = 1, MIC = 2, NOTIFY = 3, BT = 4, SAVE_FILE = 5;
     /** An update waiting to install goes in only after he has been away this long (not when he just switches to
      *  Spotify or locks the screen for a moment: the restart would lose a loaded chart). */
     static final long INSTALL_AFTER_MS = 10 * 60_000L;
@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private boolean tvClosed; // set in onDestroy (under tvLock): no new socket / acks thread after that
     private android.widget.FrameLayout root;
     private ValueCallback<Uri[]> fileCallback;
+    private String saveText; // the backup waiting for Android's "save where?" screen
     private PermissionRequest pendingMic;
     private boolean ownScreenOnTop; // set when the app opens something over itself (file picker, a link, Settings)
 
@@ -175,6 +176,23 @@ public class MainActivity extends Activity {
             fileCallback.onReceiveValue(u == null ? null : new Uri[]{u});
             fileCallback = null;
         }
+        if (req == SAVE_FILE) {
+            Uri u = res == RESULT_OK && data != null ? data.getData() : null;
+            final String text = saveText; saveText = null;
+            if (u == null) { fileSaved("cancelled"); return; }
+            if (text == null) { fileSaved("error"); return; } // the app was restarted while Android's file screen was open
+            new Thread(() -> { // Drive can take a moment
+                String r = "error";
+                try (java.io.OutputStream o = getContentResolver().openOutputStream(u, "w")) {
+                    if (o != null) { o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); r = "ok"; }
+                } catch (Exception e) { r = "error"; }
+                fileSaved(r);
+            }).start();
+        }
+    }
+
+    private void fileSaved(String r) {
+        runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.SHFileSaved&&SHFileSaved('" + r + "')", null); });
     }
 
     @Override protected void onStart() {
@@ -247,6 +265,16 @@ public class MainActivity extends Activity {
                 // first the notification question (for "Tap to install"), then Settings, never both at once
                 if (needNotifications()) { allowAfterNotify = true; requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY); }
                 else openUnknownSources();
+            });
+        }
+        /** "Back up my progress": Android asks where to put the file, then the page's text is written there. */
+        @JavascriptInterface public void saveFile(String name, String text) {
+            if (!Assets.ownPage(pageHost) || name == null || text == null || text.length() > 20000000 || !name.matches("[A-Za-z0-9._-]{1,80}\\.json")) return;
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
+                saveText = text;
+                try { ownScreenOnTop = true; startActivityForResult(i, SAVE_FILE); }
+                catch (Exception e) { ownScreenOnTop = false; saveText = null; fileSaved("error"); }
             });
         }
         /** The app's page in Android's Settings (to allow the mic after he refused it twice). */
