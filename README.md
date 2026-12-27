@@ -39,7 +39,7 @@ It was built in one day (24 Oct 2026) in 7 rounds. **Nobody has yet tried it wit
 
 - **Never tried for real**: no real voice, no real Spotify account, no real song yet.
 - **Lyrics**: the app's lyrics lookup was run against live LRCLIB on 18 Nov with Spotify-style names for three real songs (a "- Remastered 2011" title, a "(with …)" title): all found and shown (`tests/e2e/lyrics-live.cjs`). Spotify itself was still mocked.
-- **Vocal separation (Demucs) is untested**: its model weights couldn't be downloaded on the build machine, so only `--no-separate` (already-isolated vocals) was tested. On real songs expect to nudge the offset slider and occasionally see a backing vocal picked up.
+- **Vocal separation (Demucs + CREPE) has run for real since 26 Dec 2026, but not on a commercial song yet**: only on real solo singers mixed over a made-up band (4 Vocadito singers: 81% of the sung time on the right note, 82% from the voice alone; almost no band left in the chart). Backing vocals and harmonies are untested, so on real songs expect to nudge the offset slider and occasionally see a backing vocal picked up. On a 2-core machine without a graphics card, a 35 s clip takes about 2 minutes.
 - **Live song pitch** shows notes ahead only with "Show the song … ahead" ticked (you then hear the song late; Chrome's tab muting (`suppressLocalAudioPlayback`) is needed so you don't hear it twice). On busy synthetic mixes (voice + chords + bass + drums) it now follows the voice most of the time (before 18 Nov it drew the bass line instead), and with synced lyrics (LRCLIB or the chart's) it is hidden, and not used as the note to match, where nobody sings (0.3 s before each line to its likely end: the last timed word + 1.5 s, else ~250 ms a letter, at least 4 s; "♪" / "(Instrumental)" lines count as not sung; without lyrics it still shows the band's pitch in instrumental parts), and with a voice much quieter than the band about a quarter of its notes still come out wrong (synthetic test). Not yet tried on a real song.
 - **Duet charts** (P1/P2): a "Duet: sing the part of" picker appears under the chart button (names from #DUETSINGERP1/P2 when the chart has them); the choice is remembered per Spotify track. One-singer charts and exercises hide it.
 - **Low notes** still take up to 16–19 ms to lock (the detector needs two periods of the note; a physical limit).
@@ -84,7 +84,7 @@ Load an UltraStar `.txt` chart while the song plays on Spotify (a large communit
 python tools/make_chart.py "song.mp3" --artist "Artist" --title "Title" -o song.txt
 ```
 
-Add `--device cuda` (NVIDIA) or `--device mps` (Apple Silicon) to speed it up. `--no-separate` skips Demucs when the file is already vocals only.
+Add `--device cuda` (NVIDIA) or `--device mps` (Apple Silicon) to speed it up. `--no-separate` skips Demucs when the file is already vocals only. MP3, WAV, FLAC and OGG work as they are; M4A (iTunes) also needs ffmpeg (Windows: `winget install ffmpeg`).
 
 ### Live song pitch
 
@@ -197,6 +197,8 @@ and lets you seek), scores kept anywhere but the TV, the home-lab hosting.
 - Karaoke scores on real singers: `VOCADITO=<folder> node tests/real-score.mjs` (the 40 Vocadito voices through the detector and
   the TV's Scorer, against their own notes). 26 Dec 2026, Normal: median 8,886 points (lowest 7,585); a semitone off 3,493;
   100 ms late 6,455 and 500 ms late 2,125, so a right Mic delay matters; the TV's delay finder was within 10 ms for all 40.
+- The page and `tools/make_chart.py` put lyrics on notes by the same rules: `node tests/chart-parity.mjs` runs both on the same input and compares every chart line (in run-all when numpy is installed).
+- The chart maker with the real Demucs and CREPE: `VOCADITO=<folder> python tests/real-chart.py` (optional, about 3 minutes a singer; needs `tools/requirements.txt`). 26 Dec 2026, singers 1, 5, 9, 13: right note 82% of the sung time from the voice alone and 81% mixed with a band and separated; 73% of the listener's notes found (start within 0.1 s, right pitch), 87-88% of the chart's notes real; under 0.1 s of notes where only the band plays. Singer 13 is the weak one (57%).
 - Live song pitch on real singers: `node tests/melody-real.mjs` (Vocadito voices over a synthetic band in the singer's key,
   ~5 min; `MELODY_REAL=1` adds it to run-all). 18 Nov 2026: the right note 76% of the time while they sing (synthetic
   voices: 85-100%), and while the singer rests it shows the band's pitch almost all the time (99.6%): Live song pitch has
@@ -269,7 +271,7 @@ Data the app stores in the browser's localStorage: `chart_<trackId>`, `offset` /
 
 1. **Try it for real**: real voice, real Spotify account, a real song (double-click `Start Singing Helper.bat`). Note what feels off and fix that first. Braeden was asked to report this and hasn't yet.
 2. **Verify the lyrics flow with real Spotify** (live LRCLIB checked 18 Nov with mocked Spotify; see `tests/e2e/lyrics-live.cjs`).
-3. **Verify Demucs separation on a real song** with `tools/make_chart.py` (never run because its weights couldn't download), and tune note cutting / backing-vocal rejection.
+3. **Try `tools/make_chart.py` on a real song he owns** (it works on real singers over a made-up band, see Tests: `real-chart.py`), and tune backing-vocal rejection.
 4. ~~Make the browser tests run on Windows~~ (done 18 Nov: portable paths, built-in server, pass/fail checks, `tests/run-all.cjs`).
 5. **Live song pitch on real songs**: check it with a real Spotify tab; next ideas are a voicing check (hide it in instrumental parts; a simple "clearly stronger than any other note" check was tried on 18 Nov and dropped too much of the voice on synthetic mixes, so it needs real recordings to tune) and help for voices much quieter than the band.
 6. **Desktop/mobile wrapper for lower input latency** (native audio APIs on iOS/macOS beat browsers by several ms).
@@ -290,6 +292,13 @@ From how the project was built:
 
 ## Changes by the autopilot
 
+- **26 Dec 2026 (chart maker, first run with the real models; tests `chart-parity`, `test_make_chart`, `test_server`,
+  optional `real-chart.py`)**: a note sung again on the same pitch ("la la la") is now its own note (`split_repeats`:
+  the voice dips 8 dB or more and comes back). `make_chart.py` got the lyric rules the page has had since 23 Dec: a
+  pickup starts its own line, "♪" and "(Instrumental)" aren't sung, Chinese/Japanese/Korean one character per note,
+  `[offset:]` read, line breaks never inside a note, titles with `:` `#` or a new line can't break the file. When it
+  can't make a chart the page says why (M4A needs ffmpeg, damaged file, no internet on the first run, not enough
+  memory) instead of showing a Python command.
 - **23 Dec 2026 (afternoon reviews, tests in `notes.mjs`, `unit.mjs`, e2e `review18`, `review19`, `vibrato-summary`)**:
   Make notes: slow lines keep their later notes, a pickup sung up to 0.4 s early after a rest starts its line, line
   breaks never inside a note, Chinese/Japanese/Korean lyrics one character per note. Charts that aren't UTF-8 are

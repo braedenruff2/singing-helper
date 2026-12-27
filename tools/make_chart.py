@@ -25,7 +25,48 @@ import numpy as np
 MS_PER_BEAT = 10  # chart resolution; UltraStar BPM = 60000 / (MS_PER_BEAT * 4)
 
 
+class ChartError(Exception):
+    """No chart can be made from this file, said in words the page can show."""
+
+
 # ---------------------------------------------------------------- audio
+def unreadable(path):
+    """Why Demucs / soundfile couldn't read the file. MP3, WAV, FLAC and OGG need nothing else; M4A (iTunes) does."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in (".mp3", ".wav", ".flac", ".ogg") and not shutil.which("ffmpeg"):
+        return (f"reading {ext or 'this kind of'} files needs ffmpeg: install it (on Windows: winget install ffmpeg) and "
+                "start Singing Helper again, or convert the song to MP3 or WAV first")
+    return "this file couldn't be read as music (damaged, copy-protected or not an audio file?)"
+
+
+def run_shown(cmd):
+    """Run cmd with its messages and progress shown as usual; returns (exit code, the last few KB of them)."""
+    p = subprocess.Popen(cmd, stderr=subprocess.PIPE)
+    tail = b""
+    try:
+        while chunk := p.stderr.read1(4096):
+            tail = (tail + chunk)[-8000:]
+            sys.stderr.write(chunk.decode("ascii", "replace").replace("\ufffd", "#"))  # any console can show this
+            sys.stderr.flush()
+        return p.wait(), tail.decode("utf-8", "replace")
+    except BaseException:
+        p.kill()
+        raise
+    finally:
+        p.stderr.close()
+
+
+def why_failed(path, code, log):
+    if "LoadAudioError" in log or "Could not load file" in log:
+        return unreadable(path)
+    if re.search(r"ConnectionError|ConnectError|LocalEntryNotFound|URLError|getaddrinfo|Max retries|Name or service", log):
+        return "the first run downloads the voice separation model (about 80 MB): connect to the internet and try again"
+    if re.search(r"MemoryError|not enough memory|out of memory", log, re.I) or code in (-9, 137):
+        return "not enough free memory to separate the vocals: close other programs and try again"
+    last = [x.strip() for x in re.split(r"[\r\n]+", log) if x.strip()]
+    return "separating the vocals failed" + (f" ({last[-1][:200]})" if last else f" (code {code})")
+
+
 def separate_vocals(path, model, device):
     out = tempfile.mkdtemp(prefix="chart_")
     cmd = [sys.executable, "-m", "demucs", "--two-stems=vocals", "-n", model, "-o", out, path]
@@ -33,7 +74,9 @@ def separate_vocals(path, model, device):
         cmd[3:3] = ["-d", device]
     print("Separating vocals (first run downloads the model, ~80 MB)...", file=sys.stderr)
     try:
-        subprocess.run(cmd, check=True)
+        code, log = run_shown(cmd)
+        if code:
+            raise ChartError(why_failed(path, code, log))
     except BaseException:
         shutil.rmtree(out, ignore_errors=True)  # no half-made temp folder left behind
         raise
@@ -46,7 +89,14 @@ def load_mono_16k(path):
     import torch
     import torchaudio.functional as AF
 
-    x, sr = sf.read(path, dtype="float32", always_2d=True)
+    try:
+        x, sr = sf.read(path, dtype="float32", always_2d=True)
+    except sf.LibsndfileError as e:  # M4A and other types soundfile doesn't know: ffmpeg, when it's there
+        r = shutil.which("ffmpeg") and subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        if not r or r.returncode or not r.stdout:
+            raise ChartError(unreadable(path)) from e
+        return np.frombuffer(r.stdout, dtype="<f4").copy()
     x = torch.from_numpy(x.mean(axis=1))
     if sr != 16000:
         x = AF.resample(x, sr, 16000)
@@ -121,6 +171,27 @@ def split_run(run, offset, th):
     return out
 
 
+def split_repeats(notes, audio16k, depth_db=8, near_ms=100, min_ms=60):
+    """Cut a note where the voice dips and comes back at the same pitch ("la la la" on one note): the pitch never
+    leaves, but the loudness (25 ms windows) falls at least depth_db under what's just before and just after."""
+    if not notes:
+        return notes
+    n, w, near = len(audio16k) // 160 + 1, 400, near_ms // 10
+    frames = np.lib.stride_tricks.sliding_window_view(np.pad(audio16k, (w // 2, w + 160)), w)[::160][:n]
+    db = 20 * np.log10(np.sqrt((frames ** 2).mean(axis=1)) + 1e-9)
+    gap = max(1, min_ms // 10)
+    out = []
+    for s, d, m in notes:
+        cur, end = s // 10, (s + d) // 10
+        for k in range(cur + gap, min(end - gap, n - 1)):
+            if k - cur >= gap and db[k] == db[max(0, k - 3):k + 4].min() \
+                    and min(db[max(0, k - near):k].max(), db[k + 1:k + 1 + near].max()) - db[k] >= depth_db:
+                out.append((cur * 10, (k - cur) * 10, m))
+                cur = k
+        out.append((cur * 10, s + d - cur * 10, m))
+    return out
+
+
 # ---------------------------------------------------------------- lyrics
 MAX_DURATION_DIFF_S = 10  # same rule as lyrics.js: a version this much longer/shorter would be out of sync
 
@@ -151,23 +222,70 @@ def fetch_lrc(artist, title, duration_s):
 
 
 def parse_lrc(text):
+    """[(ms, words)] sorted, read like the app does (lyrics.js parseLrc), without the word times."""
+    # [offset:+500]: the lyrics should show 500 ms earlier
+    om = re.search(r"^\s*\[offset:\s*([+-]?\d+)\s*\]", text, re.I | re.M)
+    off = int(om.group(1)) if om else 0
     lines = []
-    for raw in text.splitlines():
-        stamps = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", raw)
-        body = re.sub(r"\[[^\]]*\]", "", raw).strip()
-        body = re.sub(r"<\d+:\d+(?:\.\d+)?>", "", body)
-        for mm, ss in stamps:
-            lines.append(((int(mm) * 60 + float(ss)) * 1000, body))
-    lines.sort()
-    return [(t, b) for t, b in lines]
+    for raw in re.split(r"\r\n|\r|\n", text):
+        lm = re.match(r"\s*((?:\[\d+:\d+(?:[.:]\d+)?\])+)(.*)$", raw)  # stamps at the line start; later ones are word times
+        if not lm:
+            continue
+        body = re.sub(r"<\d+:\d+(?:[.:]\d+)?>|\[[^\]]*\]", "", lm.group(2)).strip()
+        for mm, ss, fr in re.findall(r"\[(\d+):(\d+)(?:[.:](\d+))?\]", lm.group(1)):
+            lines.append(((int(mm) * 60 + float(ss + "." + (fr or "0"))) * 1000 - off, body))
+    lines.sort(key=lambda x: x[0])
+    # a positive offset can put lines before the song starts: only the last of those is showing at 0
+    first_on = next((i for i, (t, _) in enumerate(lines) if t >= 0), len(lines))
+    if first_on < len(lines) and lines[first_on][0] == 0:
+        lines = lines[first_on:]
+    elif first_on > 1:
+        lines = lines[first_on - 1:]
+    out = []
+    for t, body in lines:
+        t = max(0.0, t)
+        if out and out[-1][0] == t:  # a line and its translation at the same moment: the first one is sung
+            out[-1] = (t, out[-1][1] or body)
+        else:
+            out.append((t, body))
+    # an empty line shorter than 3 s is only a breath: the line before it runs on to the next one
+    return [(t, b) for (t, b), nxt in zip(out, [x[0] for x in out[1:]] + [float("inf")]) if b or nxt - t > 3000]
 
 
-VOWELS = set("aeiouyAEIOUYàáâäèéêëìíîïòóôöùúûü")
+# The syllables, line rules and chart format below are the same as notes.js ("Make notes from this song"):
+# change both together (tests/chart-parity.mjs compares them).
+VOWELS = set("aeiouyAEIOUYàáâäèéêëìíîïòóôöùúûüÀÁÂÄÈÉÊËÌÍÎÏÒÓÔÖÙÚÛÜ")
 DIGRAPHS = ("ng", "ck", "sh", "ch", "th", "ph", "wh", "gh")
+# Chinese characters, kana and Hangul: each one is sung on its own note
+_CJK = "\u3005-\u3007\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fd-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff6f\uff71-\uff9d\u1100-\u11ff\uac00-\ud7a3\U00020000-\U0003ffff"
+CJK = re.compile(f"[{_CJK}]")
+CJK_TOKENS = re.compile(f"[{_CJK}ー]|(?:(?![{_CJK}ー])(?:[^\\W_]|['’-]))+|(?:[^\\w]|_)+")
+SMALL_KANA = set("ぁぃぅぇぉゃゅょっゎァィゥェォャュョッヮー")
 
 
 def syllables(word):
     """Rough English-ish syllable split: 'singing' -> ['sing', 'ing'], 'little' -> ['lit', 'tle']."""
+    if CJK.search(word):
+        # one syllable per character; small kana and punctuation stay with the one before (leading punctuation with the
+        # one after); a Latin run in the middle is split as a word
+        out, lead = [], ""
+        for tok in CJK_TOKENS.findall(word):
+            if not re.search(r"[^\W_]", tok) and tok != "ー":
+                if out:
+                    out[-1] += tok
+                else:
+                    lead += tok
+                continue
+            if tok in SMALL_KANA and out:
+                out[-1] += tok
+                continue
+            parts = [tok] if CJK.search(tok) or tok == "ー" else syllables(tok)
+            parts[0] = lead + parts[0]
+            lead = ""
+            out += parts
+        if lead:
+            out.append(lead)
+        return out or [word]
     # vowel groups (a 'y' at the very start is a consonant)
     groups = []
     i = 0
@@ -204,15 +322,27 @@ def syllables(word):
     return [p for p in parts if p]
 
 
+def sung_text(text):
+    """The words of a line without music marks: "♪", "(Instrumental)", "[Music]" -> "" (not sung)."""
+    t = re.sub("[♪♫♬♩🎵🎶]", " ", text or "")
+    t = re.sub(r"[(\[]\s*(instrumental|music|intro|outro|interlude|solo|guitar solo|break)\s*[)\]]", " ", t, flags=re.I)
+    return " ".join(t.split()) if re.search(r"[^\W_]", t) else ""
+
+
 def attach_lyrics(notes, lrc_lines):
     """Give each note a syllable. Returns texts and the note indexes where lines start."""
     texts = ["~"] * len(notes)
     line_starts = []
-    for li, (t, body) in enumerate(lrc_lines):
+    # a note right after a rest may come in up to 400 ms before its line's time (a pickup); otherwise only 150 ms, so a
+    # line's last syllable sung just before the next line's time stays on its own line
+    at = [s + (400 if k == 0 or s - (notes[k - 1][0] + notes[k - 1][1]) >= 250 else 150)
+          for k, (s, d, m) in enumerate(notes)]
+    for li, (t, line) in enumerate(lrc_lines):
+        body = sung_text(line)
         if not body:
             continue
         end = lrc_lines[li + 1][0] if li + 1 < len(lrc_lines) else t + 8000
-        idx = [k for k, (s, d, m) in enumerate(notes) if t - 150 <= s < end - 150]
+        idx = [k for k, a in enumerate(at) if t <= a < end]
         if not idx:
             continue
         line_starts.append(idx[0])
@@ -221,11 +351,11 @@ def attach_lyrics(notes, lrc_lines):
             ss = syllables(w)
             ss[-1] += " "
             sylls += ss
-        if len(sylls) > len(idx):  # more syllables than notes: pack extras into the last notes
+        if len(sylls) > len(idx):  # more syllables than notes: share them out
             per = len(sylls) / len(idx)
-            groups = [sylls[int(round(k * per)):int(round((k + 1) * per))] for k in range(len(idx))]
-            for k, g in zip(idx, groups):
-                texts[k] = "".join(g) or "~"
+            cut = [int(k * per + 0.5) for k in range(len(idx) + 1)]
+            for k, a, b in zip(idx, cut, cut[1:]):
+                texts[k] = "".join(sylls[a:b]) or "~"
         else:  # spread syllables over notes in time; leftover notes are held vowels ("~")
             span = len(idx) / len(sylls)
             for si, syl in enumerate(sylls):
@@ -234,15 +364,22 @@ def attach_lyrics(notes, lrc_lines):
 
 
 # ---------------------------------------------------------------- output
+def clean(s):
+    return re.sub(r"[\r\n#:]", " ", s or "").strip()  # a title can't break the header it's written in
+
+
 def write_ultrastar(path, notes, texts, line_starts, artist, title):
     bpm = 60000 / (MS_PER_BEAT * 4)
-    out = [f"#TITLE:{title or 'Unknown'}", f"#ARTIST:{artist or 'Unknown'}", f"#BPM:{bpm:g}", "#GAP:0",
+    out = [f"#TITLE:{clean(title) or 'Unknown'}", f"#ARTIST:{clean(artist) or 'Unknown'}", f"#BPM:{bpm:g}", "#GAP:0",
            "#COMMENT:generated by Singing Helper make_chart.py"]
     starts = set(line_starts)
+    prev_end = 0
     for k, ((s, d, m), txt) in enumerate(zip(notes, texts)):
-        if k in starts and k > 0:
-            out.append(f"- {int(s // MS_PER_BEAT) - 1}")
-        out.append(f": {int(s // MS_PER_BEAT)} {max(1, int(d // MS_PER_BEAT))} {m - 60} {txt}")
+        b, n = int(s // MS_PER_BEAT), max(1, int(d // MS_PER_BEAT))
+        if k in starts and k > 0:  # the break goes after the previous note ends, never inside it (legato into the line)
+            out.append(f"- {min(b, max(prev_end, b - 1))}")
+        out.append(f": {b} {n} {m - 60} {txt}")
+        prev_end = b + n
     out.append("E")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(out) + "\n")
@@ -268,7 +405,7 @@ def main():
         if vocals != a.audio:  # <tmp>/<model>/<name>/vocals.wav: Demucs' temp folder (~80 MB a song)
             shutil.rmtree(os.path.dirname(os.path.dirname(os.path.dirname(vocals))), ignore_errors=True)
     f0, per, db = track_pitch(audio, a.crepe_model, a.device)
-    notes = to_notes(f0, per, db)
+    notes = split_repeats(to_notes(f0, per, db), audio)
     print(f"{len(notes)} notes found", file=sys.stderr)
     if not notes:  # an instrumental (or silence): a chart with no notes would only be "not a valid UltraStar file"
         sys.exit("no singing found in this audio (an instrumental?): no chart written")
@@ -282,4 +419,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ChartError as err:
+        sys.exit(str(err))

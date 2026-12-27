@@ -53,7 +53,7 @@ def build_chart(audio_path, artist, title, opts, name=None):
 def _build(audio_path, vocals, artist, title, opts, name=None):
     audio = mc.load_mono_16k(vocals)
     f0, per, db = mc.track_pitch(audio, opts.crepe_model, opts.device)
-    notes = mc.to_notes(f0, per, db)
+    notes = mc.split_repeats(mc.to_notes(f0, per, db), audio)
     if not notes:  # a chart with no notes is "Not a valid UltraStar file" on the page: say why instead
         raise NoSinging("no singing found in this audio (an instrumental?): there are no notes to make a chart from")
     lrc = mc.fetch_lrc(artist, title, len(audio) / 16000) if title else None
@@ -128,7 +128,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with LOCK:
                     text, count, has_lyrics = build_chart(path, q.get("artist", [""])[0], q.get("title", [""])[0], self.opts, name)
                 code, obj = 200, {"chart": text, "notes": count, "lyrics": has_lyrics}
-        except NoSinging as e:
+        except (NoSinging, mc.ChartError) as e:
             code, obj = 422, {"error": str(e)}
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
