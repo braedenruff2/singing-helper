@@ -20,6 +20,7 @@ function step(name, file, retry) {
 }
 step('unit', 'unit.mjs', false);
 step('notes', 'notes.mjs', false); // "Make notes from this song"
+step('chart-parity', 'chart-parity.mjs', false); // the page's charts and tools/make_chart.py's follow the same rules; skips without numpy
 step('backup', 'backup.mjs', false); // back up / restore: contents, merge, refusals
 step('karaoke', 'karaoke.mjs', false);
 step('range', 'range.mjs', false); // "Find my range": held lowest/highest notes, voice type, fitting keys // the TV karaoke screen's logic (UltraStar read/write, scoring, phone messages)

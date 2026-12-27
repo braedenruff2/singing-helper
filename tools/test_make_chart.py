@@ -51,6 +51,22 @@ notes = mc.to_notes(*track([(60, 30), (None, 3), (60, 30)]))
 check("same pitch across a 30 ms consonant gap merged", len(notes) == 1 and abs(notes[0][1] - 630) <= 10, notes)
 check("all-silent track -> no notes", mc.to_notes(*track([(None, 100)])) == [])
 
+# ---- split_repeats: one pitch, sung again
+t16 = np.arange(16000 * 2) / 16000
+tone = np.sin(2 * np.pi * 220 * t16).astype(np.float32)
+loud = np.ones_like(tone)
+for at in (0.7, 1.3):  # a consonant: 12 dB down for 50 ms
+    loud[np.abs(t16 - at) < 0.025] = 0.25
+got = mc.split_repeats([(100, 1800, 57)], tone * loud)
+check("la-la-la on one pitch: three notes, no time lost", len(got) == 3 and sum(d for _, d, _ in got) == 1800
+      and abs(got[1][0] - 700) <= 20 and abs(got[2][0] - 1300) <= 20 and {m for *_, m in got} == {57}, got)
+trem = 1 + 0.3 * np.sin(2 * np.pi * 5.5 * t16)  # about 5 dB up and down with the vibrato
+check("a held note with vibrato's loudness swing stays one", mc.split_repeats([(100, 1800, 57)], tone * trem) == [(100, 1800, 57)])
+fade = np.where(t16 < 1, 1, 0.1)
+check("getting quieter isn't a new note", mc.split_repeats([(100, 1800, 57)], tone * fade) == [(100, 1800, 57)])
+check("a note past the end of the audio, or none at all, is fine", mc.split_repeats([(1900, 300, 57)], tone) == [(1900, 300, 57)]
+      and mc.split_repeats([], tone) == [])
+
 # ---- syllables
 for word, want in [("singing", ["sing", "ing"]), ("little", ["lit", "tle"]), ("mother", ["mo", "ther"]),
                    ("music", ["mu", "sic"]), ("time", ["time"]), ("the", ["the"]), ("love", ["love"]),
@@ -61,25 +77,38 @@ check("syllables never lose letters", all("".join(mc.syllables(w)) == w for w in
                                           "beautiful remember together smiles don't rock'n'roll a".split()))
 
 # ---- lyrics
-lrc = "[ar:x]\n[00:01.00]hello world\n[00:03.00]\n[00:04.00][00:08.00]again\n"
+lrc = "[ar:x]\n[00:01.00]hello world\n[00:03.00]\n[00:07.00][00:11.00]again\n[00:12.00]\n[00:13.00]end\n"
 lines = mc.parse_lrc(lrc)
-check("parse_lrc: stamps, empty lines, repeated stamps", lines == [(1000.0, "hello world"), (3000.0, ""), (4000.0, "again"), (8000.0, "again")], lines)
-notes = [(1000, 300, 60), (1400, 300, 62), (1800, 300, 64), (4000, 500, 65), (8000, 400, 67)]
+check("parse_lrc: stamps, long empty lines kept (short ones are breaths), repeated stamps",
+      lines == [(1000.0, "hello world"), (3000.0, ""), (7000.0, "again"), (11000.0, "again"), (13000.0, "end")], lines)
+check("parse_lrc: [offset:] in ms, earlier when positive", mc.parse_lrc("[offset:+500]\n[00:02.00]a") == [(1500.0, "a")])
+lines = lines[:4]
+notes = [(1000, 300, 60), (1400, 300, 62), (1800, 300, 64), (7000, 500, 65), (11000, 400, 67)]
 texts, starts = mc.attach_lyrics(notes, lines)
 check("syllables spread over the line's notes", texts[:3] == ["hel", "lo ", "world "], texts)
 check("each lyric line starts a chart line", starts == [0, 3, 4], starts)
 texts, _ = mc.attach_lyrics([(1000, 300, 60)], [(1000.0, "so many words here")])
 check("more syllables than notes: packed, none lost", texts == ["so many words here "], texts)
 
+texts, starts = mc.attach_lyrics([(700, 200, 60), (1000, 300, 60), (4000, 300, 60)], [(0.0, "♪"), (1000.0, "a rose"), (3500.0, "(Instrumental)")])
+check("a pickup before the line belongs to it; music marks aren't sung", texts == ["a ", "rose ", "~"] and starts == [0], (texts, starts))
+check("CJK: one character per note", mc.syllables("我爱你") == ["我", "爱", "你"] and mc.syllables("きゃっと") == ["きゃっ", "と"])
+
 # ---- write_ultrastar round trip
 with tempfile.TemporaryDirectory() as d:
     p = os.path.join(d, "c.txt")
+    notes = [(1000, 300, 60), (1400, 300, 62), (1800, 300, 64), (4000, 500, 65), (4500, 400, 67)]
     mc.write_ultrastar(p, notes, ["a", "b", "c", "d", "e"], [0, 3, 4], "Art", "Tit")
     txt = open(p, encoding="utf-8").read().splitlines()
 check("header", txt[:4] == ["#TITLE:Tit", "#ARTIST:Art", "#BPM:1500", "#GAP:0"], txt[:4])
 body = [l for l in txt if l[:1] in ":-"]
 check("notes and breaks in beats of 10 ms", body[:4] == [": 100 30 0 a", ": 140 30 2 b", ": 180 30 4 c", "- 399"], body)
+check("a break never cuts into the note before it", body[5] == "- 450", body)
 check("ends with E", txt[-1] == "E")
+with tempfile.TemporaryDirectory() as d:
+    mc.write_ultrastar(os.path.join(d, "c.txt"), notes[:1], ["a"], [0], "A\nB", "Song: #2")
+    txt = open(os.path.join(d, "c.txt"), encoding="utf-8").read().splitlines()
+check("a title with : # or a new line stays inside its header line", txt[:3] == ["#TITLE:Song   2", "#ARTIST:A B", "#BPM:1500"], txt[:3])
 
 # ---- fetch_lrc: exact match, search fallback, duration limit (network faked)
 calls = []
@@ -112,18 +141,39 @@ finally:
     mc._lrclib = real
 
 # Demucs failing (no ffmpeg, bad file) leaves no temp folder behind
-import glob, subprocess
+import glob  # noqa: E402
 before = set(glob.glob(os.path.join(tempfile.gettempdir(), "chart_*")))
-real_run = subprocess.run
-def boom(*a, **k): raise subprocess.CalledProcessError(1, "demucs")
-subprocess.run = boom
-try:
-    mc.separate_vocals("song.mp3", "htdemucs", None)
-    check("separate_vocals: failure raises", False)
-except subprocess.CalledProcessError:
-    check("separate_vocals: failure raises", True)
-finally:
-    subprocess.run = real_run
+
+
+def failing(path, stderr, code=1, ffmpeg=None):
+    """separate_vocals with a stand-in for Demucs that prints `stderr` and ends with `code`; returns what the page shows."""
+    real_exe, real_which = sys.executable, mc.shutil.which
+    real_popen = mc.subprocess.Popen
+    mc.shutil.which = lambda c: ffmpeg
+    mc.subprocess.Popen = lambda cmd, **k: real_popen(
+        [real_exe, "-c", f"import sys; sys.stderr.buffer.write({stderr.encode()!r}); sys.exit({code})"], **k)
+    try:
+        mc.separate_vocals(path, "htdemucs", None)
+        return None
+    except mc.ChartError as e:
+        return str(e)
+    finally:
+        mc.shutil.which, mc.subprocess.Popen = real_which, real_popen
+
+
+load = "Separating track song.m4a\nTraceback...\ndemucs.api.LoadAudioError: When trying to load using ffmpeg, got: not installed\n"
+m = failing("song.m4a", load)
+check("an M4A without ffmpeg says what to install, not a command line", m and "winget install ffmpeg" in m and "MP3 or WAV" in m, m)
+m = failing("song.m4a", load, ffmpeg="/usr/bin/ffmpeg")
+check("an M4A ffmpeg can't read either: the file is the problem", m and "couldn't be read" in m and "ffmpeg" not in m, m)
+m = failing("song.mp3", load)
+check("a damaged MP3 doesn't ask for ffmpeg", m and "couldn't be read" in m and "ffmpeg" not in m, m)
+m = failing("song.mp3", "huggingface_hub.errors.LocalEntryNotFoundError: cannot find the requested files\n")
+check("offline on the first run: says it needs the internet", m and "internet" in m, m)
+m = failing("song.mp3", "100%|\u2588\u2588| 3/3\rRuntimeError: [enforce fail] not enough memory: you tried to allocate\n")
+check("out of memory says so", m and "memory" in m, m)
+m = failing("song.mp3", "a\nValueError: something new\n")
+check("anything else: the last line of the error", m and m.endswith("(ValueError: something new)"), m)
 check("separate_vocals: no temp folder left on failure", set(glob.glob(os.path.join(tempfile.gettempdir(), "chart_*"))) == before)
 
 print("make_chart: " + (f"{fails} FAILED" if fails else "passed"))
