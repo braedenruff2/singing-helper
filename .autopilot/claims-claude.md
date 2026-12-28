@@ -1,2 +1,2 @@
 # Claude claims (see agents.md)
-- S28 (scores an octave away) and S30 (mic-to-screen delay test) | 2026-12-28T13:55Z
+- S25 (TV scores in a backup) | 2026-12-28T14:10Z

@@ -1,0 +1,118 @@
+// "Back up this TV" (S25): the TV app's own web server (TvServer.java, run on the JVM) with its real page in a phone-size
+// browser, and the TV page (tv.html) behind it. Save a backup, wipe the TV (as a reinstall does), restore: the charts,
+// best scores, timing and settings are back. Also the server's guards: the code, the lock-out, names, sizes.
+//   node tests/e2e/tv-backup.cjs     (skipped without javac)
+const { test, ROOT } = require('./lib.cjs');
+const { spawn, spawnSync } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path');
+if (spawnSync('javac', ['-version'], { stdio: 'ignore' }).status !== 0) { console.log('tv-backup: skipped (no javac)'); process.exit(0); }
+const BASE = 'http://127.0.0.1:47322/', CODE = '0427';
+const chart = (title, word) => `#TITLE:${title}\n#ARTIST:Me\n#MP3:${title}.mp3\n#BPM:300\n#GAP:500\n: 0 8 0 ${word}\n: 12 8 2 la\nE\n`;
+
+test('tv-backup', async ({ url, newPage, check, sleep }) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shtv-')), cls = path.join(tmp, 'cls'), songs = path.join(tmp, 'songs');
+  fs.mkdirSync(cls); fs.mkdirSync(songs);
+  const J = (f) => path.join(ROOT, f);
+  const c = spawnSync('javac', ['-encoding', 'UTF-8', '-source', '8', '-target', '8', '-Xlint:-options', '-d', cls, J('android/src/app/singinghelper/Assets.java'),
+    J('android-tv/src/app/singinghelper/TvFiles.java'), J('android-tv/src/app/singinghelper/TvServer.java'), J('tests/java/TvServerMain.java')], { encoding: 'utf8' });
+  if (!check('the TV app\'s server compiles without Android', c.status === 0, c.status ? c.stderr : '')) return;
+  const latin = Buffer.from(chart('Café', 'été'), 'latin1'); // an old chart, not UTF-8
+  fs.writeFileSync(path.join(songs, 'Café (live).txt'), latin);
+  fs.writeFileSync(path.join(songs, 'Two.txt'), chart('Two', 'do'));
+  fs.writeFileSync(path.join(songs, 'Two.mp3'), 'not really audio');
+
+  // the TV: tv.html with the app's bridge; what the server wants to run in it is run in it
+  const tv = await newPage({ viewport: { width: 960, height: 540 } });
+  const srv = spawn('java', ['-Dfile.encoding=UTF-8', '-cp', cls, 'app.singinghelper.TvServerMain', songs, CODE], { env: { ...process.env, LC_ALL: 'C.UTF-8' } }); // file names with accents, as on Android
+  let ready, out = ''; const up = new Promise((r) => { ready = r; });
+  srv.stderr.on('data', (d) => { if (!/Picked up/.test(d)) console.log('server: ' + d); });
+  srv.stdout.setEncoding('utf8');
+  srv.stdout.on('data', (d) => {
+    out += d; let i;
+    while ((i = out.indexOf('\n')) >= 0) { const l = out.slice(0, i); out = out.slice(i + 1); if (l === 'READY') ready(true); else if (l.startsWith('JS ')) tv.evaluate(l.slice(3)).catch(() => {}); }
+  });
+  srv.on('exit', () => ready(false));
+  try {
+    if (!check('the server starts', await up)) return;
+    await tv.exposeFunction('__keep', (j) => { srv.stdin.write('KEEP ' + j + '\n'); });
+    await tv.addInitScript(() => { window.SHTVAndroid = { info: () => JSON.stringify({ ip: '127.0.0.1', port: 47321, upload: 'http://127.0.0.1:47322/', code: '0427', name: 'TV' }), keep: (j) => { window.__keep(j); } }; });
+    await tv.route('**/songs/**', (r) => {
+      const n = decodeURIComponent(new URL(r.request().url()).pathname).replace(/^.*\/songs\//, '');
+      if (n === 'index.json') return r.fulfill({ contentType: 'application/json', body: JSON.stringify(fs.readdirSync(songs).filter((f) => f.endsWith('.txt')).sort().map((f) => ({ txt: 'songs/' + encodeURIComponent(f) }))) });
+      const f = path.join(songs, n);
+      return fs.existsSync(f) ? r.fulfill({ body: fs.readFileSync(f), contentType: 'text/plain' }) : r.fulfill({ status: 404, body: '' });
+    });
+    await tv.goto(url + 'tv.html'); await tv.waitForSelector('#songs button');
+    const cafe = 'songs/' + encodeURIComponent('Café (live).txt');
+    await tv.evaluate((k) => { localStorage.setItem('tv_best_' + k, '8421'); localStorage.setItem('tv_best_songs/Two.txt', '5000'); localStorage.setItem('tv_offs_' + k, '-150'); }, cafe);
+    await tv.click('#level'); // Normal -> Hard; any change hands the lot to the app
+    const level = await tv.textContent('#level');
+
+    // ---- the guards
+    const get = async (p, o) => { const r = await fetch(BASE + p, o); return { s: r.status, t: await r.text() }; };
+    check('no code: nothing is given out', (await get('progress')).s === 403 && (await get('chart?name=Two.txt')).s === 403 && (await get('files')).s === 403);
+    const q = `code=${CODE}`;
+    const bad = ['..%2Fsecret.txt', 'Two.mp3', 'cls%2FTwo.txt', '.part-1', 'none.txt', ''];
+    fs.writeFileSync(path.join(tmp, 'secret.txt'), 'secret');
+    const got = await Promise.all(bad.map((n) => get(`chart?name=${n}&${q}`)));
+    check('only charts in the songs folder can be read', got.every((r) => r.s === 404 && !/secret/.test(r.t)), got.map((r) => r.s).join());
+    check('a backup that is far too big is refused', (await get('progress?' + q, { method: 'PUT', body: 'x'.repeat(1024 * 1024 + 1) })).s === 400);
+    const http = require('http');
+    const foreign = await new Promise((res) => http.get(BASE + 'progress?' + q, { headers: { Host: 'evil.example:47322' } }, (r) => { r.resume(); res(r.statusCode); }));
+    check('a request under another name (DNS rebinding) is refused', foreign === 403, foreign);
+
+    // ---- save, in a phone's browser
+    const p = await newPage({ viewport: { width: 412, height: 840 } });
+    await p.goto(BASE);
+    await p.click('#save'); await p.waitForSelector('#blog li');
+    check('saving without the code: says to type it', /Type the code/.test(await p.textContent('#blog')), await p.textContent('#blog'));
+    await p.fill('#code', CODE);
+    await p.waitForFunction(() => /Two/.test(document.getElementById('list').textContent));
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#save')]);
+    const file = path.join(tmp, dl.suggestedFilename()); await dl.saveAs(file);
+    check('one file, named by the day', /^singing-helper-tv-backup-\d{4}-\d\d-\d\d\.json$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+    check('... and the page says what is in it', /2 best scores, 2 charts/.test(await p.textContent('#blog')), await p.textContent('#blog'));
+    const o = JSON.parse(fs.readFileSync(file, 'utf8'));
+    check('scores, timing and settings in it', o.progress['best_' + cafe] === 8421 && o.progress['offs_' + cafe] === -150 && o.progress.level === 'hard', JSON.stringify(o.progress));
+    check('charts byte for byte, the audio only by name', Buffer.from(o.charts['Café (live).txt'], 'base64').equals(latin) && o.files.includes('Two.mp3') && !o.charts['Two.mp3']);
+    check('the page fits a phone', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+    // ---- a new TV: no songs, no scores, except one song already sung better there
+    for (const f of fs.readdirSync(songs)) fs.rmSync(path.join(songs, f));
+    await tv.evaluate(() => { localStorage.clear(); localStorage.setItem('tv_best_songs/Two.txt', '6100'); });
+    await tv.reload(); await tv.waitForSelector('#songs button');
+    check('the new TV has none of his songs', !/Café|Two/.test(await tv.textContent('#songs')));
+    await p.setInputFiles('#bfile', file);
+    await p.waitForFunction(() => /Restored|not/.test(document.getElementById('blog').textContent), null, { timeout: 15000 });
+    check('restored, and the page says so', /Restored 2 best scores and 2 charts\./.test(await p.textContent('#blog')), await p.textContent('#blog'));
+    check('... and which audio to send again', /send these again.*: Two\.mp3$/.test(await p.textContent('#blog')), await p.textContent('#blog'));
+    await tv.waitForFunction(() => /Café/.test(document.getElementById('songs').textContent) && /Two/.test(document.getElementById('songs').textContent));
+    await sleep(200);
+    const row = (t) => tv.evaluate((x) => [...document.querySelectorAll('#songs button')].find((b) => b.querySelector('.t').textContent === x).textContent, t);
+    check('the TV\'s list shows the songs with their best scores', /8,421/.test(await row('Café')), await row('Café'));
+    check('... a better score made on the new TV stays', /6,100/.test(await row('Two')), await row('Two'));
+    check('... and the settings, without a restart', (await tv.textContent('#level')) === level && /Hard/.test(level), await tv.textContent('#level'));
+    check('the chart is the same file', fs.readFileSync(path.join(songs, 'Café (live).txt')).equals(latin));
+
+    // ---- in the middle of a song: scores arrive, nothing changes under the singer
+    await tv.evaluate(() => { [...document.querySelectorAll('#songs button')].find((b) => /Amazing/.test(b.textContent)).click(); });
+    await fetch(BASE + 'progress?' + q, { method: 'PUT', body: JSON.stringify({ pitch: false, 'best_songs/Two.txt': 7000 }) });
+    await tv.waitForFunction(() => localStorage.getItem('tv_best_songs/Two.txt') === '7000');
+    check('a restore during a song leaves the song alone', await tv.evaluate(() => { const s = SHTV.state(); return s.screen === 'sing' && s.pitchOn && !s.paused; }));
+    await tv.evaluate(() => { SHTV.back(); if (SHTV.state().screen === 'sing') SHTV.back(); });
+    check('... and its settings count once back at the list', /Off/.test(await tv.textContent('#pitch')), `${await tv.evaluate(() => SHTV.state().screen)}, ${await tv.textContent('#pitch')}`);
+
+    // ---- the wrong file
+    const wrong = async (name, body, re) => { await p.setInputFiles('#bfile', { name, mimeType: 'application/json', buffer: Buffer.from(body) }); await p.waitForFunction(() => !document.getElementById('load').disabled && document.querySelector('#blog li')); const t = await p.textContent('#blog'); check(`${name}: refused in plain words`, re.test(t), t); };
+    await wrong('phone.json', '{"app":"singing-helper","format":1,"data":{}}', /phone or PC app/);
+    await wrong('photo.json', 'ÿØÿà', /not a backup/);
+    await wrong('newer.json', '{"app":"singing-helper-tv","format":2,"progress":{}}', /newer version/);
+
+    // ---- wrong codes lock the server for a while, the backup too
+    for (let i = 0; i < 5; i++) await get('files?code=9999');
+    const locked = await get('progress?' + q);
+    check('after 5 wrong codes even the right one waits', locked.s === 429, locked.t);
+  } finally {
+    srv.kill(); fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}, { ignore: /status of (400|403|429|503)/ });

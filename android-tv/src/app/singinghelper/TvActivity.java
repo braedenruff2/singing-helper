@@ -15,13 +15,10 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
-import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
@@ -43,7 +40,8 @@ import java.util.Map;
  *  - listens on UDP 47321 for the phone's pitch messages and hands each one to the page (SHTV.message), answering
  *    the phone's "hello" with the TV's name so the phone can find it;
  *  - takes songs from a browser on the home network at http://<TV>:47322/ (UltraStar .txt + audio), with the code
- *    shown on the TV, into the app's songs folder, which the page reads as songs/.
+ *    shown on the TV, into the app's songs folder, which the page reads as songs/; the same address backs up and
+ *    restores the TV's scores and charts (TvServer).
  * Both stop when the app leaves the screen.
  */
 public class TvActivity extends Activity {
@@ -57,8 +55,7 @@ public class TvActivity extends Activity {
     private volatile DatagramSocket udp;
     private long lastAck; // when the phone's pitch was last answered (TvFiles.ackDue)
     private volatile ServerSocket http;
-    private int wrongCodes;
-    private long lockedUntil;
+    private TvServer server;
     private WifiManager.MulticastLock multicast;
     private final String code = String.format(Locale.ROOT, "%04d", new SecureRandom().nextInt(10000));
 
@@ -68,6 +65,10 @@ public class TvActivity extends Activity {
         File ext = getExternalFilesDir("songs");
         songs = ext != null ? ext : new File(getFilesDir(), "songs");
         songs.mkdirs();
+        server = new TvServer(songs, code, new TvServer.Host() {
+            @Override public String ip() { return TvActivity.ip(); }
+            @Override public void page(String js) { toPage(js); }
+        });
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#0B1020"));
         setContentView(web);
@@ -252,88 +253,12 @@ public class TvActivity extends Activity {
             http = ss;
             while (alive(g)) {
                 final Socket c = ss.accept();
-                new Thread(() -> handle(c), "upload").start();
+                new Thread(() -> server.handle(c), "upload").start();
             }
         } catch (Exception ignored) {
         } finally {
             try { if (ss != null) ss.close(); } catch (Exception ignored) { } // never left listening on 47322 after its start ended
         }
-    }
-
-    private void handle(Socket c) {
-        try (Socket sock = c; InputStream in = sock.getInputStream(); OutputStream out = new BufferedOutputStream(sock.getOutputStream())) {
-            sock.setSoTimeout(30000);
-            String head = readHead(in);
-            if (head == null) return;
-            String[] lines = head.split("\r\n");
-            String[] req = lines[0].split(" ");
-            if (req.length < 2) return;
-            String method = req[0], target = req[1], route = TvFiles.route(target);
-            long len = -1;
-            String host = null;
-            for (String l : lines) {
-                String low = l.toLowerCase(Locale.ROOT);
-                if (low.startsWith("content-length:")) try { len = Long.parseLong(l.substring(15).trim()); } catch (Exception ignored) { }
-                if (low.startsWith("host:")) host = l.substring(5).trim();
-            }
-            if (!TvFiles.hostOk(host, ip())) { refuse(sock, in, out, len, 403, "{\"error\":\"Open this page by the TV's address\"}"); return; }
-            if ("GET".equals(method) && "/".equals(route)) { reply(out, 200, "text/html; charset=utf-8", UPLOAD_PAGE); return; }
-            synchronized (this) {
-                long wait = lockedUntil - System.currentTimeMillis();
-                if (wait > 0) { refuse(sock, in, out, len, 429, "{\"error\":\"Too many wrong codes: try again in " + (wait / 1000 + 1) + " s\"}"); return; }
-                String given = TvFiles.query(target, "code");
-                if (!TvFiles.isGuess(given)) { refuse(sock, in, out, len, 403, "{\"error\":\"Type the code shown on the TV\"}"); return; }
-                if (!TvFiles.codeOk(given, code)) {
-                    wrongCodes++;
-                    lockedUntil = System.currentTimeMillis() + TvFiles.lockoutMs(wrongCodes);
-                    refuse(sock, in, out, len, 403, "{\"error\":\"Wrong code: use the one on the TV\"}");
-                    return;
-                }
-                wrongCodes = 0;
-            }
-            if ("GET".equals(method) && "/list".equals(route)) { reply(out, 200, "application/json", TvFiles.index(songs.list())); return; }
-            if ("PUT".equals(method) && "/upload".equals(route)) {
-                String name = TvFiles.safeName(TvFiles.query(target, "name"));
-                if (name == null) { refuse(sock, in, out, len, 400, "{\"error\":\"Only UltraStar .txt, audio (.mp3 .m4a .ogg .opus .wav .flac .webm) and pictures\"}"); return; }
-                if (len < 0 || len > TvFiles.MAX_UPLOAD) { refuse(sock, in, out, len, 400, "{\"error\":\"Too big (200 MB at most)\"}"); return; }
-                File part = new File(songs, ".part-" + Thread.currentThread().getId());
-                boolean saved = false;
-                try {
-                    try (OutputStream f = new FileOutputStream(part)) {
-                        byte[] b = new byte[65536];
-                        long left = len;
-                        while (left > 0) {
-                            int n = in.read(b, 0, (int) Math.min(b.length, left));
-                            if (n < 0) throw new java.io.IOException("cut off");
-                            f.write(b, 0, n); left -= n;
-                        }
-                    }
-                    File dest = new File(songs, name);
-                    if (dest.exists() && !dest.delete()) { reply(out, 500, "application/json", "{\"error\":\"Couldn't replace the old file\"}"); return; }
-                    if (!part.renameTo(dest)) { reply(out, 500, "application/json", "{\"error\":\"Couldn't save\"}"); return; }
-                    saved = true;
-                } finally {
-                    if (!saved) part.delete(); // a cut-off upload leaves nothing behind
-                }
-                reply(out, 200, "application/json", "{\"ok\":true,\"name\":" + Assets.quote(name) + "}");
-                toPage("window.SHTV&&SHTV.songsChanged&&SHTV.songsChanged()");
-                return;
-            }
-            reply(out, 404, "text/plain", "Not found");
-        } catch (Exception ignored) { }
-    }
-
-    /** An error answer before the upload was read: answer, then read (and drop) a little of the rest so the browser
-     *  gets the message instead of a reset connection. */
-    private static void refuse(Socket sock, InputStream in, OutputStream out, long len, int status, String json) throws java.io.IOException {
-        reply(out, status, "application/json", json);
-        try {
-            sock.shutdownOutput();
-            sock.setSoTimeout(2000);
-            long left = len < 0 ? 0 : Math.min(len, 8L * 1024 * 1024);
-            byte[] b = new byte[65536];
-            while (left > 0) { int n = in.read(b, 0, (int) Math.min(b.length, left)); if (n < 0) break; left -= n; }
-        } catch (Exception ignored) { }
     }
 
     /** A song file from a point on, cut off after `left` bytes (for Range requests). */
@@ -349,46 +274,15 @@ public class TvActivity extends Activity {
         }
     }
 
-    private static String readHead(InputStream in) throws java.io.IOException {
-        StringBuilder b = new StringBuilder();
-        int c, n = 0;
-        while ((c = in.read()) >= 0) {
-            b.append((char) c);
-            if (++n > 16384) return null;
-            int L = b.length();
-            if (L >= 4 && b.charAt(L - 4) == '\r' && b.charAt(L - 3) == '\n' && b.charAt(L - 2) == '\r' && b.charAt(L - 1) == '\n') return b.substring(0, L - 4);
-        }
-        return null;
-    }
-
-    private static void reply(OutputStream out, int status, String type, String body) throws java.io.IOException {
-        byte[] b = body.getBytes(StandardCharsets.UTF_8);
-        String h = "HTTP/1.1 " + status + (status == 200 ? " OK" : " Error") + "\r\nContent-Type: " + type + "\r\nContent-Length: " + b.length + "\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n";
-        out.write(h.getBytes(StandardCharsets.UTF_8)); out.write(b); out.flush();
-    }
-
     class Bridge {
         /** For the page: where the phone and the PC find this TV, and the code for adding songs. */
         @JavascriptInterface public String info() {
             String ip = ip();
             return "{\"ip\":" + Assets.quote(ip) + ",\"port\":" + TvFiles.PITCH_PORT + ",\"upload\":" + Assets.quote(ip.isEmpty() ? "" : "http://" + ip + ":" + TvFiles.UPLOAD_PORT + "/") + ",\"code\":" + Assets.quote(code) + ",\"name\":" + Assets.quote(Build.MODEL) + "}";
         }
+            /** The page's best scores, timing per song and settings (each time they change), for the backup page. */
+        @JavascriptInterface public void keep(String json) {
+            if (json != null && json.length() <= TvServer.MAX_PROGRESS / 4) server.progress = json;
+        }
     }
-
-    /** The page a PC browser gets at http://<TV>:47322/: pick files, type the code from the TV, send. */
-    static final String UPLOAD_PAGE = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-        + "<title>Add songs to the TV</title><style>body{font:16px system-ui,sans-serif;max-width:40em;margin:2em auto;padding:0 1em;background:#0b1020;color:#f4f6ff}"
-        + "input,button{font:inherit;padding:.4em .7em;margin:.3em 0}button{background:#7c8cff;color:#fff;border:0;border-radius:.4em}li{margin:.2em 0}.no{color:#f87171}.ok{color:#34d399}</style></head><body>"
-        + "<h1>Add songs to Singing Helper TV</h1><p>Pick an UltraStar chart (.txt) and its audio file (the name in the chart's #MP3 line), "
-        + "only from songs you own. They appear in the TV's song list straight away.</p>"
-        + "<p><label>Code on the TV: <input id=code inputmode=numeric size=6 autocomplete=off></label></p>"
-        + "<p><input id=files type=file multiple accept='.txt,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac,.webm,.jpg,.jpeg,.png'></p>"
-        + "<p><button id=send>Send to the TV</button></p><ul id=log></ul><h2>On the TV</h2><ul id=list><li>Type the code to see them.</li></ul>"
-        + "<script>const $=id=>document.getElementById(id);const log=(t,ok)=>{const li=document.createElement('li');li.textContent=t;li.className=ok?'ok':'no';$('log').appendChild(li)};"
-        + "async function list(){const r=await fetch('list?code='+encodeURIComponent($('code').value));if(!r.ok)return;const a=await r.json();"
-        + "$('list').innerHTML='';for(const s of a){const li=document.createElement('li');li.textContent=decodeURIComponent(s.txt.replace(/^songs\\//,''));$('list').appendChild(li)}}"
-        + "$('code').oninput=()=>{if($('code').value.length===4)list()};"
-        + "$('send').onclick=async()=>{const c=await fetch('list?code='+encodeURIComponent($('code').value));if(!c.ok){let m='Wrong code';try{m=(await c.json()).error}catch(e){}log(m,false);return}"
-        + "for(const f of $('files').files){try{const r=await fetch('upload?name='+encodeURIComponent(f.name)+'&code='+encodeURIComponent($('code').value),{method:'PUT',body:f});"
-        + "const j=await r.json();log(r.ok?'Sent '+j.name:f.name+': '+j.error,r.ok)}catch(e){log(f.name+': '+e.message,false)}}list()};</script></body></html>";
 }

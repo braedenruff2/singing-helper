@@ -23,6 +23,8 @@ public class TvFilesTest {
             "[{\"txt\":\"songs/a%20song.txt\"},{\"txt\":\"songs/B.txt\"}]".equals(TvFiles.index(new String[]{"B.txt", "song.mp3", "a song.txt", ".part-3", "x.apk"})));
         check("index of an empty or missing folder", "[]".equals(TvFiles.index(new String[0])) && "[]".equals(TvFiles.index(null)));
         check("a file stored under an unsafe name isn't listed", "[]".equals(TvFiles.index(new String[]{"a:b.txt"})));
+        check("every song file by name for the backup, none of ours or odd ones", "[\"B.txt\",\"a \u00F1.mp3\"]".equals(TvFiles.names(new String[]{"a \u00F1.mp3", ".part-3", "B.txt", "x.apk", "a:b.txt"})) && "[]".equals(TvFiles.names(null)));
+        check("only a chart's own name is a chart (no folders, no audio)", TvFiles.isChart("a b.TXT") && !TvFiles.isChart("../a.txt") && !TvFiles.isChart("x/a.txt") && !TvFiles.isChart("a.mp3") && !TvFiles.isChart(null) && !TvFiles.isChart(".part.txt"));
         check("query values decoded", "a b.txt".equals(TvFiles.query("/upload?name=a%20b.txt&code=1234", "name")) && "1234".equals(TvFiles.query("/upload?name=x&code=1234", "code"))
             && TvFiles.query("/upload", "code") == null && TvFiles.query("/upload?x=1", "code") == null && "".equals(TvFiles.query("/u?code", "code")) && TvFiles.query(null, "a") == null);
         check("route without the query", "/upload".equals(TvFiles.route("/upload?x=1")) && "/".equals(TvFiles.route("/")) && "".equals(TvFiles.route(null)));
