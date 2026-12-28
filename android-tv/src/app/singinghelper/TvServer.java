@@ -67,7 +67,8 @@ final class TvServer {
             if ("GET".equals(method) && "/chart".equals(route)) {
                 String name = TvFiles.query(target, "name");
                 File f = TvFiles.isChart(name) ? new File(songs, name) : null;
-                if (f == null || !f.isFile() || f.length() > MAX_PROGRESS) { reply(out, 404, "application/json", "{\"error\":\"No such chart\"}"); return; }
+                if (f == null || !f.isFile()) { reply(out, 404, "application/json", "{\"error\":\"No such chart\"}"); return; }
+                if (f.length() > MAX_PROGRESS) { reply(out, 400, "application/json", "{\"error\":\"too big for a chart\"}"); return; }
                 byte[] b;
                 try (InputStream fi = new FileInputStream(f)) { b = readAll(fi, f.length()); }
                 reply(out, 200, "application/octet-stream", b); // as it is in the file: charts come in several encodings
@@ -185,7 +186,8 @@ final class TvServer {
         + "const plural=(n,w)=>n+' '+w+(n===1?'':'s');const scores=p=>Object.keys(p).filter(k=>k.startsWith('best_')).length;"
         + "const busy=async(f)=>{$('blog').innerHTML='';$('save').disabled=$('load').disabled=true;try{await f()}catch(e){log(e.message,false,'blog')}$('save').disabled=$('load').disabled=false};"
         + "$('save').onclick=()=>busy(async()=>{const progress=await(await ask('progress')).json(),files=await(await ask('files')).json(),charts={};"
-        + "for(const n of files.filter(n=>/\\.txt$/i.test(n))){const b=new Uint8Array(await(await ask('chart?name='+encodeURIComponent(n))).arrayBuffer());let t='';for(const c of b)t+=String.fromCharCode(c);charts[n]=btoa(t)}"
+        + "for(const n of files.filter(n=>/\\.txt$/i.test(n))){try{const b=new Uint8Array(await(await ask('chart?name='+encodeURIComponent(n))).arrayBuffer());let t='';for(const c of b)t+=String.fromCharCode(c);charts[n]=btoa(t)}"
+        + "catch(e){log('Not in the backup: '+n+' ('+e.message+')',false,'blog')}}"
         + "const d=new Date(),z=n=>String(n).padStart(2,'0'),a=document.createElement('a');"
         + "a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'singing-helper-tv',format:1,at:d.toISOString(),progress,charts,files})],{type:'application/json'}));"
         + "a.download='singing-helper-tv-backup-'+d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);"
