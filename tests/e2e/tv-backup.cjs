@@ -20,6 +20,7 @@ test('tv-backup', async ({ url, newPage, check, sleep }) => {
   fs.writeFileSync(path.join(songs, 'Café (live).txt'), latin);
   fs.writeFileSync(path.join(songs, 'Two.txt'), chart('Two', 'do'));
   fs.writeFileSync(path.join(songs, 'Two.mp3'), 'not really audio');
+  fs.writeFileSync(path.join(songs, 'Huge.txt'), 'x'.repeat(1024 * 1024 + 1)); // not a chart at all: mustn't stop the backup
 
   // the TV: tv.html with the app's bridge; what the server wants to run in it is run in it
   const tv = await newPage({ viewport: { width: 960, height: 540 } });
@@ -73,6 +74,7 @@ test('tv-backup', async ({ url, newPage, check, sleep }) => {
     check('one file, named by the day', /^singing-helper-tv-backup-\d{4}-\d\d-\d\d\.json$/.test(dl.suggestedFilename()), dl.suggestedFilename());
     check('... and the page says what is in it', /2 best scores, 2 charts/.test(await p.textContent('#blog')), await p.textContent('#blog'));
     const o = JSON.parse(fs.readFileSync(file, 'utf8'));
+    check('... and which file could not go in, without losing the rest', /Not in the backup: Huge\.txt \(too big for a chart\)/.test(await p.textContent('#blog')), await p.textContent('#blog'));
     check('scores, timing and settings in it', o.progress['best_' + cafe] === 8421 && o.progress['offs_' + cafe] === -150 && o.progress.level === 'hard', JSON.stringify(o.progress));
     check('charts byte for byte, the audio only by name', Buffer.from(o.charts['Café (live).txt'], 'base64').equals(latin) && o.files.includes('Two.mp3') && !o.charts['Two.mp3']);
     check('the page fits a phone', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
