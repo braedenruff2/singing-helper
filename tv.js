@@ -6,14 +6,16 @@
 // Songs: songs/index.json next to this page ([{"txt": "songs/x.txt", "audio": "songs/x.mp3"}]; "audio" defaults to
 // the chart's #MP3 next to it), then the built-in songs and carols (karaoke.js builtinSongs: no audio, the TV plays their melody)
 // and three warm-ups from examples/ (no audio; they run on a clock).
-import { parseUltraStar, Scorer, LEVELS, foldTo, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset, builtinSongs, isCarol } from './karaoke.js';
+import { parseUltraStar, Scorer, LEVELS, foldTo, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset, builtinSongs, isCarol, tvProgress, restoreTvProgress } from './karaoke.js';
 import { decodeText } from './lyrics.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
   get(k, d) { try { const v = localStorage.getItem('tv_' + k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
-  set(k, v) { try { localStorage.setItem('tv_' + k, JSON.stringify(v)); } catch (_) { /* storage off: keep going */ } },
+  set(k, v) { try { localStorage.setItem('tv_' + k, JSON.stringify(v)); } catch (_) { /* storage off: keep going */ } keep(); },
 };
+// the TV app holds a copy of the scores and settings for its "Back up this TV" page
+function keep() { try { if (window.SHTVAndroid && window.SHTVAndroid.keep) window.SHTVAndroid.keep(JSON.stringify(tvProgress(localStorage))); } catch (_) { /* storage off, or an older app */ } }
 const WARMUPS = ['examples/warmup-scale.txt', 'examples/arpeggios.txt', 'examples/sustain.txt'];
 const LAGS = [0, 40, 80, 120, 160, 200, 250, 300, 400, 500];
 const NATIVE = window.SHTVAndroid || null;
@@ -55,6 +57,14 @@ window.SHTV = {
   },
   // the TV app: songs were added from a PC; something went wrong listening for the phone
   songsChanged() { if (S.screen === 'library') loadLibrary().then(() => { if (S.screen === 'library') show('library'); }); else S.reload = true; },
+  // "Restore a backup" on the TV's address page: the scores, timing and settings from the file (checked in karaoke.js)
+  restore(text) {
+    const n = restoreTvProgress(localStorage, safeJson(text));
+    keep();
+    S.resettle = true; // the settings change when no song is on (not under the singer)
+    if (S.screen === 'library') { settle(); const i = document.activeElement && document.activeElement.dataset.i; drawLibrary(); const b = i != null && document.querySelector('#songs button[data-i="' + i + '"]'); if (b) b.focus(); }
+    return n;
+  },
   problem(text) { S.problem = text ? String(text) : null; status(); },
   // the TV app is leaving the screen (Home, another app): pause the song
   hide() { if (S.screen === 'sing' && !S.paused) togglePause(); },
@@ -100,7 +110,7 @@ function status() {
   // while choosing a song: what the phone hears right now, to check the mic before singing
   const hearing = live && S.heard && performance.now() - S.heard.at < 400 ? ' · hearing ' + noteName(hzToMidi(S.heard.hz)) : '';
   const add = $('add');
-  add.textContent = info && info.upload ? 'Add songs: on a PC on the same Wi-Fi, open ' + info.upload + ' and type the code ' + info.code + '.' : '';
+  add.textContent = info && info.upload ? 'Add songs or back up scores: on this Wi-Fi, open ' + info.upload + ' and type the code ' + info.code + '.' : '';
   if (S.problem) el.textContent = S.problem;
   else if (live) el.textContent = 'Phone mic connected' + (S.phone && S.phone !== 'phone' ? ' (' + S.phone + ')' : '') + hearing;
   else if (S.helloAt && performance.now() - S.helloAt < 15000) el.textContent = 'Phone found' + (S.phone && S.phone !== 'phone' ? ' (' + S.phone + ')' : '') + ': on the phone, tick “Send my pitch to the TV”';
@@ -356,7 +366,13 @@ audio.onended = () => {
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.screen === 'sing' && !S.paused) togglePause(); });
 $('again').onclick = () => start(S.song);
 // (songs added meanwhile: the list reloads, and shows again only if he is still on it, not over a song he just started)
-function toLibrary() { if (S.reload) { S.reload = false; loadLibrary().then(() => { if (S.screen === 'library') show('library'); }); } drawLibrary(); show('library'); }
+function settle() {
+  if (!S.resettle) return;
+  S.resettle = false;
+  S.pitchOn = store.get('pitch', true); S.melOn = store.get('melody', true); S.level = store.get('level', 'normal'); S.lag = store.get('lag', 120);
+  document.body.classList.toggle('pitch-off', !S.pitchOn);
+}
+function toLibrary() { settle(); if (S.reload) { S.reload = false; loadLibrary().then(() => { if (S.screen === 'library') show('library'); }); } drawLibrary(); show('library'); }
 $('back').onclick = toLibrary;
 function back() {
   if (S.screen === 'sing') { stopSong(); toLibrary(); return true; }
@@ -480,4 +496,5 @@ function roundRect(x0, y0, w, h, rad) {
 requestAnimationFrame(frame);
 
 controls();
+keep();
 loadLibrary().then(() => show('library'));

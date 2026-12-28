@@ -62,6 +62,18 @@ final class TvFiles {
         return b.append(']').toString();
     }
 
+    static boolean isChart(String name) { return name != null && name.equals(safeName(name)) && name.toLowerCase(Locale.ROOT).endsWith(".txt"); }
+
+    /** Every song file in the folder (charts, audio, pictures) by its own name, for the backup page. */
+    static String names(String[] names) {
+        List<String> a = new ArrayList<>();
+        if (names != null) for (String n : names) if (n != null && n.equals(safeName(n))) a.add(n);
+        java.util.Collections.sort(a);
+        StringBuilder b = new StringBuilder("[");
+        for (int i = 0; i < a.size(); i++) b.append(i > 0 ? "," : "").append(Assets.quote(a.get(i)));
+        return b.append(']').toString();
+    }
+
     static String enc(String s) {
         try { return URLEncoder.encode(s, "UTF-8").replace("+", "%20"); } catch (Exception e) { return s; }
     }

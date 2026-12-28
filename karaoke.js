@@ -272,6 +272,41 @@ export function duetLines(text, chart) {
   return all.sort((a, b) => a.t - b.t || a.part - b.part);
 }
 
+// ---- The TV's own progress, for "Back up this TV" (TvServer.java's page) ----------------------------------------
+// Best score and timing per song, and the settings, out of the TV page's storage (keys "tv_...") as one plain object;
+// and back in: a best score only ever goes up, timing and settings become the backup's, anything odd is left out.
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const PROGRESS = {
+  pitch: (v) => typeof v === 'boolean', melody: (v) => typeof v === 'boolean', level: (v) => typeof v === 'string' && own(LEVELS, v),
+  lag: (v) => Number.isFinite(v) && v >= 0 && v <= 500,
+};
+function okProgress(k, v) {
+  if (k.length > 600) return false;
+  if (k.startsWith('best_')) return Number.isInteger(v) && v >= 0 && v <= 10000;
+  if (k.startsWith('offs_')) return Number.isFinite(v) && Math.abs(v) <= OFFSET_MAX;
+  return own(PROGRESS, k) && PROGRESS[k](v);
+}
+export function tvProgress(storage) {
+  const out = {};
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (!key.startsWith('tv_')) continue;
+    let v; try { v = JSON.parse(storage.getItem(key)); } catch (_) { continue; }
+    if (okProgress(key.slice(3), v)) out[key.slice(3)] = v;
+  }
+  return out;
+}
+export function restoreTvProgress(storage, given) {
+  if (!given || typeof given !== 'object' || Array.isArray(given)) return 0;
+  const now = tvProgress(storage);
+  let n = 0;
+  for (const [k, v] of Object.entries(given)) {
+    if (!okProgress(k, v) || (k.startsWith('best_') && now[k] >= v)) continue;
+    try { storage.setItem('tv_' + k, JSON.stringify(v)); n++; } catch (_) { break; } // storage full: what fitted stays
+  }
+  return n;
+}
+
 // ---- Phone -> TV messages -----------------------------------------------------------------------------------
 // One small JSON text per message (UDP datagram to the TV app, port 47321). The phone sends a pitch about 50 times a
 // second while pitch mode is on: {"v":1,"type":"pitch","seq":n,"hz":220.5,"conf":0.92,"ms":123456} (hz 0 = not singing).

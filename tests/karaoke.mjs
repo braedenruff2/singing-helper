@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from 'fs';
 import {
   readUltraStar, writeUltraStar, headValue, setHead, chartToUltraStar, parseUltraStar, shiftChart, nextOffset,
-  Scorer, LEVELS, foldTo, hzToMidi, rating, lyricView, duetLines, estimateLag, encodePitch, decodeMessage, newer, PORT, uploadName,
+  Scorer, LEVELS, foldTo, hzToMidi, rating, lyricView, duetLines, estimateLag, encodePitch, decodeMessage, newer, PORT, uploadName, tvProgress, restoreTvProgress,
 } from '../karaoke.js';
 
 let fails = 0;
@@ -271,6 +271,22 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   check('in a browser (not the TV app) the name is used as it is', uploadName('Song 🎤.mp3', false) === 'Song 🎤.mp3');
   // a Mac / phone file name with "e" + combining accent is the same file as the chart's "é"
   check('a decomposed accent matches the chart\'s name', uploadName('Beyonce\u0301 - Halo.mp3') === 'Beyoncé - Halo.mp3' && uploadName('Beyonce\u0301.mp3', false) === 'Beyoncé.mp3', uploadName('Beyonce\u0301 - Halo.mp3'));
+}
+// ---- the TV's scores and settings out of its storage and back ("Back up this TV")
+{
+  const mem = (o) => { const m = new Map(Object.entries(o)); return { get length() { return m.size; }, key: (i) => [...m.keys()][i], getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), all: () => Object.fromEntries(m) }; };
+  const tv = mem({ 'tv_best_songs/a%20b.txt': '8123', 'tv_offs_songs/a%20b.txt': '-150', tv_pitch: 'false', tv_level: '"hard"', tv_lag: '160', tv_ip: '192.168.1.50', sp_refresh: '"secret"', tv_odd: '1', 'tv_best_x': '"9"', tv_melody: '{bad' });
+  const p = tvProgress(tv);
+  check('TV progress: scores, timing and settings, nothing else', JSON.stringify(p) === '{"best_songs/a%20b.txt":8123,"offs_songs/a%20b.txt":-150,"pitch":false,"level":"hard","lag":160}', JSON.stringify(p));
+  const empty = mem({});
+  check('restored on an empty TV: the same again', restoreTvProgress(empty, p) === 5 && JSON.stringify(tvProgress(empty)) === JSON.stringify(p));
+  const used = mem({ 'tv_best_songs/a%20b.txt': '9000', tv_best_other: '10' });
+  restoreTvProgress(used, p);
+  check('a better score on the TV stays, other songs keep theirs', used.getItem('tv_best_songs/a%20b.txt') === '9000' && used.getItem('tv_best_other') === '10' && used.getItem('tv_level') === '"hard"');
+  const odd = mem({});
+  restoreTvProgress(odd, JSON.parse('{"best_a":10001,"best_b":-1,"best_c":"5","best_d":1.5,"offs_a":99999,"level":"constructor","lag":-5,"pitch":1,"constructor":true,"__proto__":true,"ip":"8.8.8.8"}'));
+  check('odd values and unknown keys are left out', Object.keys(odd.all()).length === 0, JSON.stringify(odd.all()));
+  check('not a backup at all: nothing happens', [null, [], 'x', 5].every((x) => restoreTvProgress(odd, x) === 0));
 }
 console.log(fails ? `${fails} karaoke unit test(s) FAILED` : 'karaoke unit tests passed');
 process.exitCode = fails ? 1 : 0;
