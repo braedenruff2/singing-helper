@@ -60,7 +60,8 @@ async function tokenRequest(params) {
     throw new Error(j.error_description || j.error || 'token error');
   }
   LS.setItem('sp_access', j.access_token);
-  LS.setItem('sp_expires', String(Date.now() + (j.expires_in - 60) * 1000));
+  const ttl = Number(j.expires_in);
+  LS.setItem('sp_expires', String(Date.now() + Math.max(0, (Number.isFinite(ttl) && ttl > 0 ? ttl : 3600) - 60) * 1000));
   if (j.refresh_token) LS.setItem('sp_refresh', j.refresh_token);
 }
 
@@ -122,10 +123,10 @@ export async function nowPlaying(retried = false) {
   }
   if (!r.ok) throw new Error('Spotify ' + r.status);
   const j = await r.json();
-  if (!j.item) return null;
+  if (!j || !j.item || !Array.isArray(j.item.artists)) return null;
   return {
     // local files have no id (null): use their uri, so two local songs aren't "the same song"
-    id: j.item.id || j.item.uri || ('local:' + j.item.name + '|' + (j.item.artists || []).map((a) => a.name).join(', ')),
+    id: j.item.id || j.item.uri || ('local:' + j.item.name + '|' + j.item.artists.map((a) => a.name).join(', ')),
     name: j.item.name,
     artist: j.item.artists.map((a) => a.name).join(', '),
     firstArtist: j.item.artists[0] && j.item.artists[0].name,
@@ -139,11 +140,15 @@ export async function nowPlaying(retried = false) {
 }
 
 // Jump playback to `ms` (needs Premium + the modify scope; reconnect if you logged in before it was added).
-export async function seek(ms) {
+export async function seek(ms, retried = false) {
   const tok = await accessToken();
   const r = await fetchT('https://api.spotify.com/v1/me/player/seek?position_ms=' + Math.max(0, Math.round(ms)), {
     method: 'PUT', headers: { Authorization: 'Bearer ' + tok },
   }, 5000);
+  if (r.status === 401 && !retried) {
+    LS.setItem('sp_expires', '0');
+    return seek(ms, true);
+  }
   if (r.status === 429) { // too many requests: the loop waits and tries again (polling pauses too)
     const e = new Error('Spotify asked us to slow down; trying again shortly.');
     e.retryAfterMs = Math.min(60, Math.max(2, +r.headers.get('Retry-After') || 5)) * 1000;
