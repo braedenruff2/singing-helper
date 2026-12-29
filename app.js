@@ -1,6 +1,6 @@
 import * as sp from './spotify.js';
 import { fetchSyncedLyrics, parseUltraStar, decodeText } from './lyrics.js';
-import { encodePitch, duetLines, builtinSongs, isCarol } from './karaoke.js';
+import { encodePitch, duetLines, foldNear, builtinSongs, isCarol } from './karaoke.js';
 import { melodyPitch, resetMelody } from './melody.js';
 import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
 import { makeBackup, backupName, readBackup, restoreBackup } from './backup.js';
@@ -213,7 +213,8 @@ function onPitch(r) {
   state.smoothMidi = midi;
   state.pitch = { midi, f: r.f, conf: r.conf };
   const song = songPos();
-  state.trace.push({ song, wall: now, midi, tgt: songTarget(song) });
+  const tgt = songTarget(song);
+  state.trace.push({ song, wall: now, midi, tgt, by: tgt == null ? byNotes(midi, song) : null });
   while (state.trace.length && now - state.trace[0].wall > PAST_MS + 500) state.trace.shift();
   if (song != null && state.chart && !songPaused()) scoreFrame(song, midi); // paused: humming or talking isn't scored
 }
@@ -859,6 +860,9 @@ function fold(midi, target) {
   return midi - 12 * Math.round((midi - target) / 12);
 }
 
+// ... and between the chart's notes, into the octave that suits the notes around it (null: no notes near)
+function byNotes(midi, song) { return foldOn && state.chart && song != null ? foldNear(midi, song, state.chart.notes) : null; }
+
 function scoreFrame(song, midi) {
   const k = noteIndexAt(song);
   const n = state.chart.notes[k];
@@ -910,7 +914,8 @@ function frame() {
     lo = Math.min(...visible.map((n) => n.midi)) - 3; hi = Math.max(...visible.map((n) => n.midi)) + 3;
     // keep your own pitch dot on screen when you're a few notes off (it's folded to within 6 semitones)
     if (state.pitch) {
-      const tg = songTarget(song), m = tg != null && foldOn ? fold(state.pitch.midi, tg) : state.pitch.midi;
+      const tg = songTarget(song), by = tg == null ? byNotes(state.pitch.midi, song) : null;
+      const m = tg != null ? fold(state.pitch.midi, tg) : by != null ? by : state.pitch.midi;
       if (Math.abs(m - (lo + hi) / 2) < 24) { lo = Math.min(lo, m - 2); hi = Math.max(hi, m + 2); }
     }
   } else if (state.pitch || state.ref.pitch) {
@@ -965,7 +970,7 @@ function frame() {
   const now = performance.now();
   g.lineWidth = 3; g.lineJoin = 'round'; g.lineCap = 'round';
   const centre = (viewLo + viewHi) / 2;
-  const place = (midi, tgt) => (tgt != null ? fold(midi, tgt) : foldOn && visible.length ? fold(midi, centre) : midi);
+  const place = (midi, tgt, by) => (tgt != null ? fold(midi, tgt) : foldOn && by != null ? by : foldOn && visible.length ? fold(midi, centre) : midi);
   // live song pitch (from the shared tab), drawn under your own trace
   g.strokeStyle = 'rgba(165,180,252,0.8)'; g.lineWidth = 5;
   let rp = null;
@@ -981,7 +986,7 @@ function frame() {
   let prev = null;
   for (const p of state.trace) {
     const x = nowX - (now - p.wall) * pxPerMs;
-    const yy = y(place(p.midi, p.tgt));
+    const yy = y(place(p.midi, p.tgt, p.by));
     const on = p.tgt != null && Math.abs(fold(p.midi, p.tgt) - p.tgt) < 0.5;
     if (prev && p.wall - prev.wall < 60 && Math.abs(yy - prev.y) < rowH * 4 && p.tgt === prev.tgt) {
       g.strokeStyle = on ? '#dcfce7' : '#f472b6';
@@ -991,7 +996,7 @@ function frame() {
   }
   if (state.pitch) {
     const tgt = songTarget(song);
-    g.fillStyle = '#f472b6'; g.beginPath(); g.arc(nowX, y(place(state.pitch.midi, tgt)), 7, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#f472b6'; g.beginPath(); g.arc(nowX, y(place(state.pitch.midi, tgt, tgt == null ? byNotes(state.pitch.midi, song) : null)), 7, 0, Math.PI * 2); g.fill();
   }
 
   drawReadout(song);

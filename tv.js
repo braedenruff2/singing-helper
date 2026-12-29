@@ -6,7 +6,7 @@
 // Songs: songs/index.json next to this page ([{"txt": "songs/x.txt", "audio": "songs/x.mp3"}]; "audio" defaults to
 // the chart's #MP3 next to it), then the built-in songs and carols (karaoke.js builtinSongs: no audio, the TV plays their melody)
 // and three warm-ups from examples/ (no audio; they run on a clock).
-import { parseUltraStar, Scorer, LEVELS, foldTo, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset, builtinSongs, isCarol, tvProgress, restoreTvProgress } from './karaoke.js';
+import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset, builtinSongs, isCarol, tvProgress, restoreTvProgress } from './karaoke.js';
 import { decodeText } from './lyrics.js';
 
 const $ = (id) => document.getElementById(id);
@@ -455,13 +455,22 @@ function frame() {
   $('progress').firstElementChild.style.width = Math.max(0, Math.min(100, (t / total) * 100)).toFixed(1) + '%';
   if (S.pitchOn) { $('score').textContent = S.scorer.points.toLocaleString(); bars(t); }
 }
+// A sung pitch in the octave it's drawn in: the note due then, else the notes around it, else the middle of the bars.
+function placed(p, k = S.scorer.noteAt(p.t)) {
+  if (k >= 0) return foldTo(p.midi, S.chart.notes[k].midi);
+  const m = foldNear(p.midi, p.t, S.chart.notes);
+  return m != null ? m : foldTo(p.midi, (lo + hi) / 2);
+}
 function bars(t) {
   const W = cv.width, H = cv.height;
   g.clearRect(0, 0, W, H);
   const from = t - BEFORE, to = t + AFTER;
   const vis = S.chart.notes.filter((n) => n.t + n.dur >= from && n.t <= to && !n.listen);
   if (vis.length) {
-    const vlo = Math.min(...vis.map((n) => n.midi)) - 3, vhi = Math.max(...vis.map((n) => n.midi)) + 3;
+    let vlo = Math.min(...vis.map((n) => n.midi)) - 3, vhi = Math.max(...vis.map((n) => n.midi)) + 3;
+    // a wrong note outside the bars stays on the screen (the page does the same)
+    const p = S.trail[S.trail.length - 1];
+    if (p && p.midi != null && p.t >= from) { const m = placed(p); vlo = Math.min(vlo, m - 2); vhi = Math.max(vhi, m + 2); }
     lo += (Math.min(vlo, vhi - 12) - lo) * 0.05; hi += (Math.max(vhi, vlo + 12) - hi) * 0.05;
   }
   const x = (ms) => ((ms - from) / (to - from)) * W;
@@ -480,8 +489,8 @@ function bars(t) {
   const r = Math.max(3, bh * 0.28);
   for (const p of S.trail) {
     if (p.midi == null || p.t < from || p.t > t + 100) continue;
-    const k = S.scorer.noteAt(p.t), target = k >= 0 ? S.chart.notes[k].midi : (lo + hi) / 2;
-    const m = foldTo(p.midi, target);
+    const k = S.scorer.noteAt(p.t), target = k >= 0 ? S.chart.notes[k].midi : null;
+    const m = placed(p, k);
     const on = k >= 0 && (S.chart.notes[k].rap || Math.abs(m - target) <= (LEVELS[S.level] || 0.75));
     g.fillStyle = on ? '#ffffff' : '#f87171';
     g.beginPath(); g.arc(x(p.t), y(m), r, 0, Math.PI * 2); g.fill();

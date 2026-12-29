@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from 'fs';
 import {
   readUltraStar, writeUltraStar, headValue, setHead, chartToUltraStar, parseUltraStar, shiftChart, nextOffset,
-  Scorer, LEVELS, foldTo, hzToMidi, rating, lyricView, duetLines, estimateLag, encodePitch, decodeMessage, newer, PORT, uploadName, tvProgress, restoreTvProgress,
+  Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, estimateLag, encodePitch, decodeMessage, newer, PORT, uploadName, tvProgress, restoreTvProgress,
 } from '../karaoke.js';
 
 let fails = 0;
@@ -55,6 +55,15 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
 // ---- scoring
 {
   check('foldTo moves a pitch into the target octave', foldTo(48, 60) === 60 && foldTo(73, 60) === 61 && foldTo(66, 60) === 54);
+  {
+    // between notes: C4 to 1300, E5 from 2100; a freestyle C2 between them isn't drawn; a listen note counts
+    const ns = [{ t: 500, dur: 800, midi: 60 }, { t: 1500, dur: 200, midi: 36, free: true }, { t: 2100, dur: 800, midi: 76 }];
+    check('foldNear: held past its end or begun early, in any octave, stays by its own note', [36, 48, 60, 72].every((m) => foldNear(m, 1400, ns) === 60 && foldNear(m, 2050, ns) === 60) && [52, 64, 76, 88].every((m) => foldNear(m, 1350, ns) === 76 && foldNear(m, 2000, ns) === 76));
+    check('foldNear: before the first note and after the last', foldNear(48, 100, ns) === 60 && foldNear(64, 3000, ns) === 76);
+    check('foldNear: no notes near, or none at all: null', foldNear(60, 9000, ns) === null && foldNear(60, 0, []) === null && foldNear(60, 0, [ns[1]]) === null);
+    check('foldNear: the same note on both sides, an octave apart: the closer one in time', foldNear(48, 1100, [{ t: 0, dur: 1000, midi: 60 }, { t: 2000, dur: 500, midi: 72 }]) === 60 && foldNear(48, 1900, [{ t: 0, dur: 1000, midi: 60 }, { t: 2000, dur: 500, midi: 72 }]) === 72);
+    check('foldNear: during a note to listen to, by that note', foldNear(65, 500, [{ t: 0, dur: 1000, midi: 60, listen: true, free: true }, { t: 1200, dur: 1000, midi: 77 }]) === 65);
+  }
   check('hzToMidi(440) = 69, 261.63 Hz ~ 60', hzToMidi(440) === 69 && Math.abs(hzToMidi(261.63) - 60) < 0.01);
   const chart = { notes: [{ t: 1000, dur: 1000, midi: 60 }, { t: 2000, dur: 1000, midi: 64, golden: true }, { t: 3000, dur: 500, midi: 62, free: true }] };
   // a frame's pitch is what was sung in the time since the frame before (t - step, t], so a note ending at 2000 is still

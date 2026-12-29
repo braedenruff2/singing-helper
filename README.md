@@ -297,6 +297,10 @@ From how the project was built:
 
 ## Changes by the autopilot
 
+- **29 Dec 2026 (pitch dots between notes; tests e2e `voice-octave`, `karaoke`)**: a note held a little past its end, or
+  begun a little early, is drawn by its own bar on the TV and on the page (`foldNear` in karaoke.js). Before, with no
+  note due, the pitch was moved to the octave nearest the middle of the screen, so the dot could jump an octave at the
+  end of a low or high note, whatever the voice. On the TV a wrong note outside the bars now stays on the screen.
 - **26 Dec 2026 (chart maker, first run with the real models; tests `chart-parity`, `test_make_chart`, `test_server`,
   optional `real-chart.py`)**: a note sung again on the same pitch ("la la la") is now its own note (`split_repeats`:
   the voice dips 8 dB or more and comes back). `make_chart.py` got the lyric rules the page has had since 23 Dec: a
