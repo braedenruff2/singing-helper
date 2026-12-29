@@ -16,6 +16,8 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
     if (sp.mode === 'gap') return r.fulfill({ status: 204, body: '' });
     if (sp.mode === '401once') { sp.mode = 'play'; return r.fulfill({ status: 401, json: { error: { status: 401 } } }); }
     if (sp.mode === '429') { sp.after429++; return r.fulfill({ status: 429, headers: { 'Retry-After': '4' }, json: {} }); }
+    if (sp.mode === 'episode') return r.fulfill({ json: { is_playing: true, progress_ms: 5000, item: { type: 'episode', id: 'ep1', name: 'Podcast Ep', duration_ms: 1800000 } } });
+    if (sp.mode === 'noartists') return r.fulfill({ json: { is_playing: true, progress_ms: 2000, item: { type: 'track', id: 'trkNoArt', name: 'No Artists Track', duration_ms: 120000, album: { name: 'B', images: [] } } } });
     // right after a seek, report the position from before it for a while (Spotify's lag)
     if (sp.stale > 0) { sp.stale--; return r.fulfill({ json: trackJson(sp.id, sp.name, sp.preSeek + (Date.now() - sp.preSeekAt)) }); }
     r.fulfill({ json: trackJson(sp.id, sp.name, pos(), sp.uri ? { item: { id: null, uri: sp.uri, name: sp.name, duration_ms: 200000, artists: [{ name: 'A' }], album: { name: 'B', images: [] } } } : {}) });
@@ -123,6 +125,16 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   const lt = await p.evaluate(() => ({ shown: window.__state.shownId, off: window.__state.offset, nul: localStorage.getItem('offset_null') }));
   check('a second local file is a new song (own id, offset 0)', lt.shown && /Local\+Two/.test(lt.shown) && lt.off === 0 && lt.nul === null, JSON.stringify(lt));
   sp.id = 'trkB'; sp.uri = null; sp.name = 'Song B';
+  await p.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkB', null, { timeout: 5000 });
+
+  // 7b. podcast episode (no artists, type: episode) -> treated as nothing playing; track missing artists -> shown safely
+  sp.mode = 'episode';
+  await p.waitForFunction(() => !window.__state.track && /Nothing playing/.test(document.getElementById('np').textContent), null, { timeout: 5000 });
+  check('podcast episode shows Nothing playing without crashing', (await p.textContent('#sp-status')) === '');
+  sp.mode = 'noartists';
+  await p.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkNoArt', null, { timeout: 5000 });
+  check('track without artists array renders without crashing', (await p.evaluate(() => window.__state.track.artist)) === '' && /No Artists Track/.test(await p.textContent('#np')));
+  sp.mode = 'play';
   await p.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkB', null, { timeout: 5000 });
 
   // 8. the refresh token was revoked: log out with a clear message instead of asking Spotify every 1.5 s forever
