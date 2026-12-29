@@ -97,6 +97,24 @@ export function builtinSongs(d = new Date()) {
 export const isCarol = (file) => /(^|\/)carol-[^/]*$/.test(file || '');
 export const LEVELS = { easy: 1.5, normal: 0.75, hard: 0.5 };
 export function foldTo(midi, target) { return midi - 12 * Math.round((midi - target) / 12); }
+// Where to draw a pitch sung at song time t when no note is due there (29 Dec 2026): in the octave that puts it closest to
+// the note just over or the one coming up, so a note held a little long, or begun a little early, stays by its own bar.
+// (Folding to the middle of the screen instead made the dot jump an octave at the end of a note.) Notes further than
+// `within` ms away don't count; null when there are none. notes: in time order.
+export function foldNear(midi, t, notes, within = 4000) {
+  let lo = 0, hi = notes.length - 1, k = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (notes[mid].t <= t) { k = mid; lo = mid + 1; } else hi = mid - 1; }
+  const drawn = (n) => !n.free || n.listen;
+  let i = k, j = k + 1;
+  while (i >= 0 && !drawn(notes[i])) i--;
+  while (j < notes.length && !drawn(notes[j])) j++;
+  const a = i >= 0 ? notes[i] : null, b = j < notes.length ? notes[j] : null;
+  const da = a ? Math.max(0, t - a.t - a.dur) : Infinity, db = b ? b.t - t : Infinity;
+  const pa = da <= within ? foldTo(midi, a.midi) : null, pb = db <= within ? foldTo(midi, b.midi) : null;
+  if (pa == null || pb == null || da === 0) return pa != null ? pa : pb;
+  const ea = Math.abs(pa - a.midi), eb = Math.abs(pb - b.midi);
+  return Math.abs(ea - eb) < 0.01 ? (da <= db ? pa : pb) : ea < eb ? pa : pb;
+}
 export function hzToMidi(hz) { return 69 + 12 * Math.log2(hz / 440); }
 export class Scorer {
   constructor(chart, opts = {}) {
