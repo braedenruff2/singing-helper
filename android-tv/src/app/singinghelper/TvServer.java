@@ -197,7 +197,7 @@ final class TvServer {
         + "$('load').onclick=()=>$('bfile').click();"
         + "$('bfile').onchange=()=>{const f=$('bfile').files[0];if(f)busy(async()=>{let o=null;try{o=JSON.parse(await f.text())}catch(e){}$('bfile').value='';"
         + "if(o&&o.app==='singing-helper')throw new Error('That is a backup of the phone or PC app. Restore it there.');"
-        + "if(!o||o.app!=='singing-helper-tv'||typeof o.progress!=='object'||!o.progress)throw new Error('That is not a backup of the TV app.');"
+        + "if(!o||o.app!=='singing-helper-tv'||typeof o.progress!=='object'||!o.progress||Array.isArray(o.progress))throw new Error('That is not a backup of the TV app.');"
         + "if(o.format!==1)throw new Error('That backup was made by a newer version. Update the TV app first.');"
         + "const have=new Set(await(await ask('files')).json());let sent=0;"
         + "for(const [n,b] of Object.entries(o.charts||{})){if(have.has(n))continue;"

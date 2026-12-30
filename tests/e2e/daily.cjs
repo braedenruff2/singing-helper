@@ -140,7 +140,16 @@ test('daily', async ({ url, newPage, check, shot, sleep }) => {
     await q.click('#daily');
     await q.waitForFunction(() => /^1 of 6/.test(document.getElementById('daily-bar').textContent) && document.getElementById('lyr-next').textContent);
     off = await offScreen(q, ['#daily-bar', '#daily-skip', '#daily-stop', '#lyr-cur', '#lyr-next', '#roll', '#note']);
+    const barBox = await q.evaluate(() => {
+      const el = document.getElementById('daily-bar'), old = el.textContent;
+      const r1 = el.getBoundingClientRect();
+      el.textContent = '5 of 6: Hear two notes, sing them back · listen first, then sing';
+      const r2 = el.getBoundingClientRect();
+      el.textContent = old;
+      return { w: Math.round(r1.width), h: Math.round(r1.height), lw: Math.round(r2.width), lh: Math.round(r2.height) };
+    });
     check(`${name}: banner, Skip, Stop, notes and words all on the screen`, !off.length && await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), off.join(' '));
+    check(`${name}: banner uses available width (not squeezed to half screen)`, barBox.h <= 40 && barBox.lw > Math.min(width - 32, 420) && barBox.lh <= (width < 500 ? 60 : 40), JSON.stringify(barBox));
     if (process.env.SHOTS) await shot(q, `daily-${width}.png`);
     await q.close();
   }
