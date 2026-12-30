@@ -92,4 +92,8 @@ test('tv-review12', async ({ newPage, url, check, sleep }) => {
   await p.waitForFunction(() => window.__melody != null, null, { timeout: 6000 }).catch(() => {});
   check('melody on again: the tone is back', await p.evaluate(() => window.__melody != null));
   await p.keyboard.press('Escape');
+  await p.focus('#songs button[data-i="1"]');
+  await p.evaluate(() => window.SHTV.songsChanged());
+  await sleep(250);
+  check('songsChanged reload preserves focus on the selected song', await p.evaluate(() => document.activeElement && document.activeElement.dataset.i === '1'), await p.evaluate(() => document.activeElement && document.activeElement.dataset.i));
 });
