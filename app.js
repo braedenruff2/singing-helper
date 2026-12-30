@@ -74,7 +74,7 @@ async function startMic() {
 
 // ---------------------------------------------------------------- hearing the mic (Hear my mic)
 // mic -> volume -> soft limit -> speakers / TV. Off unless ticked. The limit (no look-ahead, so no added delay) keeps a
-// squeal from getting louder than HEAR_MAX. Quiet while the speaker delay is measured with the mic.
+// squeal from getting louder than HEAR_MAX. Quiet while measuring speaker delay, TV/room noise, or finding vocal range.
 const HEAR_MAX = 0.5, HEAR_GAIN = 3;
 let hear = null; // { src, gain, limit }
 function hearStop() {
@@ -84,7 +84,7 @@ function hearStop() {
   h.gain.disconnect(); h.limit.disconnect();
 }
 function hearMic() {
-  const on = $('hear').checked && state.micSrc && !calibrating;
+  const on = $('hear').checked && state.micSrc && !calibrating && !setup.roomBusy && !state.rangeFind;
   if (!on || (hear && hear.src !== state.micSrc)) hearStop();
   if (!on) return;
   const ctx = state.ctx;
@@ -1644,6 +1644,7 @@ function cancelRange(msg) {
   if (!rf) return;
   clearTimeout(rf.timer);
   state.rangeFind = null;
+  hearMic();
   newsBar();
   $('range-btn').textContent = 'Find my range';
   $('range-status').textContent = msg;
@@ -1653,6 +1654,7 @@ function finishRange() {
   if (!rf) return;
   clearTimeout(rf.timer);
   state.rangeFind = null;
+  hearMic();
   newsBar();
   $('range-btn').textContent = 'Find my range';
   const r = rf.result();
@@ -1675,6 +1677,7 @@ $('range-btn').onclick = () => {
   if (state.exerciseMode || daily) { leaveExercise(); stopped = 'Exercise stopped. '; }
   if (droneOsc) { droneOsc.stop(); droneOsc = null; state.drone = null; $('drone').textContent = 'Drone'; stopped += 'Drone off. '; }
   state.rangeFind = new RangeFinder();
+  hearMic();
   newsBar();
   state.rangeFind.timer = setTimeout(finishRange, RANGE_MS);
   $('range-btn').textContent = 'Done';
@@ -2231,6 +2234,7 @@ function setupTick() {
   }
   if (setup.roomBusy && !state.node) {
     setup.roomBusy = false;
+    hearMic();
     setup.gateMsg = 'Mic stopped — try Measure TV / room again.';
   } else if (setup.roomBusy && setup.an) {
     setup.roomSamples.push(setup.level || 0);
@@ -2238,6 +2242,7 @@ function setupTick() {
       setup.roomRms = roomRmsOf(setup.roomSamples);
       setup.roomBusy = false;
       setup.roomDone = true;
+      hearMic();
       $('setup-copied').textContent = 'Room measured. Now sing a line to check headroom against the TV.';
     }
   }
@@ -2259,6 +2264,7 @@ function setupTick() {
 function closeSetup() {
   clearInterval(setup.timer); setup.timer = null;
   setup.roomBusy = false;
+  hearMic();
   if ($('setup-room')) $('setup-room').disabled = false;
   try { if (setup.an && setup.src) setup.src.disconnect(setup.an); } catch (_) { /* already */ }
   setup.an = null;
@@ -2279,6 +2285,7 @@ $('setup-room').onclick = async () => {
   if (!$('setup').open) return; // closed while waiting for the mic
   if (!state.node) { setup.gateMsg = 'Start the mic first to measure the room.'; drawSetup(); return; }
   setup.roomBusy = true; setup.roomDone = false; setup.roomRms = 0; setup.roomSamples = [];
+  hearMic();
   setup.voiceSamples = []; setup.voiceRms = 0; setup.gateMsg = '';
   if (!setup.timer) setup.timer = setInterval(setupTick, 100); // stopped to show a report that couldn't be copied
   $('setup-copied').textContent = 'Stay quiet for 8 seconds while the TV plays a part with singing, as loud as you’ll have it…';
@@ -2306,6 +2313,7 @@ $('setup-copy').onclick = async () => {
   // no clipboard here (plain http on the home network, some WebViews): stop updating and show the report to copy by hand
   clearInterval(setup.timer); setup.timer = null;
   setup.roomBusy = false; $('setup-room').disabled = false;
+  hearMic();
   $('setup-copied').textContent = 'Couldn’t copy here: the report is selected below; copy it (long-press or Ctrl+C).';
   const old = $('setup-report'); if (old) old.remove();
   const ta = document.createElement('textarea');
