@@ -66,6 +66,19 @@ public class TvFilesTest {
             } catch (Exception e) { wrong += q[0] + "-" + q[1] + (webView ? " WebView" : " plain") + ": " + e.getMessage() + "; "; }
         }
         check("a song asked for again part way in comes from the right place" + (wrong.isEmpty() ? "" : " (" + wrong + ")"), wrong.isEmpty());
+        try {
+            TvFiles.RangeStream rs = new TvFiles.RangeStream(new java.io.ByteArrayInputStream(song) {
+                @Override public synchronized long skip(long n) { if (n < 0) throw new IllegalArgumentException("neg skip: " + n); return super.skip(n); }
+            }, 10, 12);
+            long s1 = rs.skip(100), s2 = rs.skip(50);
+            int eof = rs.read();
+            TvFiles.RangeStream rsNeg = new TvFiles.RangeStream(new java.io.ByteArrayInputStream(song) {
+                @Override public synchronized long skip(long n) { return -5; }
+            }, 0, 10);
+            rsNeg.skip(4);
+            int b0 = rsNeg.read();
+            check("RangeStream.skip stops cleanly at end and ignores negative skip", s1 == 13 && s2 == 0 && eof == -1 && b0 == (song[0] & 0xff));
+        } catch (Exception e) { check("RangeStream.skip stops cleanly at end and ignores negative skip (" + e + ")", false); }
         check("wrong codes: a growing wait after 5", TvFiles.lockoutMs(4) == 0 && TvFiles.lockoutMs(5) == 30_000 && TvFiles.lockoutMs(6) == 60_000 && TvFiles.lockoutMs(100) == 3_600_000);
         java.util.List<String[]> nets = new java.util.ArrayList<>();
         nets.add(new String[]{"p2p-wlan0-0", "192.168.49.1"}); nets.add(new String[]{"wlan0", "192.168.1.23"}); nets.add(new String[]{"tun0", "10.8.0.2"});

@@ -11,19 +11,28 @@ export const NEWS = [
 ];
 const LAST_BEFORE = '2026-11-28'; // the version on his phone before this list existed
 const USED = /^(history|prefs|mic|range|offset|outDelay|sp_|chart_|offset_|key_|part_|tv_ip$)/; // left by using the app
+export const TV_NEWS = [
+  { day: '2026-12-30', text: 'The song list tells you when a newer version of this TV app is out (it cannot update itself).' },
+  { day: '2026-12-28', text: '“Back up this TV”: save and restore your best scores and song timing from the TV’s upload page.' },
+  { day: '2026-12-26', text: 'Built-in songs all year: Auld Lang Syne, Amazing Grace, Twinkle Twinkle, Happy Birthday, and six carols.' },
+  { day: '2026-12-23', text: 'Melody: On/Off plays the tune on built-in songs (turn it off to sing without it).' },
+];
+export const TV_USED = /^tv_(best_|offs_|lag$|level$|pitch$|melody$)/;
 const isDay = (d) => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d);
 
 // What to tell him: the news since the day he last saw it. A first visit ever has no news (everything is new to him).
-export function unseen(store, news = NEWS) {
+export function unseen(store, news = NEWS, opts = {}) {
+  const key = opts.key || 'news', usedRe = opts.used || USED;
   let seen = null, used = false;
   try {
-    seen = store.getItem('news');
-    for (let i = 0; i < store.length && !used; i++) used = USED.test(store.key(i));
+    seen = store.getItem(key);
+    for (let i = 0; i < store.length && !used; i++) used = usedRe.test(store.key(i));
   } catch (_) { return []; }
   if (!isDay(seen)) { if (!used) return []; seen = LAST_BEFORE; }
   const btns = new Set(); // one line per button: the newest
   return news.filter((n) => n.day > seen && !(n.btn && (btns.has(n.btn) || !btns.add(n.btn))));
 }
-export function markSeen(store, news = NEWS) {
-  try { store.setItem('news', news.reduce((a, n) => (n.day > a ? n.day : a), '')); } catch (_) { /* storage full: it shows again */ }
+export function markSeen(store, news = NEWS, opts = {}) {
+  const key = opts.key || 'news';
+  try { store.setItem(key, news.reduce((a, n) => (n.day > a ? n.day : a), '')); } catch (_) { /* storage full: it shows again */ }
 }

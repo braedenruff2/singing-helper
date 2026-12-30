@@ -175,7 +175,12 @@ final class TvFiles {
         private void toStart() throws java.io.IOException {
             while (pos < start) { long n = in.skip(start - pos); if (n <= 0) { if (in.read() < 0) throw new java.io.EOFException(); n = 1; } pos += n; }
         }
-        @Override public long skip(long n) throws java.io.IOException { long k = n <= 0 ? 0 : in.skip(Math.min(n, end + 1 - pos)); pos += k; return k; }
+        @Override public long skip(long n) throws java.io.IOException {
+            if (n <= 0 || pos > end) return 0;
+            long k = in.skip(Math.min(n, end + 1 - pos));
+            if (k > 0) pos += k;
+            return k;
+        }
         @Override public int read() throws java.io.IOException { toStart(); if (pos > end) return -1; int c = in.read(); if (c >= 0) pos++; return c; }
         @Override public int read(byte[] b, int off, int len) throws java.io.IOException {
             if (len == 0) return 0;
