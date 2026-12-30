@@ -1,5 +1,5 @@
-// "Today's practice" (S29): one button that runs a short routine by itself: a warm-up, the same a little higher,
-// arpeggios, held notes, pitch matching and a song. This file: which steps, the days practised, the streak and the
+// "Today's practice" (S29): one button that runs a short routine by itself: a warm-up, a slide through his
+// range, arpeggios, held notes, pitch matching and a song. This file: which steps, the days practised, the streak and the
 // week-to-week line. Plain functions, no DOM: tests/practice.mjs. The page part is in app.js.
 
 export const SONGS = [['examples/song-amazing-grace.txt', 'Amazing Grace'], ['examples/song-twinkle-twinkle.txt', 'Twinkle, Twinkle, Little Star'],
@@ -14,12 +14,46 @@ export function dayOf(k) {
   return b.getUTCMonth() === m - 1 && b.getUTCDate() === d ? t / 864e5 : null;
 }
 
-// up: semitones above the exercise's usual key
-export function steps(day) {
+// (from Gemini's version of this routine) A smooth stepwise slide across a comfortable slice of `range` (up to an octave inside lo..hi; C3-C4 if unmeasured).
+export function slideChart(range) {
+  let lo = 48, hi = 60;
+  if (range && Number.isFinite(range.lo) && Number.isFinite(range.hi) && range.hi > range.lo) {
+    const rlo = Math.max(24, Math.min(107, Math.round(range.lo)));
+    const rhi = Math.max(rlo + 1, Math.min(108, Math.round(range.hi)));
+    const span = rhi - rlo;
+    const pad = span >= 10 ? 2 : span >= 7 ? 1 : 0;
+    const innerLo = rlo + pad, innerHi = rhi - pad;
+    if (innerHi - innerLo > 12) {
+      lo = Math.round((innerLo + innerHi - 12) / 2);
+      hi = lo + 12;
+    } else if (innerHi > innerLo) {
+      lo = innerLo;
+      hi = innerHi;
+    } else {
+      lo = rlo;
+      hi = rhi;
+    }
+  }
+  const lines = ['#TITLE:Range slide', '#ARTIST:Singing Helper', '#BPM:120', '#GAP:2000'];
+  let beat = 0;
+  // Hold the low note, glide up chromatically, hold the top, glide back down, rest on the low note.
+  lines.push(`: ${beat} 8 ${lo - 60} ooh `); beat += 8;
+  for (let m = lo + 1; m < hi; m++) { lines.push(`: ${beat} 2 ${m - 60} ~`); beat += 2; }
+  lines.push(`: ${beat} 8 ${hi - 60} aah`); beat += 8;
+  lines.push(`- ${beat + 2}`); beat += 4;
+  lines.push(`: ${beat} 4 ${hi - 60} aah `); beat += 4;
+  for (let m = hi - 1; m > lo; m--) { lines.push(`: ${beat} 2 ${m - 60} ~`); beat += 2; }
+  lines.push(`: ${beat} 8 ${lo - 60} ooh`);
+  lines.push('E');
+  return lines.join('\n') + '\n';
+}
+
+// text: a chart made here instead of a file
+export function steps(day, range = null) {
   const n = dayOf(day), song = SONGS[n % SONGS.length];
   return [
     { file: 'examples/warmup-scale.txt', name: 'Scale warm-up', tip: 'easy and light' },
-    { file: 'examples/warmup-scale.txt', name: 'Scale, a little higher', tip: 'the same, up to two semitones up', up: 2 },
+    { file: '', text: slideChart(range), name: 'Range slide', tip: 'like a siren: up in one breath, then down' },
     { file: 'examples/arpeggios.txt', name: 'Arpeggios', tip: 'land in the middle of each note' },
     { file: 'examples/sustain.txt', name: 'Long held notes', tip: 'breathe low, keep the line straight' },
     n % 2 ? { file: 'examples/echo-intervals.txt', name: 'Hear two notes, sing them back', tip: 'listen first, then sing' }
@@ -27,9 +61,6 @@ export function steps(day) {
     { file: song[0], name: song[1], tip: 'sing along with the melody' },
   ];
 }
-// How far up a step may go: not past his highest note (hi: the top of his range or null; top: the highest note now)
-export const upWithin = (up, top, hi) => Math.max(0, hi == null ? up : Math.min(up, hi - top));
-
 export const MIN_NOTES = 3; // sung notes for a step to count
 // results: [{name, pct 0..1, notes}] or null for a skipped step -> the day's record, or null when most of it wasn't sung
 export function dayResult(day, results) {
