@@ -8,6 +8,7 @@
 // and three warm-ups from examples/ (no audio; they run on a clock).
 import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset, builtinSongs, isCarol, tvProgress, restoreTvProgress } from './karaoke.js';
 import { decodeText } from './lyrics.js';
+import { TV_NEWS, TV_USED, unseen, markSeen } from './news.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -399,6 +400,7 @@ function settle() {
 function toLibrary() { settle(); if (S.reload) { S.reload = false; loadLibrary().then(() => { if (S.screen === 'library' && document.activeElement === document.body) show('library'); }); } drawLibrary(); show('library'); }
 $('back').onclick = toLibrary;
 function back() {
+  if (S.screen === 'library' && !$('news').hidden) { closeNews(); return true; }
   if (S.screen === 'sing') { stopSong(); toLibrary(); return true; }
   if (S.screen === 'done') { toLibrary(); return true; }
   return false; // the song list: leave the app
@@ -528,6 +530,26 @@ function roundRect(x0, y0, w, h, rad) {
 }
 requestAnimationFrame(frame);
 
+// "What's new" after an update (news.js): shown once on an upgraded TV (never on a fresh install) and dismissed with OK or Back.
+function showTvNews() {
+  const items = unseen(localStorage, TV_NEWS, { key: 'tv_news', used: TV_USED });
+  const box = $('news'), ul = $('news-list');
+  ul.innerHTML = '';
+  if (!items.length) { box.hidden = true; return false; }
+  for (const n of items) { const li = document.createElement('li'); li.textContent = n.text; ul.appendChild(li); }
+  box.hidden = false;
+  $('news-ok').focus();
+  return true;
+}
+function closeNews() {
+  markSeen(localStorage, TV_NEWS, { key: 'tv_news' });
+  $('news').hidden = true;
+  const first = document.querySelector('#songs button[data-i="0"]') || $('pitch');
+  if (first) first.focus();
+}
+$('news-ok').onclick = closeNews;
+
 controls();
 keep();
-loadLibrary().then(() => show('library'));
+const hasNews = showTvNews();
+loadLibrary().then(() => { show('library'); if (hasNews && S.screen === 'library' && !$('news').hidden) $('news-ok').focus(); });

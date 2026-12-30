@@ -13,7 +13,7 @@ CODE=${SH_CODE:-$(( 10000000 + ($(date -u +%s) - 1767225600) / 60 ))}
 NAME=${SH_NAME:-0.1.$(date -u +%Y%m%d.%H%M)}
 KS=${SH_KEYSTORE:-$ROOT/android/singing.keystore}
 PASS=singinghelper
-WEB="tv.html tv.js karaoke.js lyrics.js icon.svg examples"
+WEB="tv.html tv.js karaoke.js lyrics.js news.js icon.svg examples"
 [ -e "$KS" ] || { echo "No signing key at $KS (android/singing.keystore, or SH_KEYSTORE=<path>)" >&2; exit 1; }
 rm -rf "$OUT"; mkdir -p "$OUT"/{gen,classes,dex,stage/assets/www}
 echo "- resources ($NAME, code $CODE)"
