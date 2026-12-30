@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from 'fs';
 import {
   readUltraStar, writeUltraStar, headValue, setHead, chartToUltraStar, parseUltraStar, shiftChart, nextOffset,
-  Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, estimateLag, encodePitch, decodeMessage, newer, PORT, uploadName, tvProgress, restoreTvProgress,
+  Scorer, LEVELS, foldTo, foldNear, hzToMidi, suggestGate, rating, lyricView, duetLines, estimateLag, encodePitch, decodeMessage, newer, PORT, uploadName, tvProgress, restoreTvProgress,
 } from '../karaoke.js';
 
 let fails = 0;
@@ -296,6 +296,25 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   restoreTvProgress(odd, JSON.parse('{"best_a":10001,"best_b":-1,"best_c":"5","best_d":1.5,"offs_a":99999,"level":"constructor","lag":-5,"pitch":1,"constructor":true,"__proto__":true,"ip":"8.8.8.8"}'));
   check('odd values and unknown keys are left out', Object.keys(odd.all()).length === 0, JSON.stringify(odd.all()));
   check('not a backup at all: nothing happens', [null, [], 'x', 5].every((x) => restoreTvProgress(odd, x) === 0));
+}
+// ---- room-bleed gate suggestion ("Check my setup" -> Measure TV / room)
+{
+  const q = suggestGate(0, 0.15);
+  check('suggestGate: silent room keeps default floor', q.ok && q.gate === 0.008 && q.reason === 'quiet', JSON.stringify(q));
+  const mild = suggestGate(0.002, 0.15);
+  check('suggestGate: very quiet room keeps default floor', mild.ok && mild.gate === 0.008 && mild.reason === 'quiet', JSON.stringify(mild));
+  const b15 = suggestGate(0.044, 0.15);
+  check('suggestGate: -15 dB TV bleed suggests gate above 0.05 (no old clamp)', b15.ok && b15.reason === 'bleed' && b15.gate > 0.05 && b15.gate === 0.064 && b15.gapDb > 10, JSON.stringify(b15));
+  const quietSinger = suggestGate(0.044, 0.08);
+  check('suggestGate: quiet singer uses geometric mean when tighter than 1.45x room', quietSinger.ok && quietSinger.gate === 0.059, JSON.stringify(quietSinger));
+  const tooLoud = suggestGate(0.08, 0.10);
+  check('suggestGate: TV nearly as loud as voice refuses to guess a gate', !tooLoud.ok && tooLoud.gate === null && tooLoud.reason === 'too-loud' && tooLoud.gapDb < 3, JSON.stringify(tooLoud));
+  const roomOnly = suggestGate(0.025, 0);
+  check('suggestGate: room-only measurement suggests 1.45x room', roomOnly.ok && roomOnly.gate === 0.036 && roomOnly.gapDb === null, JSON.stringify(roomOnly));
+  const roomHuge = suggestGate(0.12, 0);
+  check('suggestGate: room louder than slider range warns too-loud', !roomHuge.ok && roomHuge.gate === null && roomHuge.reason === 'too-loud', JSON.stringify(roomHuge));
+  const bad = suggestGate(NaN, -1);
+  check('suggestGate: bad inputs fall back safely to floor', bad.ok && bad.gate === 0.008 && bad.reason === 'quiet', JSON.stringify(bad));
 }
 console.log(fails ? `${fails} karaoke unit test(s) FAILED` : 'karaoke unit tests passed');
 process.exitCode = fails ? 1 : 0;

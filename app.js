@@ -1,6 +1,6 @@
 import * as sp from './spotify.js';
 import { fetchSyncedLyrics, parseUltraStar, decodeText } from './lyrics.js';
-import { encodePitch, duetLines, foldNear, builtinSongs, isCarol } from './karaoke.js';
+import { encodePitch, duetLines, foldNear, builtinSongs, isCarol, suggestGate } from './karaoke.js';
 import { melodyPitch, resetMelody } from './melody.js';
 import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
 import { makeBackup, backupName, readBackup, restoreBackup } from './backup.js';
@@ -1316,7 +1316,10 @@ $('mic-refresh').onclick = () => fillMics();
 window.SHMicsChanged = () => fillMics(); // the phone app: "Nearby devices" was just allowed, so the headset may be listed now
 if (navigator.mediaDevices && 'ondevicechange' in navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', () => fillMics());
 fillMics();
-$('gate').oninput = (e) => state.node && state.node.port.postMessage({ gate: +e.target.value });
+$('gate').oninput = (e) => {
+  put('gate-v', (+e.target.value).toFixed(3));
+  if (state.node) state.node.port.postMessage({ gate: +e.target.value });
+};
 $('offset').oninput = (e) => setOffset(+e.target.value);
 $('loop').onclick = toggleLoop;
 $('key-down').onclick = () => setKey((state.key || 0) - 1);
@@ -1634,9 +1637,11 @@ try {
     if (el.type === 'checkbox') el.checked = !!p[id]; else el.value = p[id];
   }
   foldOn = $('fold').checked;
+  if ($('gate-v')) put('gate-v', (+$('gate').value).toFixed(3));
 } catch (_) { /* ignore */ }
 $('guide').addEventListener('change', () => { state.guideAuto = false; }); // his own choice from now on (before savePrefs)
 for (const id of PREF_IDS) $(id).addEventListener('change', savePrefs);
+$('gate').addEventListener('change', () => { if ($('gate-v')) put('gate-v', (+$('gate').value).toFixed(3)); });
 // ---------------------------------------------------------------- back up and restore (backup.js)
 {
   const say = (t) => { $('bk-status').textContent = t; };
@@ -1850,7 +1855,19 @@ requestAnimationFrame(frame);
 // ---------------------------------------------------------------- check my setup
 // One page that shows whether each part works (mic and its level, a sung note, Spotify, the TV) and a plain-text report
 // to paste into Notes for the autopilot. Nothing is recorded: only the level and the note names are shown.
-const setup = { timer: null, an: null, buf: null, peak: 0, notes: new Map(), held: null };
+const setup = { timer: null, an: null, buf: null, peak: 0, notes: new Map(), held: null, roomBusy: false, roomDone: false, roomRms: 0, roomSamples: [], voiceSamples: [], voiceRms: 0, gateMsg: '' };
+const fmtDb = (v) => (v > 0 ? `${Math.round(20 * Math.log10(v))} dB` : 'silent');
+const medianNum = (a) => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+function roomGateText() {
+  const cur = (+$('gate').value).toFixed(3);
+  if (setup.roomBusy) return `measuring… stay quiet while the TV plays (${setup.roomSamples.length}/20)`;
+  if (!setup.roomDone) return `${setup.gateMsg ? setup.gateMsg + ' · ' : ''}gate ${cur} (press Measure TV / room to check TV bleed)`;
+  const sg = suggestGate(setup.roomRms, setup.voiceRms);
+  if (!sg.ok) return `TV is too close to your voice (${sg.gapDb != null ? `${Math.round(sg.gapDb)} dB quieter, ` : ''}room ${fmtDb(setup.roomRms)}) — lower the TV or hold the mic closer`;
+  if (sg.reason === 'quiet') return `room is quiet (${fmtDb(setup.roomRms)}); default gate ${sg.gate.toFixed(3)} is fine (now ${cur})`;
+  if (setup.voiceRms > 0) return `suggested gate ${sg.gate.toFixed(3)} (room ${fmtDb(setup.roomRms)}, voice ${fmtDb(setup.voiceRms)}, ${Math.round(sg.gapDb)} dB above TV; now ${cur})`;
+  return `suggested gate ${sg.gate.toFixed(3)} (room ${fmtDb(setup.roomRms)}; now ${cur}; sing a line to check headroom)`;
+}
 function setupRows() {
   const r = [];
   const tr = state.micStream && state.micStream.getAudioTracks()[0];
@@ -1861,6 +1878,7 @@ function setupRows() {
   r.push(['Level', state.node ? lvl + (setup.peak > 0.9 ? ' (too loud: it clips)' : setup.peak && setup.peak < 0.01 ? ' (very quiet)' : '') : '—']);
   const top = [...setup.notes.entries()].sort((a, b) => b[1] - a[1])[0];
   r.push(['Sung note', setup.held ? `${setup.held} held steadily` : top ? `${top[0]} heard (hold one note a moment)` : 'sing any note and hold it']);
+  r.push(['Room / gate', roomGateText()]);
   r.push(['Spotify', sp.isLoggedIn() ? (state.track ? `connected, playing “${state.track.name}”` : 'connected, nothing playing') : 'not connected']);
   if (NATIVE && NATIVE.tvSend) r.push(['TV', tvLink.ip ? `${tvLink.ip}: ${$('tv-status') ? $('tv-status').textContent || 'not sending' : ''}` : 'no TV address yet (Karaoke on TV > Find TV)']);
   const u = updState();
@@ -1883,6 +1901,15 @@ function drawSetup() {
   const bar = document.createElement('div');
   bar.style.cssText = `height:100%;width:${Math.min(100, Math.round((setup.level || 0) * 300))}%;background:${(setup.level || 0) > 0.3 ? '#e5484d' : '#46a758'}`;
   m.append(bar); box.append(m);
+  const roomBtn = $('setup-room');
+  if (roomBtn) roomBtn.disabled = !!setup.roomBusy;
+  const apply = $('setup-gate-apply');
+  if (apply) {
+    const sg = setup.roomDone && !setup.roomBusy ? suggestGate(setup.roomRms, setup.voiceRms) : null;
+    const show = !!(sg && sg.ok && Math.abs(sg.gate - (+$('gate').value)) >= 0.001);
+    apply.hidden = !show;
+    if (show) apply.textContent = `Use gate ${sg.gate.toFixed(3)}`;
+  }
 }
 function setupTick() {
   if (setup.an && setup.src !== state.micSrc) { // the mic was restarted (another mic, back from the background)
@@ -1899,6 +1926,18 @@ function setupTick() {
     setup.an = state.ctx.createAnalyser(); setup.an.fftSize = 2048; setup.buf = new Float32Array(2048);
     state.micSrc.connect(setup.an); setup.src = state.micSrc;
   }
+  if (setup.roomBusy && !state.node) {
+    setup.roomBusy = false;
+    setup.gateMsg = 'Mic stopped — try Measure TV / room again.';
+  } else if (setup.roomBusy && setup.an) {
+    setup.roomSamples.push(setup.level || 0);
+    if (setup.roomSamples.length >= 20) {
+      setup.roomRms = Math.max(...setup.roomSamples);
+      setup.roomBusy = false;
+      setup.roomDone = true;
+      $('setup-copied').textContent = 'Room measured. Now sing a line to check headroom against the TV.';
+    }
+  }
   const p = state.pitch;
   if (p) {
     const n = NAMES[((Math.round(p.midi) % 12) + 12) % 12] + (Math.floor(Math.round(p.midi) / 12) - 1);
@@ -1906,22 +1945,50 @@ function setupTick() {
     // held: within about half a semitone of where it started for 0.6 s (vibrato doesn't break it; this ticks every 100 ms)
     if (setup.run && Math.abs(p.midi - setup.runMidi) < 0.6) setup.run++; else { setup.run = 1; setup.runMidi = p.midi; }
     if (setup.run >= 6) setup.held = NAMES[((Math.round(setup.runMidi) % 12) + 12) % 12] + (Math.floor(Math.round(setup.runMidi) / 12) - 1);
+    if (!setup.roomBusy && setup.an && setup.roomDone && setup.level > Math.max(0.001, setup.roomRms * 1.08)) {
+      setup.voiceSamples.push(setup.level);
+      if (setup.voiceSamples.length > 200) setup.voiceSamples.shift();
+      setup.voiceRms = medianNum(setup.voiceSamples);
+    }
   } else setup.run = 0;
   drawSetup();
 }
 function closeSetup() {
   clearInterval(setup.timer); setup.timer = null;
+  setup.roomBusy = false;
+  if ($('setup-room')) $('setup-room').disabled = false;
   try { if (setup.an && setup.src) setup.src.disconnect(setup.an); } catch (_) { /* already */ }
   setup.an = null;
 }
 $('setup-btn').onclick = async () => {
   setup.peak = 0; setup.level = 0; setup.notes = new Map(); setup.held = null; setup.run = 0; setup.an = null;
+  setup.roomBusy = false; setup.roomDone = false; setup.roomRms = 0; setup.roomSamples = []; setup.voiceSamples = []; setup.voiceRms = 0; setup.gateMsg = '';
   $('setup-copied').textContent = '';
   if (!state.node) await startMic().catch(() => {});
   drawSetup();
   $('setup').showModal();
   clearInterval(setup.timer);
   setup.timer = setInterval(setupTick, 100);
+};
+$('setup-room').onclick = async () => {
+  if (!state.node) await startMic().catch(() => {});
+  if (!state.node) { setup.gateMsg = 'Start the mic first to measure the room.'; drawSetup(); return; }
+  setup.roomBusy = true; setup.roomDone = false; setup.roomRms = 0; setup.roomSamples = [];
+  setup.voiceSamples = []; setup.voiceRms = 0; setup.gateMsg = '';
+  $('setup-copied').textContent = 'Stay quiet for 2 seconds while the TV plays…';
+  drawSetup();
+};
+$('setup-gate-apply').onclick = () => {
+  const sg = setup.roomDone ? suggestGate(setup.roomRms, setup.voiceRms) : null;
+  if (!sg || !sg.ok) return;
+  const v = sg.gate.toFixed(3);
+  $('gate').value = v;
+  put('gate-v', v);
+  if (state.node) state.node.port.postMessage({ gate: sg.gate });
+  savePrefs();
+  setup.gateMsg = `Gate set to ${v} and saved.`;
+  $('setup-copied').textContent = setup.gateMsg;
+  drawSetup();
 };
 $('setup').addEventListener('close', closeSetup);
 $('setup-copy').onclick = async () => {
