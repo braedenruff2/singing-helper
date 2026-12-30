@@ -484,7 +484,7 @@ function backWithin(ms) {
   });
 }
 
-async function jumpTo(song) {
+async function jumpTo(song, lp = null) {
   // Spotify position that you'll hear as `song`. Don't add the speaker/look-ahead delay: Spotify starts playing
   // `raw` now and you hear it that much later, so the lead-in would be cut short by the delay.
   let raw = song - state.offset;
@@ -496,6 +496,7 @@ async function jumpTo(song) {
     let np;
     try { np = await sp.nowPlaying(); } catch (e) { if (e.retryAfterMs || e.loggedOut) throw e; np = undefined; } // rate limit: no seek now
     if (np === null || (np && np.id !== tr.id) || !state.track || state.track.id !== tr.id) return;
+    if (lp && (state.loop !== lp || state.exerciseMode)) return;
     const at = performance.now();
     const from = tr.isPlaying ? tr.progressMs + (at - tr.at) : tr.progressMs; // where Spotify was before the seek
     await sp.seek(raw);
@@ -524,7 +525,7 @@ function checkLoop(song) {
   if (!lp || lp.busy || song == null || song < lp.end + 500 || document.hidden) return;
   if (performance.now() < pollPauseUntil || performance.now() < (lp.waitUntil || 0)) return; // Spotify said "too many requests": no calls; the loop waits
   lp.busy = true;
-  jumpTo(lp.start - 1500)
+  jumpTo(lp.start - 1500, lp)
     .catch((e) => {
       // rate limited: keep the loop and jump when Spotify lets us (an alert and a lost loop before)
       if (e.retryAfterMs) { pollPauseUntil = performance.now() + e.retryAfterMs; $('sp-status').textContent = e.message; return; }
@@ -536,6 +537,7 @@ function checkLoop(song) {
       }
       // a slow answer, a Wi-Fi blip, Spotify's own trouble: the loop stays and tries again (a pop-up mid-line before)
       if (e.temporary || e instanceof TypeError) { lp.waitUntil = performance.now() + 2000; $('sp-status').textContent = 'Spotify didn’t answer; the loop tries again…'; return; }
+      if (state.loop !== lp) return;
       state.loop = null; $('loop').textContent = 'Loop line'; alert(e.message);
     })
     .finally(() => { lp.busy = false; });
@@ -899,11 +901,19 @@ async function updateGuide(song) {
     // frames keep coming while the audio context starts; make only one voice
     if (guideStarting) return;
     guideStarting = true;
-    try { guide = toneVoice(await audioCtx()); } finally { guideStarting = false; }
+    try {
+      const ctx = await audioCtx();
+      const chartNow = state.chart, songNow = songPos();
+      const echoNow = !!(chartNow && chartNow.echo);
+      if (!((echoNow || $('guide').checked) && chartNow && songNow != null && !songPaused() && !document.hidden && !state.rangeFind && !calibrating)) return;
+      if (!guide) guide = toneVoice(ctx);
+      song = songNow;
+    } finally { guideStarting = false; }
   }
+  const echoNow = !!(state.chart && state.chart.echo);
   // the tone is heard outDelay ms after it's played (calibrated: Bluetooth, speakers): play it that much early
   // (the melody guide too: with 250 ms headphones it was heard 250 ms after the note, so following it sang late)
-  const t = echo ? listenAt(song + (state.outDelay || 0)) : targetAt(song + (state.outDelay || 0));
+  const t = echoNow ? listenAt(song + (state.outDelay || 0)) : targetAt(song + (state.outDelay || 0));
   guide.set(t, t != null);
 }
 // the tone is set from the drawing loop, which stops when the page is hidden: never leave it sounding then
@@ -1520,7 +1530,12 @@ let exerciseLoad = 0;
 }
 async function startExercise(file, made = null) { // made: a chart's text made by the page (file is '' then)
   const ticket = ++exerciseLoad;
-  const text = made || await (await fetch(file)).text();
+  let text = made;
+  if (text == null) {
+    const r = await fetch(file);
+    if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
+    text = await r.text();
+  }
   if (ticket !== exerciseLoad || $('exercise').value !== file) return; // changed your mind while it loaded
   const chart = parseUltraStar(text);
   // remember what to go back to when there's no Spotify song to reload it from
