@@ -50,6 +50,7 @@ function strongest(mag, binHz, mem) {
     let sal = 0, w = 1;
     for (let h = 1; h <= harm; h++, w *= decay) {
       const bin = Math.round((h * f) / binHz);
+      if (bin < 1) continue;
       if (bin + 1 >= n) break;
       const peak = Math.max(mag[bin - 1], mag[bin], mag[bin + 1]);
       const b1 = Math.round(((h - 0.5) * f) / binHz), b2 = Math.round(((h + 0.5) * f) / binHz);
@@ -90,7 +91,7 @@ export class SongMelody {
   pitch(mid, side, left, right, binHz) {
     const n = mid.length;
     if (!this.mag || this.mag.length !== n) { this.mag = new Float32Array(n); this.M = new Float64Array(n); this.S = new Float64Array(n); this.X = new Float64Array(n); }
-    const { mag, M, S, X } = this, pow = (db) => { const p = Math.pow(10, db / 10); return p >= 0 ? p : 0; }; // NaN: 0
+    const { mag, M, S, X } = this, pow = (db) => { const p = Math.pow(10, db / 10); return Number.isFinite(p) && p >= 0 ? p : 0; }; // NaN / Infinity: 0
     for (let i = 0; i < n; i++) {
       M[i] = pow(mid[i]); S[i] = pow(side[i]);
       X[i] = (pow(left[i]) - pow(right[i])) / 4; // how much the sides go with the middle: > 0 = to the left
@@ -103,6 +104,7 @@ export class SongMelody {
       const f = 440 * Math.pow(2, (at - 69) / 12);
       for (let h = 1; h <= PLACE.harm; h++) {
         const b = Math.round((h * f) / binHz);
+        if (b < 1) continue;
         if (b + 1 >= n) break;
         for (let i = b - 1; i <= b + 1; i++) { this.mm += M[i]; this.ss += S[i]; this.ms += X[i]; }
       }
