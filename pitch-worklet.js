@@ -44,6 +44,17 @@ class PitchProcessor extends AudioWorkletProcessor {
     const fc = o.lowpass === undefined ? 2500 : o.lowpass;
     this.lpA = fc ? 1 - Math.exp((-2 * Math.PI * fc) / sampleRate) : 1;
     this.lp1 = 0; this.lp2 = 0;
+    // Narrow biquad notch at 60 Hz (Q=16, ~3.8 Hz wide) removes mains hum from wireless-mic/USB-C cables
+    // without touching singing fundamentals (70 Hz+) or slowing low-note lock times (Q=6 bumped loud-2nd-harmonic
+    // max lock to 29 ms in tests/bench.cjs; Q=16 keeps 16 ms while restoring quiet singing over 60 Hz hum
+    // from ~86% / 11% octave / ~4% silence false alarms to 100% / 0% / 0% in tests/mic-chain.cjs).
+    const humHz = o.humNotch === undefined ? 60 : o.humNotch;
+    if (humHz > 0) {
+      const w0 = (2 * Math.PI * humHz) / sampleRate, al = Math.sin(w0) / (2 * 16), a0 = 1 + al;
+      this.nb0 = 1 / a0; this.nb1 = (-2 * Math.cos(w0)) / a0; this.nb2 = 1 / a0;
+      this.na1 = (-2 * Math.cos(w0)) / a0; this.na2 = (1 - al) / a0;
+    } else this.nb0 = 0;
+    this.nx1 = 0; this.nx2 = 0; this.ny1 = 0; this.ny2 = 0;
 
     this.maxLag = Math.ceil(this.rate / this.minF);
     this.minLag = Math.max(2, Math.floor(this.rate / this.maxF));
@@ -65,15 +76,23 @@ class PitchProcessor extends AudioWorkletProcessor {
 
   push(x) {
     const n = x.length, size = this.size, buf = this.buf, k = this.k;
-    const a = this.lpA;
+    const a = this.lpA, nb0 = this.nb0;
     if (!Number.isFinite(this.lp1) || !Number.isFinite(this.lp2)) { this.lp1 = 0; this.lp2 = 0; }
+    if (!Number.isFinite(this.nx1) || !Number.isFinite(this.nx2) || !Number.isFinite(this.ny1) || !Number.isFinite(this.ny2)) {
+      this.nx1 = 0; this.nx2 = 0; this.ny1 = 0; this.ny2 = 0;
+    }
     let kept = 0;
     for (let i = 0; i < n; i++) {
       const s = Number.isFinite(x[i]) ? x[i] : 0;
       this.lp1 += a * (s - this.lp1);
       this.lp2 += a * (this.lp1 - this.lp2);
+      let v = this.lp2;
+      if (nb0) {
+        const y = nb0 * v + this.nb1 * this.nx1 + this.nb2 * this.nx2 - this.na1 * this.ny1 - this.na2 * this.ny2;
+        this.nx2 = this.nx1; this.nx1 = v; this.ny2 = this.ny1; this.ny1 = y;
+        v = y;
+      }
       if (k > 1 && (this.phase = (this.phase + 1) % k) !== 0) continue; // high rates: every k-th sample
-      const v = this.lp2;
       buf[this.write] = v;
       buf[this.write + size] = v;
       this.write = (this.write + 1) % size;
