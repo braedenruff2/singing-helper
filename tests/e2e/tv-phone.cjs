@@ -36,6 +36,11 @@ test('tv-phone', async ({ url, newPage, check, sleep }) => {
   await p.waitForFunction(() => document.getElementById('tv-ip').value === '192.168.1.50');
   check('Find TV fills in the first TV that answered and says so', /Found AFTKA \(192\.168\.1\.50\)\. 1 more/.test(await p.textContent('#tv-status')), await p.textContent('#tv-status'));
   check('... and remembers it', await p.evaluate(() => localStorage.getItem('tv_ip') === '192.168.1.50'));
+  await p.evaluate(() => window.SHTVFound([null, { ip: '8.8.8.8', name: 'Bad' }, { ip: '192.168.001.077', name: 'Good' }]));
+  check('Find TV ignores malformed/non-LAN entries and tidies the valid one', (await p.inputValue('#tv-ip')) === '192.168.1.77' && /Found Good \(192\.168\.1\.77\)/.test(await p.textContent('#tv-status')), await p.textContent('#tv-status'));
+  await p.evaluate(() => window.SHTVFound([null, { ip: '8.8.8.8', name: 'Bad' }]));
+  check('Find TV with only invalid entries leaves the saved address alone', (await p.evaluate(() => localStorage.getItem('tv_ip'))) === '192.168.1.77' && /No TV answered/.test(await p.textContent('#tv-status')), await p.textContent('#tv-status'));
+  await p.evaluate(() => window.SHTVFound([{ ip: '192.168.1.50', name: 'AFTKA' }]));
   await p.check('#tv-on'); // also starts the mic
   await p.waitForFunction(() => window.__state.node, null, { timeout: 5000 });
   await sleep(3500); // the fake mic's file starts with 2 s of silence
