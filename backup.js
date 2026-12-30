@@ -41,7 +41,7 @@ export function restoreBackup(store, backup) {
   if ('history' in data) {
     const seen = new Map();
     for (const r of [...sessions(data.history), ...sessions(store.getItem('history'))]) {
-      const id = `${r.session}|${r.run ?? ''}|${r.song}`, old = seen.get(id); // a run saved again (Y twice) keeps its newest
+      const id = r.session != null ? `${r.session}|${r.run ?? ''}|${r.song}` : `at:${r.at}|${r.song}`, old = seen.get(id); // a run saved again (Y twice) keeps its newest
       if (!old || r.at > old.at) seen.set(id, r);
     }
     data.history = JSON.stringify([...seen.values()].sort((a, b) => a.at - b.at).slice(-MAX_HISTORY));

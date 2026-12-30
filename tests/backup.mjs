@@ -41,4 +41,10 @@ check('other files refused in plain words', /isn’t a Singing Helper backup/.te
 check('a newer format asks for an update', /newer version/.test(refused('{"app":"singing-helper","format":2,"data":{}}')));
 const odd = readBackup('\uFEFF' + JSON.stringify({ app: 'singing-helper', format: 1, data: { history: '[1,null,{"pct":"x"},{"pct":0.5,"at":5,"song":"s"}]', sp_refresh: 'stolen', key_a: 3, evil: 'x' } }));
 check('damaged or foreign entries are dropped', JSON.stringify(odd.data) === JSON.stringify({ history: '[{"pct":0.5,"at":5,"song":"s"}]' }), JSON.stringify(odd.data));
+const legStore = new Store({ history: JSON.stringify([{ at: 1000, song: 'Legacy', pct: 0.6, notes: 8 }]) });
+const legFile = JSON.stringify({ app: 'singing-helper', format: 1, data: { history: JSON.stringify([{ at: 2000, song: 'Legacy', pct: 0.8, notes: 8 }]) } });
+restoreBackup(legStore, readBackup(legFile));
+restoreBackup(legStore, readBackup(legFile));
+const legH = JSON.parse(legStore.getItem('history'));
+check('legacy history entries without session keep distinct dates and stay idempotent', legH.length === 2 && legH.map((x) => x.at).join() === '1000,2000', JSON.stringify(legH));
 console.log(fails ? `backup: ${fails} FAILED` : 'backup: passed'); process.exitCode = fails ? 1 : 0;

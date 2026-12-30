@@ -142,4 +142,26 @@ test('tv-review12', async ({ newPage, url, check, sleep }) => {
   releaseIdx();
   await sleep(250);
   check('async songsChanged finishing while singing does not steal focus to #songs', await p.evaluate(() => !(document.activeElement && document.activeElement.closest('#songs'))));
+
+  // out-of-order concurrent songsChanged(): an older slower fetch must not overwrite a newer song list
+  await p.unroute('**/songs/index.json');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('#library:not([hidden])');
+  let releaseOld, oldStartedResolve, callNo = 0;
+  const oldHeld = new Promise((r) => { releaseOld = r; });
+  const oldStarted = new Promise((r) => { oldStartedResolve = r; });
+  const lateList = [{ txt: 'songs/late.txt' }];
+  await p.route('**/songs/late.txt', (r) => r.fulfill({ contentType: 'text/plain', body: '#TITLE:Late upload\n#ARTIST:Test\n#BPM:120\n: 0 2 0 hi\nE\n' }));
+  await p.route('**/songs/index.json', async (r) => {
+    const n = ++callNo;
+    if (n === 1) { oldStartedResolve(); await oldHeld; return r.fulfill({ contentType: 'application/json', body: '[]' }); }
+    return r.fulfill({ contentType: 'application/json', body: JSON.stringify(lateList) });
+  });
+  await p.evaluate(() => window.SHTV.songsChanged());
+  await oldStarted;
+  await p.evaluate(() => window.SHTV.songsChanged());
+  await p.waitForFunction(() => /Late upload/.test(document.querySelector('#songs').textContent));
+  releaseOld();
+  await sleep(250);
+  check('stale earlier songsChanged response does not overwrite newer song list', await p.evaluate(() => /Late upload/.test(document.querySelector('#songs').textContent)));
 });
