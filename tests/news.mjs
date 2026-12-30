@@ -1,0 +1,21 @@
+// "What's new" (news.js): who sees what, once.   node tests/news.mjs
+import fs from 'node:fs';
+import { NEWS, unseen, markSeen } from '../news.js';
+let fails = 0;
+const check = (l, ok, d) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${l}${d !== undefined ? '  (' + d + ')' : ''}`); if (!ok) fails++; };
+const store = (o) => { const m = new Map(Object.entries(o)); return { get length() { return m.size; }, key: (i) => [...m.keys()][i], getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
+const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+check('newest first, real days, short lines', NEWS.every((n, i) => /^\d{4}-\d\d-\d\d$/.test(n.day) && !Number.isNaN(Date.parse(n.day)) && n.text.length < 170 && (!i || NEWS[i - 1].day >= n.day)));
+check('every button it points at is on the page and has a label', NEWS.every((n) => !n.btn || (html.includes(`id="${n.btn}"`) && n.label)));
+check('a first visit ever: nothing', unseen(store({})).length === 0 && unseen(store({ somethingElse: '1' })).length === 0);
+const old = store({ prefs: '{}' });
+const all = unseen(old);
+check('used before this existed: everything since 28 Nov, one line per button', all.length === NEWS.length - 1 && new Set(all.filter((n) => n.btn).map((n) => n.btn)).size === all.filter((n) => n.btn).length, all.length);
+markSeen(old);
+check('seen once: nothing left', unseen(old).length === 0 && old.getItem('news') === NEWS[0].day);
+check('the next update: only what is newer', unseen(store({ news: '2026-12-26' })).every((n) => n.day > '2026-12-26') && unseen(store({ news: '2026-12-26' })).length === 2);
+check('a damaged value counts as not seen', unseen(store({ news: 'x', history: '[]' })).length === all.length);
+check('storage switched off: nothing, no error', unseen({ get length() { throw new Error('no'); }, getItem() { throw new Error('no'); } }).length === 0);
+check('offline copy and the phone app have this file', fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8').includes("'news.js'") && /WEB=.*\bnews\.js\b/.test(fs.readFileSync(new URL('../tools/build-apk.sh', import.meta.url), 'utf8')));
+console.log(fails ? `news: ${fails} FAILED` : 'news: passed');
+process.exitCode = fails ? 1 : 0;
