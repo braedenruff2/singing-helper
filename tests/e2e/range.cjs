@@ -42,6 +42,10 @@ test('range', async ({ url, newPage, check, sleep }) => {
   await p.waitForFunction(() => window.__state.node);
   await p.click('#range-btn');
   check('button turns into Done', (await p.textContent('#range-btn')) === 'Done');
+  await p.click('#drone');
+  await p.keyboard.press('d');
+  await sleep(100);
+  check('drone refuses to start during Find my range', (await p.evaluate(() => window.__state.drone)) === null && (await p.textContent('#drone')) === 'Drone');
   await p.waitForFunction(() => /highest G5/.test(document.getElementById('range-status').textContent), null, { timeout: 15000 }).catch(() => {});
   check('shows lowest and highest so far while singing', /Lowest C4 · highest G5/.test(await p.textContent('#range-status')), await p.textContent('#range-status'));
   await p.click('#range-btn');

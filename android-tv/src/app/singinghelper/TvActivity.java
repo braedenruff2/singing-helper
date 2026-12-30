@@ -47,14 +47,15 @@ import java.util.Map;
 public class TvActivity extends Activity {
     private WebView web;
     private File songs;
-    private volatile boolean running;
+    private final Object sockLock = new Object();
+    private boolean running;
     /** Which onStart the listener threads belong to: a thread from an earlier start that binds late (after onStop and
      *  a new onStart) closes instead of listening next to the new one (every pitch message twice, a busy port). */
-    private volatile int generation;
-    private boolean alive(int g) { return running && g == generation; }
-    private volatile DatagramSocket udp;
+    private int generation;
+    private boolean alive(int g) { synchronized (sockLock) { return running && g == generation; } }
+    private DatagramSocket udp;
     private long lastAck; // when the phone's pitch was last answered (TvFiles.ackDue)
-    private volatile ServerSocket http;
+    private ServerSocket http;
     private TvServer server;
     private WifiManager.MulticastLock multicast;
     private final String code = String.format(Locale.ROOT, "%04d", new SecureRandom().nextInt(10000));
@@ -98,8 +99,8 @@ public class TvActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
-        final int g = ++generation;
-        running = true;
+        final int g;
+        synchronized (sockLock) { g = ++generation; running = true; }
         if (web != null) web.onResume();
         try {
             WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -110,11 +111,12 @@ public class TvActivity extends Activity {
     }
 
     @Override protected void onStop() {
-        running = false;
-        generation++;
+        DatagramSocket u;
+        ServerSocket h;
+        synchronized (sockLock) { running = false; generation++; u = udp; udp = null; h = http; http = null; }
         if (web != null) { web.evaluateJavascript("window.SHTV&&SHTV.hide&&SHTV.hide()", null); web.onPause(); }
-        if (udp != null) udp.close();
-        try { if (http != null) http.close(); } catch (Exception ignored) { }
+        if (u != null) u.close();
+        try { if (h != null) h.close(); } catch (Exception ignored) { }
         if (multicast != null && multicast.isHeld()) multicast.release();
         super.onStop();
     }
@@ -150,8 +152,10 @@ public class TvActivity extends Activity {
             s.setReuseAddress(true);
             s.setBroadcast(true);
             s.bind(new InetSocketAddress(TvFiles.PITCH_PORT));
-            if (!alive(g)) { s.close(); return; } // the app left the screen (or started again) while this was starting
-            udp = s;
+            synchronized (sockLock) {
+                if (!running || g != generation) { s.close(); return; } // the app left the screen (or started again) while this was starting
+                udp = s;
+            }
             byte[] buf = new byte[600];
             while (alive(g)) {
                 DatagramPacket p = new DatagramPacket(buf, buf.length);
@@ -173,6 +177,7 @@ public class TvActivity extends Activity {
         } catch (Exception e) {
             if (alive(g)) toPage("window.SHTV&&SHTV.problem&&SHTV.problem(" + Assets.quote("The TV couldn't listen for the phone: " + e.getMessage()) + ")");
         } finally {
+            synchronized (sockLock) { if (udp == s) udp = null; }
             if (s != null) s.close(); // this start's socket never outlives its thread (onStop may have closed another)
         }
     }
@@ -212,13 +217,18 @@ public class TvActivity extends Activity {
                         if (req != null) for (Map.Entry<String, String> e : req.entrySet()) if ("range".equalsIgnoreCase(e.getKey())) rh = e.getValue();
                         long[] rg = TvFiles.range(rh, size);
                         FileInputStream in = new FileInputStream(f);
-                        if (rg == null) {
-                            h.put("Content-Length", String.valueOf(size));
-                            return new WebResourceResponse(mime, Assets.isText(mime) ? "UTF-8" : null, 200, "OK", h, in);
+                        try {
+                            if (rg == null) {
+                                h.put("Content-Length", String.valueOf(size));
+                                return new WebResourceResponse(mime, Assets.isText(mime) ? "UTF-8" : null, 200, "OK", h, in);
+                            }
+                            h.put("Content-Range", "bytes " + rg[0] + "-" + rg[1] + "/" + size);
+                            h.put("Content-Length", String.valueOf(rg[1] - rg[0] + 1));
+                            return new WebResourceResponse(mime, Assets.isText(mime) ? "UTF-8" : null, 206, "Partial Content", h, new TvFiles.RangeStream(in, rg[0], rg[1]));
+                        } catch (Exception e) {
+                            try { in.close(); } catch (Exception ignored) { }
+                            throw e;
                         }
-                        h.put("Content-Range", "bytes " + rg[0] + "-" + rg[1] + "/" + size);
-                        h.put("Content-Length", String.valueOf(rg[1] - rg[0] + 1));
-                        return new WebResourceResponse(mime, Assets.isText(mime) ? "UTF-8" : null, 206, "Partial Content", h, new TvFiles.RangeStream(in, rg[0], rg[1]));
                     }
                 } catch (Exception ignored) { }
             }
@@ -247,14 +257,17 @@ public class TvActivity extends Activity {
                 try { ss.bind(new InetSocketAddress(TvFiles.UPLOAD_PORT)); break; }
                 catch (java.io.IOException e) { ss.close(); if (i >= 9 || !alive(g)) throw e; Thread.sleep(300); }
             }
-            if (!alive(g)) { ss.close(); return; }
-            http = ss;
+            synchronized (sockLock) {
+                if (!running || g != generation) { ss.close(); return; }
+                http = ss;
+            }
             while (alive(g)) {
                 final Socket c = ss.accept();
                 new Thread(() -> server.handle(c), "upload").start();
             }
         } catch (Exception ignored) {
         } finally {
+            synchronized (sockLock) { if (http == ss) http = null; }
             try { if (ss != null) ss.close(); } catch (Exception ignored) { } // never left listening on 47322 after its start ended
         }
     }
