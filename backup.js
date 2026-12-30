@@ -1,6 +1,7 @@
 // "Back up my progress": everything this page keeps in the browser about his singing (practice history, range, key and
 // timing per song, saved charts, calibration, settings) as one JSON file, and back. The Spotify login is never in it.
-const EXACT = ['history', 'range', 'mic', 'offset', 'outDelay', 'key_exercises', 'key_ex_adj', 'prefs', 'tv_ip', 'sp_client_id'];
+import { readDays, addDays } from './practice.js';
+const EXACT = ['history', 'daily', 'range', 'mic', 'offset', 'outDelay', 'key_exercises', 'key_ex_adj', 'prefs', 'tv_ip', 'sp_client_id'];
 const PREFIX = ['chart_', 'offset_', 'key_', 'part_'];
 export const wanted = (k) => EXACT.includes(k) || (PREFIX.some((p) => k.startsWith(p)) && k.length < 200);
 const MAX_HISTORY = 200;
@@ -29,10 +30,11 @@ export function readBackup(text) {
   const data = {};
   for (const [k, v] of Object.entries(o.data)) if (wanted(k) && typeof v === 'string') data[k] = v;
   if ('history' in data) data.history = JSON.stringify(sessions(data.history));
+  if ('daily' in data) data.daily = JSON.stringify(readDays(data.daily));
   return { data, at: Date.parse(o.at) || 0, counts: count(data) };
 }
 
-// Practice sessions are added to the ones here (never twice, the newest 200 kept); everything else in the file replaces
+// Practice sessions and days are added to the ones here (never twice, the newest 200 / 400 kept); everything else in the file replaces
 // what's here, and what the file doesn't have stays. All or nothing: a full storage puts everything back as it was.
 export function restoreBackup(store, backup) {
   const data = { ...backup.data };
@@ -44,6 +46,7 @@ export function restoreBackup(store, backup) {
     }
     data.history = JSON.stringify([...seen.values()].sort((a, b) => a.at - b.at).slice(-MAX_HISTORY));
   }
+  if ('daily' in data) data.daily = JSON.stringify(addDays(readDays(store.getItem('daily')), readDays(data.daily))); // practice days too
   const before = Object.keys(data).map((k) => [k, store.getItem(k)]);
   try { for (const [k, v] of Object.entries(data)) store.setItem(k, v); } catch (_) {
     for (const [k] of before) store.removeItem(k); // make room first, then the old values fit again
