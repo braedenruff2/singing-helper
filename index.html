@@ -123,7 +123,7 @@
       <div class="row tools"><button id="loop">Loop line</button><button id="summary-btn">Summary</button></div>
     </div>
     <dialog id="setup"><form method="dialog"><h2>Check my setup</h2><div id="setup-body"></div>
-      <div class="row" style="margin-top:10px"><button type="button" id="setup-copy">Copy report</button><button>Close</button></div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap"><button type="button" id="setup-room">Measure TV / room (2 s)</button><button type="button" id="setup-gate-apply" hidden>Use suggested gate</button><button type="button" id="setup-copy">Copy report</button><button>Close</button></div>
       <p class="hint" id="setup-copied"></p></form></dialog>
     <dialog id="summary"><form method="dialog"><h2>Practice summary</h2><div id="summary-body"></div><button>Close</button></form></dialog>
   </section>
@@ -174,8 +174,8 @@
       <input id="offset" type="range" min="-3000" max="3000" step="10" value="0">
       <div class="row" style="margin-top:6px"><button id="sync">Auto-sync</button></div>
       <p class="hint" id="sync-status">Lines the notes up with Spotify using Live song pitch.</p>
-      <label for="gate">Mic sensitivity gate</label>
-      <input id="gate" type="range" min="0.001" max="0.05" step="0.001" value="0.008">
+      <label for="gate">Mic sensitivity gate: <span id="gate-v">0.008</span></label>
+      <input id="gate" type="range" min="0.001" max="0.15" step="0.001" value="0.008">
       <label><input id="fold" type="checkbox" checked> Match any octave (sing in your own range)</label>
       <label><input id="smooth" type="checkbox"> Steady needle (light smoothing)</label>
     </div>
