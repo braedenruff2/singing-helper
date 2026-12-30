@@ -68,6 +68,9 @@ async function tokenRequest(params) {
     throw new Error(j.error_description || j.error || 'token error');
   }
   if (!j || typeof j.access_token !== 'string' || !j.access_token) throw new Error('Spotify returned no access token');
+  if (params.grant_type === 'authorization_code' && (typeof j.refresh_token !== 'string' || !j.refresh_token)) {
+    throw new Error('Spotify returned no refresh token');
+  }
   LS.setItem('sp_access', j.access_token);
   const ttl = Number(j.expires_in);
   LS.setItem('sp_expires', String(Date.now() + Math.max(0, (Number.isFinite(ttl) && ttl > 0 ? ttl : 3600) - 60) * 1000));
@@ -111,12 +114,14 @@ async function accessToken() {
 // Returns { id, name, artist, album, durationMs, isPlaying, progressMs, at } or null.
 // `at` is the performance.now() moment progressMs refers to (midpoint of the request).
 export async function nowPlaying(retried = false) {
+  const gen = authGen;
   const tok = await accessToken();
   const t0 = performance.now();
   const r = await fetchT('https://api.spotify.com/v1/me/player/currently-playing', {
     headers: { Authorization: 'Bearer ' + tok },
   }, 5000);
   const t1 = performance.now();
+  if (gen !== authGen) throw loggedOutError();
   if (r.status === 204) return null;
   if (r.status === 401) {
     // token expired early (or was revoked): refresh and ask again, rather than reporting
@@ -133,6 +138,7 @@ export async function nowPlaying(retried = false) {
   }
   if (!r.ok) throw new Error('Spotify ' + r.status);
   const j = await r.json();
+  if (gen !== authGen) throw loggedOutError();
   if (!j || !j.item || (j.item.type && j.item.type !== 'track')) return null; // a podcast episode has no lyrics or notes
   const artists = Array.isArray(j.item.artists) ? j.item.artists : [];
   return {
@@ -152,10 +158,12 @@ export async function nowPlaying(retried = false) {
 
 // Jump playback to `ms` (needs Premium + the modify scope; reconnect if you logged in before it was added).
 export async function seek(ms, retried = false) {
+  const gen = authGen;
   const tok = await accessToken();
   const r = await fetchT('https://api.spotify.com/v1/me/player/seek?position_ms=' + Math.max(0, Math.round(ms)), {
     method: 'PUT', headers: { Authorization: 'Bearer ' + tok },
   }, 5000);
+  if (gen !== authGen) throw loggedOutError();
   if (r.status === 401 && !retried) {
     LS.setItem('sp_expires', '0');
     return seek(ms, true);

@@ -16,17 +16,25 @@ test('calibration-tuner-pwa', async ({ url, newPage, check }) => {
     s.clickOut = out; s.micSrc = mic; s.micLatency = 0;
   });
   await p.click('#cal-mic');
+  await p.waitForFunction(() => /Listening/.test(document.getElementById('cal-status').textContent), null, { timeout: 5000 });
+  await p.keyboard.press('d');
+  await p.waitForTimeout(100);
+  check('drone refuses to start during speaker calibration', (await p.evaluate(() => window.__state.drone)) == null);
   await p.waitForFunction(() => /set to|Couldn't/.test(document.getElementById('cal-status').textContent), null, { timeout: 15000 });
   const mic = await p.textContent('#cal-status');
   const mm = /set to (\d+) ms/.exec(mic);
   check('speaker measurement ~120 ms', mm && Math.abs(+mm[1] - 120) <= 10, mic);
   await p.evaluate(() => { window.__state.clickOut = null; });
-  // tap test: press Space 150 ms after each click
+  // tap test: press Space 150 ms after each click, with bogus held-key repeats mixed in
   await p.click('#cal-tap');
   await p.waitForFunction(() => window.__state.tapClicks);
   await p.evaluate(async () => {
     const ctx = window.__state.ctx, { t0, gap, n } = window.__state.tapClicks;
     for (let i = 0; i < n; i++) {
+      // repeated Space/t keys at +0.02 s (two per click) must be ignored, or they pull the median down to ~20 ms
+      while (ctx.currentTime < t0 + i * gap + 0.02) await new Promise((r) => setTimeout(r, 2));
+      dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', repeat: true }));
+      dispatchEvent(new KeyboardEvent('keydown', { key: 't', repeat: true }));
       while (ctx.currentTime < t0 + i * gap + 0.15) await new Promise((r) => setTimeout(r, 2));
       dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' }));
     }
@@ -34,11 +42,14 @@ test('calibration-tuner-pwa', async ({ url, newPage, check }) => {
   await p.waitForFunction(() => /set to|Not enough/.test(document.getElementById('cal-status').textContent), null, { timeout: 15000 });
   const tap = await p.textContent('#cal-status');
   const tm = /set to (\d+) ms/.exec(tap);
-  check('tap test ~150 ms', tm && Math.abs(+tm[1] - 150) <= 15, tap);
+  check('tap test ~150 ms (ignoring held-key repeats)', tm && Math.abs(+tm[1] - 150) <= 15, tap);
   check('output delay remembered', (await p.evaluate(() => localStorage.getItem('outDelay'))) === (tm && tm[1]));
   await p.keyboard.press('d');
   await p.waitForTimeout(300);
   check('D turns the drone on', (await p.evaluate(() => window.__state.drone)) === 57 && /Stop/.test(await p.textContent('#drone')));
+  await p.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { key: 'd', repeat: true })));
+  await p.waitForTimeout(100);
+  check('held D repeat does not toggle drone off', (await p.evaluate(() => window.__state.drone)) === 57);
   await p.keyboard.press('d');
   await p.waitForTimeout(100);
   check('D again turns it off', (await p.evaluate(() => window.__state.drone)) == null);

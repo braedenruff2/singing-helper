@@ -31,24 +31,51 @@ test('screens', async ({ url, newPage, check, shot, sleep }) => {
     await p.click('#stage'); await sleep(200);
     off = await offScreen(p, STAGE);
     check(`${name}: stage view too`, !off.length, off.join(' '));
+    check(`${name}: stage button reports aria-pressed=true`, (await p.getAttribute('#stage', 'aria-pressed')) === 'true');
     if (process.env.SHOTS) await shot(p, `screens-${width}.png`);
-    await p.click('#stage');
+    await p.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { key: 's', repeat: true })));
+    await sleep(50);
+    check(`${name}: held S repeat does not toggle stage view`, await p.evaluate(() => document.body.classList.contains('stage')));
+    await p.keyboard.press('Escape'); await sleep(100);
+    check(`${name}: Escape exits stage view and resets aria-pressed`, await p.evaluate(() => !document.body.classList.contains('stage') && document.getElementById('stage').getAttribute('aria-pressed') === 'false'));
     await p.click('#summary-btn'); await p.waitForFunction(() => document.getElementById('summary').open);
     check(`${name}: the summary's Close can be reached`, await p.evaluate(() => { const b = document.querySelector('#summary button'); b.scrollIntoView(); const r = b.getBoundingClientRect(); return r.bottom <= innerHeight + 1 && r.top >= -1; }));
     await p.close();
   }
-  // an error next to Start mic is never cut off (only the mic's name and numbers are)
+  // an error next to Start mic is never cut off (only the mic's name and numbers are), and #setup wraps cleanly at 360px with larger text
   const e = await newPage({ viewport: { width: 412, height: 840 } });
   await e.addInitScript(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error('the headset went away while the app was opening it, plug it in again and press Start mic')); });
   await e.goto(url); await e.click('#start');
   await e.waitForFunction(() => /Mic error/.test(document.getElementById('lat').textContent));
   check('a mic error shows in full on a phone', await e.evaluate(() => { const l = document.getElementById('lat'); return l.scrollWidth <= l.clientWidth + 1 && getComputedStyle(l).whiteSpace === 'normal' && l.getBoundingClientRect().right <= innerWidth; }));
+  await e.setViewportSize({ width: 360, height: 700 });
+  await e.click('#setup-btn');
+  await e.waitForFunction(() => document.getElementById('setup').open);
+  const setupWrap = await e.evaluate(() => {
+    const d = document.getElementById('setup');
+    d.style.zoom = '1.3';
+    const ok = d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth;
+    const info = `${d.scrollWidth}/${d.clientWidth}`;
+    d.style.zoom = '';
+    return { ok, info };
+  });
+  check('setup modal wraps without horizontal overflow at 360px zoom 1.3', setupWrap.ok, setupWrap.info);
   await e.close();
 
   const tv = await newPage({ viewport: { width: 960, height: 540 } }); // a 1080p Fire TV shows web pages at 960 x 540
+  await tv.addInitScript(() => {
+    window.SHTVAndroid = { info: () => JSON.stringify({ ip: '192.168.1.50', upload: 'http://192.168.1.50:47322/', code: '1234' }) };
+  });
   await tv.goto(url + 'tv.html'); await tv.waitForSelector('#songs button');
-  let off = await offScreen(tv, ['h1', '#status', '#pitch', '#level', '#lag', '#mel', '#songs button', '#help']);
-  check('TV list: title, status, buttons, first song and help on the screen', !off.length, off.join(' '));
+  let off = await offScreen(tv, ['h1', '#status', '#pitch', '#level', '#lag', '#mel', '#songs button', '#add', '#help']);
+  check('TV list (with upload line): title, status, buttons, first song, add and help on the screen', !off.length, off.join(' '));
+  const tvZoomOff = await tv.evaluate(() => {
+    document.body.style.zoom = '1.2';
+    const bad = ['#add', '#help'].filter((s) => { const r = document.querySelector(s).getBoundingClientRect(); return !(r.height > 0 && r.bottom <= innerHeight + 1 && r.top >= -1); });
+    document.body.style.zoom = '';
+    return bad;
+  });
+  check('TV list: add and help stay on screen at zoom 1.2', !tvZoomOff.length, tvZoomOff.join(' '));
   await tv.keyboard.press('Enter'); await sleep(1500);
   off = await offScreen(tv, ['#now', '#score', '#bars', '#line', '#next', '#progress']);
   check('TV singing: bars, both lines and the score on the screen', !off.length, off.join(' '));
