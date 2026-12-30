@@ -24,6 +24,7 @@ step('chart-parity', 'chart-parity.mjs', false); // the page's charts and tools/
 step('backup', 'backup.mjs', false); // back up / restore: contents, merge, refusals
 step('karaoke', 'karaoke.mjs', false);
 step('range', 'range.mjs', false); // "Find my range": held lowest/highest notes, voice type, fitting keys // the TV karaoke screen's logic (UltraStar read/write, scoring, phone messages)
+step('routine', 'routine.mjs', false); // "Today's 10 minutes": slide chart, daily steps, streak, weekly trend
 step('bench', 'bench.cjs', false);
 step('mic-chain', 'mic-chain.cjs', false); // synthetic wireless-mic/USB-C cable chain (60/50 Hz hum, hiss, clip, comp, drift)
 step('java', 'java.cjs', false); // the phone app's plain-Java helpers

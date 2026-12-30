@@ -5,6 +5,7 @@ import { melodyPitch, resetMelody } from './melody.js';
 import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
 import { makeBackup, backupName, readBackup, restoreBackup } from './backup.js';
 import { RangeFinder, voiceType, exerciseKey, songKeyFit, loadRange, noteName as rangeNote } from './range.js';
+import { dayKey, buildRoutine, loadRoutines, saveRoutine, routineStatsText } from './routine.js';
 
 const $ = (id) => document.getElementById(id);
 const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
@@ -1005,6 +1006,7 @@ function frame() {
   drawLyrics(song);
   checkLoop(song);
   updateGuide(song);
+  checkRoutine(song);
 }
 
 function roundRect(x, y0, w, h, r) {
@@ -1406,11 +1408,7 @@ let exerciseLoad = 0;
   for (const gr of groups) [...gr.children].sort((a, b) => at(a) - at(b)).forEach((o) => gr.append(o));
   groups.sort((a, b) => at(a.children[0]) - at(b.children[0])).forEach((gr) => sel.append(gr));
 }
-async function startExercise(file) {
-  const ticket = ++exerciseLoad;
-  const text = await (await fetch(file)).text();
-  if (ticket !== exerciseLoad || $('exercise').value !== file) return; // changed your mind while it loaded
-  const chart = parseUltraStar(text);
+function loadExerciseChart(chart, label, file) {
   // remember what to go back to when there's no Spotify song to reload it from
   if (!state.exerciseMode) state.preExercise = { chart: state.chart, key: state.key || 0, offset: state.offset, clock: state.manualClock };
   newRun(); // the song's or the previous exercise's run, before the new chart replaces it
@@ -1428,7 +1426,14 @@ async function startExercise(file) {
   const how = chart.echo ? 'Listen to each outlined note, then sing it back'
     : chart.melody ? `Sing along with the melody${state.guideAuto ? ' (guide tone on for this song; untick “guide tone” under Tuner to sing alone; headphones keep the mic from hearing it)' : ''}`
       : 'Sing along';
-  $('us-status').textContent = `${chart.melody ? (isCarol(file) ? 'Carol' : 'Song') : 'Exercise'}: “${chart.title}” (${chart.notes.length} notes). ${how}; Y for the summary. Pick “—” to go back to the song.`;
+  $('us-status').textContent = `${chart.melody ? (isCarol(file) ? 'Carol' : 'Song') : 'Exercise'}: “${chart.title || label}” (${chart.notes.length} notes). ${how}; Y for the summary. Pick “—” to go back to the song.`;
+}
+async function startExercise(file) {
+  if (state.routine && !state.routine.loading) stopRoutine();
+  const ticket = ++exerciseLoad;
+  const text = await (await fetch(file)).text();
+  if (ticket !== exerciseLoad || $('exercise').value !== file) return; // changed your mind while it loaded
+  loadExerciseChart(parseUltraStar(text), file, file);
 }
 // Carols (#MELODY:yes charts) have no song to sing with, so the guide tone plays their melody: ticked for the carol
 // only, never saved as his setting, and unticked again when he leaves it (unless he ticked or unticked it himself)
@@ -1439,6 +1444,7 @@ function autoGuide(on) {
 }
 
 function leaveExercise() {
+  if (state.routine && !state.routine.loading) stopRoutine();
   if (!state.exerciseMode) { $('exercise').value = ''; return; }
   exerciseLoad++;
   newRun(); // still on the exercise's chart and clock: it goes into Progress as it stands
@@ -1553,6 +1559,136 @@ $('exercise').onchange = (e) => {
   if (!e.target.value) { leaveExercise(); return; }
   startExercise(e.target.value).catch((err) => { $('us-status').textContent = 'Could not load the exercise: ' + err.message; });
 };
+
+// ---------------------------------------------------------------- Today's 10 minutes (routine.js)
+function showRoutineStats() {
+  let rows = [];
+  try { rows = loadRoutines(localStorage.getItem('routine')); } catch (_) { /* ignore */ }
+  $('routine-stats').textContent = routineStatsText(rows, window.__today || new Date());
+}
+function updateRoutineUI() {
+  const r = state.routine;
+  if (!r) {
+    $('routine-btn').textContent = 'Today’s 10 min';
+    $('routine-skip').hidden = true;
+    $('routine-next').hidden = true;
+    $('routine-status').textContent = '4 quick steps: warm-up, range slide, hear it / sing it back, and a song (run twice or repeat steps for 10 min).';
+    return;
+  }
+  const s = r.steps[r.i], last = r.i === r.steps.length - 1;
+  $('routine-btn').textContent = 'Stop routine';
+  $('routine-skip').hidden = false; $('routine-skip').textContent = last ? 'Finish routine' : 'Next step';
+  $('routine-skip').disabled = !!r.loading;
+  $('routine-next').hidden = false; $('routine-next').textContent = last ? 'Finish' : 'Next step';
+  $('routine-next').disabled = !!r.loading;
+  $('routine-status').textContent = `${r.loading ? 'Loading step' : 'Step'} ${r.i + 1}/${r.steps.length}: ${s.label}.`;
+}
+function currentStepScore() {
+  if (!state.chart) return { pct: 0, notes: 0, bias: 0 };
+  const echo = state.chart.echo ? echoStats(state.chart.notes, state.hits, songPos()) : null;
+  if (echo) return { pct: echo.notes.length ? echo.matched / echo.notes.length : 0, notes: echo.notes.length, bias: 0 };
+  let good = 0, tot = 0, near = 0, sum = 0;
+  for (const h of state.hits.values()) { tot++; if (h.good / h.total > 0.5) good++; near += h.near; sum += h.sum; }
+  return { pct: tot ? good / tot : 0, notes: tot, bias: near ? sum / near : 0 };
+}
+function stopRoutine(msg, leave = false) {
+  if (!state.routine) return;
+  const r = state.routine;
+  state.routine = null;
+  if (leave && state.exerciseMode) leaveExercise();
+  else if (!leave && r.loading) exerciseLoad++;
+  updateRoutineUI();
+  if (msg) $('routine-status').textContent = msg;
+}
+async function runRoutineStep(idx) {
+  const r = state.routine;
+  if (!r) return;
+  r.loading = true; r.i = idx; r.lastEnd = Infinity;
+  const step = r.steps[idx];
+  const ticket = ++exerciseLoad;
+  let chart;
+  if (step.text != null) {
+    chart = parseUltraStar(step.text);
+  } else {
+    const text = await (await fetch(step.file)).text();
+    if (state.routine !== r || ticket !== exerciseLoad) return;
+    chart = parseUltraStar(text);
+  }
+  if (state.routine !== r || ticket !== exerciseLoad) return;
+  step.label = chart.title || step.label;
+  $('exercise').value = step.file || '';
+  loadExerciseChart(chart, step.file || step.id, step.file || '');
+  r.lastEnd = chart.notes.length ? Math.max(...chart.notes.map((n) => n.t + n.dur)) : 0;
+  r.loading = false; r.advancing = false;
+  updateRoutineUI();
+}
+function finishRoutine() {
+  const r = state.routine;
+  if (!r) return;
+  r.loading = true;
+  leaveExercise();
+  state.routine = null;
+  const scored = r.results.filter((x) => x.notes > 0);
+  const totalNotes = scored.reduce((s, x) => s + x.notes, 0);
+  const pct = scored.length ? scored.reduce((s, x) => s + x.pct, 0) / scored.length : 0;
+  let saved = false;
+  if (totalNotes > 0) {
+    let rows = [];
+    try { rows = loadRoutines(localStorage.getItem('routine')); } catch (_) { /* ignore */ }
+    rows = saveRoutine(rows, { day: dayKey(r.today), at: Date.now(), pct, totalNotes, steps: r.results });
+    try { localStorage.setItem('routine', JSON.stringify(rows)); saved = true; } catch (_) { /* ignore */ }
+  }
+  updateRoutineUI();
+  showRoutineStats();
+  const box = $('summary-body');
+  box.textContent = '';
+  const add = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; box.append(el); return el; };
+  if (totalNotes > 0) {
+    add('p', `Routine complete: ${Math.round(pct * 100)}% across ${scored.length} step${scored.length === 1 ? '' : 's'}.`, 'big');
+    const ul = add('ul', '');
+    for (const st of r.results) {
+      const li = document.createElement('li');
+      li.textContent = st.notes > 0 ? `${st.label}: ${Math.round(st.pct * 100)}% (${st.notes} notes)` : `${st.label}: skipped`;
+      ul.append(li);
+    }
+    add('p', saved ? $('routine-stats').textContent : 'Could not save this routine: browser storage is full.');
+  } else {
+    add('p', 'Routine finished (no notes sung, so nothing was saved to your streak).');
+  }
+  $('summary').showModal();
+}
+async function advanceRoutine() {
+  const r = state.routine;
+  if (!r || r.loading || r.advancing) return;
+  r.advancing = true;
+  const step = r.steps[r.i], sc = currentStepScore();
+  r.results.push({ id: step.id, label: step.label, pct: sc.pct, notes: sc.notes, bias: sc.bias });
+  if (r.i + 1 < r.steps.length) {
+    try { await runRoutineStep(r.i + 1); }
+    catch (err) { stopRoutine('Could not load the next step: ' + err.message, true); }
+  } else {
+    finishRoutine();
+  }
+}
+function checkRoutine(song) {
+  const r = state.routine;
+  if (!r || r.loading || r.advancing || song == null || songPaused() || document.hidden) return;
+  if (song > r.lastEnd + 2200) advanceRoutine();
+}
+$('routine-btn').onclick = async () => {
+  if (state.routine) { stopRoutine('Routine stopped.', true); return; }
+  if (state.rangeFind) cancelRange('Stopped to start Today’s 10 minutes.');
+  if (!state.node) await startMic().catch(() => {});
+  if (state.routine) return;
+  const today = window.__today || new Date();
+  state.routine = { steps: buildRoutine(myRange, today), i: 0, results: [], today, loading: true, advancing: false, lastEnd: Infinity };
+  updateRoutineUI();
+  try { await runRoutineStep(0); }
+  catch (err) { stopRoutine('Could not start the routine: ' + err.message); }
+};
+$('routine-skip').onclick = advanceRoutine;
+$('routine-next').onclick = advanceRoutine;
+showRoutineStats();
 
 $('usfile').onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return;

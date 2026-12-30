@@ -40,4 +40,10 @@ check('other files refused in plain words', /isn’t a Singing Helper backup/.te
 check('a newer format asks for an update', /newer version/.test(refused('{"app":"singing-helper","format":2,"data":{}}')));
 const odd = readBackup('\uFEFF' + JSON.stringify({ app: 'singing-helper', format: 1, data: { history: '[1,null,{"pct":"x"},{"pct":0.5,"at":5,"song":"s"}]', sp_refresh: 'stolen', key_a: 3, evil: 'x' } }));
 check('damaged or foreign entries are dropped', JSON.stringify(odd.data) === JSON.stringify({ history: '[{"pct":0.5,"at":5,"song":"s"}]' }), JSON.stringify(odd.data));
+const rt = (day, at, pct = 0.8) => ({ day, at, pct, totalNotes: 10, steps: [] });
+const rA = new Store({ routine: JSON.stringify([rt('2026-12-28', 1000, 0.7), rt('2026-12-29', 2000, 0.8)]) });
+const rB = new Store({ routine: JSON.stringify([rt('2026-12-27', 500, 0.6), rt('2026-12-29', 2000, 0.8)]) });
+restoreBackup(rB, readBackup(makeBackup(rA).text));
+const mergedR = JSON.parse(rB.getItem('routine'));
+check('routines merge across backup and device without duplicates', mergedR.map((x) => x.day).join() === '2026-12-27,2026-12-28,2026-12-29', JSON.stringify(mergedR));
 console.log(fails ? `backup: ${fails} FAILED` : 'backup: passed'); process.exitCode = fails ? 1 : 0;
