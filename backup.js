@@ -1,12 +1,19 @@
 // "Back up my progress": everything this page keeps in the browser about his singing (practice history, range, key and
 // timing per song, saved charts, calibration, settings) as one JSON file, and back. The Spotify login is never in it.
-const EXACT = ['history', 'range', 'mic', 'offset', 'outDelay', 'key_exercises', 'key_ex_adj', 'prefs', 'tv_ip', 'sp_client_id'];
+const EXACT = ['history', 'routine', 'range', 'mic', 'offset', 'outDelay', 'key_exercises', 'key_ex_adj', 'prefs', 'tv_ip', 'sp_client_id'];
 const PREFIX = ['chart_', 'offset_', 'key_', 'part_'];
 export const wanted = (k) => EXACT.includes(k) || (PREFIX.some((p) => k.startsWith(p)) && k.length < 200);
 const MAX_HISTORY = 200;
+const MAX_ROUTINES = 365;
 
 function sessions(text) {
   try { const h = JSON.parse(text || '[]'); return Array.isArray(h) ? h.filter((r) => r && typeof r === 'object' && Number.isFinite(r.pct) && Number.isFinite(r.at)) : []; } catch (_) { return []; }
+}
+function routineRows(text) {
+  try {
+    const a = JSON.parse(text || '[]');
+    return Array.isArray(a) ? a.filter((r) => r && typeof r === 'object' && typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day) && Number.isFinite(r.at) && Number.isFinite(r.pct) && r.pct >= 0 && r.pct <= 1) : [];
+  } catch (_) { return []; }
 }
 const count = (data) => ({ sessions: sessions(data.history).length, charts: Object.keys(data).filter((k) => k.startsWith('chart_')).length, range: 'range' in data });
 
@@ -29,6 +36,7 @@ export function readBackup(text) {
   const data = {};
   for (const [k, v] of Object.entries(o.data)) if (wanted(k) && typeof v === 'string') data[k] = v;
   if ('history' in data) data.history = JSON.stringify(sessions(data.history));
+  if ('routine' in data) data.routine = JSON.stringify(routineRows(data.routine));
   return { data, at: Date.parse(o.at) || 0, counts: count(data) };
 }
 
@@ -43,6 +51,13 @@ export function restoreBackup(store, backup) {
       if (!old || r.at > old.at) seen.set(id, r);
     }
     data.history = JSON.stringify([...seen.values()].sort((a, b) => a.at - b.at).slice(-MAX_HISTORY));
+  }
+  if ('routine' in data) {
+    const seen = new Map();
+    for (const r of [...routineRows(data.routine), ...routineRows(store.getItem('routine'))]) {
+      seen.set(`${r.day}|${r.at}`, r);
+    }
+    data.routine = JSON.stringify([...seen.values()].sort((a, b) => a.at - b.at).slice(-MAX_ROUTINES));
   }
   const before = Object.keys(data).map((k) => [k, store.getItem(k)]);
   try { for (const [k, v] of Object.entries(data)) store.setItem(k, v); } catch (_) {

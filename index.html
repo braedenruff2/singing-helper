@@ -120,7 +120,7 @@
       <div id="lyr-count"></div>
       <div id="lyr-cur"></div>
       <div id="lyr-next"></div>
-      <div class="row tools"><button id="loop">Loop line</button><button id="summary-btn">Summary</button></div>
+      <div class="row tools"><button id="loop">Loop line</button><button id="summary-btn">Summary</button><button id="routine-next" hidden>Next step</button></div>
     </div>
     <dialog id="setup"><form method="dialog"><h2>Check my setup</h2><div id="setup-body"></div>
       <div class="row" style="margin-top:10px"><button type="button" id="setup-copy">Copy report</button><button>Close</button></div>
@@ -128,6 +128,12 @@
     <dialog id="summary"><form method="dialog"><h2>Practice summary</h2><div id="summary-body"></div><button>Close</button></form></dialog>
   </section>
   <aside>
+    <div id="routine-box">
+      <h2>Today’s 10 minutes</h2>
+      <div class="row" style="flex-wrap:wrap"><button id="routine-btn" class="primary">Today’s 10 min</button><button id="routine-skip" hidden>Next step</button></div>
+      <p class="hint" id="routine-status">4 quick steps: warm-up, range slide, hear it / sing it back, and a song (run twice or repeat steps for 10 min).</p>
+      <p class="hint" id="routine-stats"></p>
+    </div>
     <div>
       <h2>Microphone</h2>
       <div class="row"><select id="mic-pick" aria-label="Microphone"><option value="">Phone / computer default</option></select><button id="mic-refresh" title="Look for mics again (after plugging one in)">↻</button></div>
