@@ -18,7 +18,7 @@ check('default slide parses around C3-C4', defSlide.title === 'Range slide' && M
 
 const bari = parseUltraStar(slideChart({ lo: 45, hi: 69 }));
 const bariMidis = bari.notes.map((n) => n.midi);
-check('baritone slide stays inside comfortable range', Math.min(...bariMidis) >= 47 && Math.max(...bariMidis) <= 67 && Math.max(...bariMidis) - Math.min(...bariMidis) <= 12, `${Math.min(...bariMidis)}..${Math.max(...bariMidis)}`);
+check('baritone slide is centered inside comfortable range', Math.min(...bariMidis) === 51 && Math.max(...bariMidis) === 63, `${Math.min(...bariMidis)}..${Math.max(...bariMidis)}`);
 
 const narrow = parseUltraStar(slideChart({ lo: 55, hi: 60 }));
 const narrowMidis = narrow.notes.map((n) => n.midi);
@@ -41,10 +41,10 @@ const loaded = loadRoutines(JSON.stringify([
   null,
   { day: 'bad', at: 1, pct: 0.5 },
   { day: '2026-12-28', at: 20, pct: 1.5 },
-  { day: '2026-12-28', at: 200, pct: 0.8 },
-  { day: '2026-12-27', at: 100, pct: 0.6 },
+  { day: '2026-12-28', at: 200, pct: 0.8, totalNotes: 'oops' },
+  { day: '2026-12-27', at: 100, pct: 0.6, totalNotes: 12 },
 ]));
-check('loadRoutines filters bad rows and sorts', loaded.map((x) => x.day).join() === '2026-12-27,2026-12-28', JSON.stringify(loaded));
+check('loadRoutines filters bad rows, normalizes totalNotes, and sorts', loaded.map((x) => x.day).join() === '2026-12-27,2026-12-28' && loaded[0].totalNotes === 12 && loaded[1].totalNotes === 0, JSON.stringify(loaded));
 check('loadRoutines handles broken JSON', loadRoutines('{bad').length === 0);
 
 // saveRoutine replaces same timestamp and caps at 365

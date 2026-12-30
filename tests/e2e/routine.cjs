@@ -16,6 +16,8 @@ test('routine', async ({ url, newPage, check, sleep }) => {
     };
     // 1-day streak alive from yesterday, plus one routine last week (70%)
     localStorage.setItem('routine', JSON.stringify([old(7, 0.7), old(1, 0.8)]));
+    // manual exercise shift must not push the generated Range slide outside the measured range
+    localStorage.setItem('key_ex_adj', '8');
   });
   await p.reload();
 
@@ -31,19 +33,24 @@ test('routine', async ({ url, newPage, check, sleep }) => {
   await waitStep(2);
   const slideRange = await p.evaluate(() => {
     const ms = window.__state.chart.notes.map((n) => n.midi);
-    return { lo: Math.min(...ms), hi: Math.max(...ms), title: window.__state.chart.title };
+    return { lo: Math.min(...ms), hi: Math.max(...ms), key: window.__state.key, title: window.__state.chart.title };
   });
-  check('step 2 generates Range slide inside measured range', slideRange.title === 'Range slide' && slideRange.lo >= 45 && slideRange.hi <= 69, JSON.stringify(slideRange));
+  check('step 2 generates Range slide centered inside measured range even with key_ex_adj set', slideRange.title === 'Range slide' && slideRange.lo === 51 && slideRange.hi === 63 && slideRange.key === 0, JSON.stringify(slideRange));
   await p.click('#routine-skip');
   await waitStep(3);
   check('step 3 runs an echo exercise', await p.evaluate(() => !!window.__state.chart && !!window.__state.chart.echo));
+  // Advance clock past the first echo note without singing anything: skipping must still count as skipped, not 0%
+  await p.evaluate(() => {
+    const first = window.__state.chart.notes.find((n) => !n.listen && !n.free);
+    window.__state.manualClock = performance.now() - (first.t + first.dur + 200);
+  });
   await p.click('#routine-next');
   await waitStep(4);
   check('step 4 runs a built-in song with guide tone turned on automatically', await p.evaluate(() => !!window.__state.chart && !!window.__state.chart.melody && document.getElementById('guide').checked && !!window.__state.guideAuto));
   check('last step labels button Finish', (await p.textContent('#routine-next')) === 'Finish' && (await p.textContent('#routine-skip')) === 'Finish routine');
   await p.click('#routine-next');
   await p.waitForFunction(() => document.getElementById('summary').open);
-  check('skipping with zero notes does not add to streak', /no notes sung/.test(await p.textContent('#summary-body')) && (await p.evaluate(() => JSON.parse(localStorage.getItem('routine')).length)) === 2);
+  check('skipping with zero notes (even past an echo note) does not add to streak', /no notes sung/.test(await p.textContent('#summary-body')) && (await p.evaluate(() => JSON.parse(localStorage.getItem('routine')).length)) === 2);
   check('guide tone turns back off after routine ends', await p.evaluate(() => !document.getElementById('guide').checked && !window.__state.guideAuto));
   await p.click('#summary button');
 
