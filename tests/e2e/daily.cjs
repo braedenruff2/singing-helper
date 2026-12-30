@@ -6,7 +6,7 @@ const { test, EXAMPLES } = require('./lib.cjs');
 const offScreen = (p, sels) => p.evaluate((ss) => ss.filter((s) => { const r = document.querySelector(s).getBoundingClientRect(); return !(r.width > 0 && r.top >= -1 && r.left >= -1 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1); }), sels);
 
 test('daily', async ({ url, newPage, check, shot, sleep }) => {
-  const p = await newPage({ viewport: { width: 1280, height: 800 } });
+  const p = await newPage({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' }); // (a slow file is played further down)
   await p.addInitScript(() => { const D = Date; const now = new D(2026, 11, 30, 20, 0).getTime() - D.now(); window.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(D.now() + now); } static now() { return D.now() + now; } }; });
   await p.goto(url);
   await p.evaluate(() => { localStorage.clear(); localStorage.setItem('range', JSON.stringify({ lo: 50, hi: 66 })); localStorage.setItem('key_ex_adj', '3'); localStorage.setItem('daily', JSON.stringify([{ day: '2026-12-28', pct: 0.5, sung: 6, of: 6 }, { day: '2026-12-29', pct: 0.6, sung: 6, of: 6 }])); });
@@ -30,6 +30,9 @@ test('daily', async ({ url, newPage, check, shot, sleep }) => {
   await nthStep(2);
   const slide = await p.evaluate(() => { const m = window.__state.chart.notes.map((n) => n.midi); return { lo: Math.min(...m), hi: Math.max(...m), key: window.__state.key, title: window.__state.chart.title }; });
   check('the slide fits his measured range, whatever key the exercises have', slide.title === 'Range slide' && slide.key === 0 && slide.lo >= 50 && slide.hi <= 66 && slide.hi - slide.lo >= 11, JSON.stringify(slide));
+  await p.click('#key-up');
+  check('Key + during the slide counts on from his own shift', await p.evaluate(() => localStorage.getItem('key_ex_adj')) === '4');
+  await p.click('#key-down');
   check('his own key shift is untouched', await p.evaluate(() => localStorage.getItem('key_ex_adj')) === '3');
   await singOn(4500); await toEnd();
   await nthStep(3);
@@ -50,13 +53,13 @@ test('daily', async ({ url, newPage, check, shot, sleep }) => {
   check('the day is saved, and the sung steps are in Progress', after.days.length === 3 && after.days[2].day === '2026-12-30' && after.days[2].sung >= 4 && after.hist >= 3 && after.hist <= 5, JSON.stringify(after));
   check('his own chart and key are back, the guide tone is off', !after.ex && after.chart === 'Sustain practice' && after.key === 1 && !after.guide && after.bar, JSON.stringify(after));
   check('the button shows today is done', /✓/.test(after.btn), after.btn);
-  await p.click('#summary button');
+  await p.click('#summary button'); await sleep(600);
 
   // stopping part way counts nothing and changes nothing
-  await p.click('#daily'); await nthStep(1); await p.click('#daily-stop');
+  await p.click('#daily'); await nthStep(1); await sleep(600); await p.click('#daily-stop');
   check('Stop: back to his chart, no day changed', await p.evaluate(() => !window.__state.exerciseMode && window.__state.chart.title === 'Sustain practice' && document.getElementById('daily-bar').hidden && JSON.parse(localStorage.getItem('daily')).length === 3 && !document.getElementById('loop').hidden));
   // picking another exercise takes over
-  await p.click('#daily'); await nthStep(1);
+  await sleep(600); await p.click('#daily'); await nthStep(1);
   await p.selectOption('#exercise', 'examples/arpeggios.txt');
   await p.waitForFunction(() => window.__state.chart && window.__state.chart.title === 'Arpeggios');
   await toEnd(); await sleep(1500);
@@ -64,11 +67,63 @@ test('daily', async ({ url, newPage, check, shot, sleep }) => {
   await p.selectOption('#exercise', '');
   // all skipped: not a day, and says why
   await p.evaluate(() => localStorage.removeItem('daily'));
-  await p.click('#daily');
+  await sleep(600); await p.click('#daily'); await sleep(600);
   for (let i = 1; i <= 6; i++) { await nthStep(i); await p.click('#daily-skip'); }
   await p.waitForFunction(() => document.getElementById('summary').open);
   check('nothing sung: today isn’t counted', /isn’t counted yet/.test(await p.textContent('#summary-body')) && await p.evaluate(() => localStorage.getItem('daily')) == null);
+  await p.click('#summary button'); await sleep(600);
+
+  // 30 Dec review
+  const tap2 = await p.evaluate(() => { const b = document.getElementById('daily').getBoundingClientRect(); return [b.left + 12, b.top + b.height / 2]; });
+  await p.mouse.dblclick(...tap2); await nthStep(1);
+  check('a double tap starts it, and doesn’t stop it again', await p.evaluate(() => !document.getElementById('daily-stop').hidden));
+  // the mic goes (unplugged; the phone app in the background): it waits, says so, and does the step again
+  await sleep(500);
+  await p.evaluate(() => { const st = window.__state; st.micStream.getAudioTracks()[0].onended(); });
+  await toEnd(); await sleep(700);
+  check('no mic: it waits on this step and says why', /mic stopped: tap Start mic/.test(await bar()), await bar());
+  await p.click('#start');
+  await nthStep(1);
+  check('mic back: the same step from its start', true, await bar());
+  // Skip while a slow step is still loading: its late answer must not end the next step
+  let slow = null;
+  await p.route('**/examples/arpeggios.txt', async (r) => { await new Promise((ok) => { slow = ok; }); await r.continue(); });
+  await p.click('#daily-skip'); await nthStep(2);
+  await p.evaluate(() => { window.__state.manualClock -= 60000; }); // the slide is long over
+  await p.waitForFunction(() => /^3 of 6/.test(document.getElementById('daily-bar').textContent), null, { timeout: 8000 });
+  await sleep(300); await p.click('#daily-skip');
+  await nthStep(4); slow(); await sleep(800);
+  check('a skipped step’s late file changes nothing', /^4 of 6/.test(await bar()) && await p.evaluate(() => window.__state.chart.title === 'Sustain practice'), await bar());
+  await p.unroute('**/examples/arpeggios.txt');
+  // L would loop one line for ever with its button hidden
+  await p.keyboard.press('l');
+  check('L does nothing during the practice', await p.evaluate(() => !window.__state.loop));
+  await p.click('#range-btn');
+  check('Find my range stops the practice', await p.evaluate(() => !!window.__state.rangeFind && !window.__state.exerciseMode && document.getElementById('daily-bar').hidden));
+  await p.evaluate(() => { const D = Date, at = D.now(); window.__plus = 0; window.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(D.now() + window.__plus); } static now() { return D.now() + window.__plus; } }; });
+  await p.evaluate(() => { localStorage.setItem('daily', JSON.stringify([{ day: '2026-12-30', pct: 0.5, sung: 6, of: 6 }])); document.dispatchEvent(new Event('visibilitychange')); });
+  const t1 = await p.textContent('#daily');
+  await p.evaluate(() => { window.__plus = 864e5; document.dispatchEvent(new Event('visibilitychange')); });
+  check('the next day the tick is gone when he comes back to the page', /✓/.test(t1) && !/✓/.test(await p.textContent('#daily')), t1);
   await p.close();
+
+  // "Make notes from audio" finishing during the practice: the practice goes on, the chart is there afterwards
+  const m = await newPage();
+  await m.route('**/api/health', (r) => r.fulfill({ json: { ok: true } }));
+  let answer = null;
+  await m.route('**/api/chart?**', async (r) => { await new Promise((ok) => { answer = ok; }); await r.fulfill({ json: { chart: '#TITLE:Made\n#BPM:300\n#GAP:500\n: 0 12 0 a \n: 13 12 4 b\nE\n', notes: 2, lyrics: true } }); });
+  await m.goto(url);
+  await m.waitForFunction(() => !document.getElementById('gen').hidden);
+  await m.setInputFiles('#genfile', { name: 'song.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('x') });
+  await m.click('#daily');
+  await m.waitForFunction(() => /^1 of 6/.test(document.getElementById('daily-bar').textContent) && window.__state.exerciseMode);
+  while (!answer) await sleep(50);
+  answer();
+  await m.waitForFunction(() => /Made 2 notes/.test(document.getElementById('gen-status').textContent));
+  check('notes made meanwhile don’t end the practice', await m.evaluate(() => window.__state.exerciseMode && !document.getElementById('daily-bar').hidden && window.__state.chart.title !== 'Made'), await m.textContent('#us-status'));
+  await sleep(600); await m.click('#daily-stop');
+  check('and are there when it ends', await m.evaluate(() => window.__state.chart && window.__state.chart.title === 'Made'));
+  await m.close();
 
   for (const [name, width, height] of [['phone upright', 360, 700], ['phone on its side', 740, 330]]) {
     const q = await newPage({ viewport: { width, height }, isMobile: true, hasTouch: true });

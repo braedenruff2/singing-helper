@@ -256,5 +256,18 @@ test('room-bleed', async ({ url, newPage, check }) => {
   await p.evaluate(() => window.__roomMic.setRms(0.10));
   await p.waitForFunction(() => /TV is too close/.test(document.getElementById('setup-body').textContent), null, { timeout: 4000 });
   check('TV nearly as loud as voice: warns and hides apply button', await p.evaluate(() => document.getElementById('setup-gate-apply').hidden));
+  // a gate left over his voice (a louder evening): he isn't heard, so the lower one is offered without his voice
+  await p.evaluate(() => { const g = document.getElementById('gate'); g.value = '0.12'; g.dispatchEvent(new Event('input')); g.dispatchEvent(new Event('change')); window.__roomMic.setRms(0.03); });
+  // and the report couldn't be copied just before (that stops the dialog's updates)
+  await p.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); });
+  await p.click('#setup-copy');
+  await p.waitForFunction(() => document.getElementById('setup-report'));
+  await p.click('#setup-room');
+  await p.waitForFunction(() => /Room measured/.test(document.getElementById('setup-copied').textContent), null, { timeout: 15000 }).catch(() => {});
+  check('measuring works after a report that couldn’t be copied', /Room measured/.test(await p.textContent('#setup-copied')), await p.textContent('#setup-copied'));
+  await p.evaluate(() => window.__roomMic.setRms(0.09)); await p.waitForTimeout(500);
+  check('a gate over his voice: the lower one is offered at once', await p.evaluate(() => !document.getElementById('setup-gate-apply').hidden));
+  await p.click('#setup-gate-apply'); await p.waitForTimeout(1800);
+  check('then he is heard and measured', /voice −?-?\d+ dB/.test(await p.textContent('#setup-body')), await p.textContent('#setup-body'));
   await p.close();
 });
