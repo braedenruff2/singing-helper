@@ -51,6 +51,15 @@ notes = mc.to_notes(*track([(60, 30), (None, 3), (60, 30)]))
 check("same pitch across a 30 ms consonant gap merged", len(notes) == 1 and abs(notes[0][1] - 630) <= 10, notes)
 check("all-silent track -> no notes", mc.to_notes(*track([(None, 100)])) == [])
 
+notes = mc.to_notes(*track([(60, 40), (61.1, 6), (62, 6), (61.2, 5), (64, 40)]))
+check("a quick gliding syllable between two notes is a note too", [m for *_, m in notes] == [60, 61, 64], notes)
+notes = mc.to_notes(*track([(None, 10), (63.2, 5), (64, 40), (64.8, 5), (None, 10)]))
+check("sliding into and off a note belongs to it", notes == [(100, 500, 64)], notes)
+notes = mc.to_notes(*track([(60, 40), (67, 5), (55, 5), (70, 5), (64, 40)]))
+check("a jumble of far pitches isn't a note", [m for *_, m in notes] == [60, 64], notes)
+notes = mc.to_notes(*track([(60 + .08 * k, 1) for k in range(60)]))
+check("one long glide: notes in order, never overlapping", len(notes) > 1 and all(a[0] + a[1] <= b[0] and a[2] <= b[2] for a, b in zip(notes, notes[1:])), notes)
+
 # ---- split_repeats: one pitch, sung again
 t16 = np.arange(16000 * 2) / 16000
 tone = np.sin(2 * np.pi * 220 * t16).astype(np.float32)
