@@ -41,7 +41,7 @@ It was built in one day (24 Oct 2026) in 7 rounds. **Nobody has yet tried it wit
 
 - **Never tried for real**: no real voice, no real Spotify account, no real song yet.
 - **Lyrics**: the app's lyrics lookup was run against live LRCLIB on 18 Nov with Spotify-style names for three real songs (a "- Remastered 2011" title, a "(with …)" title): all found and shown (`tests/e2e/lyrics-live.cjs`). Spotify itself was still mocked.
-- **Vocal separation (Demucs + CREPE) has run for real since 26 Dec 2026, but not on a commercial song yet**: only on real solo singers mixed over a made-up band (4 Vocadito singers: 81% of the sung time on the right note, 82% from the voice alone; almost no band left in the chart). A harmony a third above, 3 dB softer (30 Dec, made from the same voices), is never followed instead of the lead; it costs about 1 point. Several backing singers at once and real mixes are untested, so on real songs expect to nudge the offset slider. On a 2-core machine without a graphics card, a 35 s clip takes about 2 minutes.
+- **Vocal separation (Demucs + CREPE)** has run on real singers over a made-up band (82% of the sung time on the right note) and, 30 Dec 2026, on four real produced songs with published lead vocals (`tests/real-song.py`, two singers, folk/pop): 81-88% on three; on one with a double and three backing voices 46% plus 23% an octave off (the app scores any octave), and 26% without a note. Backing singers get notes too while the lead rests. Not tried on a big commercial mix. On a 2-core machine without a graphics card, a 35 s clip takes about 2 minutes.
 - **Live song pitch** shows notes ahead only with "Show the song … ahead" ticked (you then hear the song late; Chrome's tab muting (`suppressLocalAudioPlayback`) is needed so you don't hear it twice). On busy synthetic mixes (voice + chords + bass + drums) it now follows the voice most of the time (before 18 Nov it drew the bass line instead), and with synced lyrics (LRCLIB or the chart's) it is hidden, and not used as the note to match, where nobody sings (0.3 s before each line to its likely end: the last timed word + 1.5 s, else ~250 ms a letter, at least 4 s; "♪" / "(Instrumental)" lines count as not sung; without lyrics it still shows the band's pitch in instrumental parts), and with a voice much quieter than the band about a quarter of its notes still come out wrong (synthetic test). Not yet tried on a real song.
 - **Duet charts** (P1/P2): a "Duet: sing the part of" picker appears under the chart button (names from #DUETSINGERP1/P2 when the chart has them); the choice is remembered per Spotify track. One-singer charts and exercises hide it.
 - **Low notes** still take up to 16–19 ms to lock (the detector needs two periods of the note; a physical limit).
@@ -301,7 +301,7 @@ From how the project was built:
 
 - **30 Dec 2026 (chart maker, backing vocals; tests/real-chart.py)**: CREPE's sureness limit 0.45 -> 0.35: harmonies made it
   drop the lead's notes. Over a band: right note 81.1 -> 82.2% of the sung time, notes found 72.9 -> 74.5%, nothing more
-  where nobody sings.
+  where nobody sings. On four real songs (tests/real-song.py): right note 72.9 -> 74.6%, no note 15.5 -> 12.7%.
 - **30 Dec 2026 (Today's practice; tests `practice`, e2e `daily`)**: practice.js + the `daily` part of app.js run the built-in
   exercises as a routine; see "Today's practice" above.
 - **30 Dec 2026 (the big letter without flicker; tests `karaoke`, `real-flicker`)**: on 13.6 minutes of real singing the
