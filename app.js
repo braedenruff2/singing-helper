@@ -486,6 +486,7 @@ function checkLoop(song) {
     .catch((e) => {
       // rate limited: keep the loop and jump when Spotify lets us (an alert and a lost loop before)
       if (e.retryAfterMs) { pollPauseUntil = performance.now() + e.retryAfterMs; $('sp-status').textContent = e.message; return; }
+      if (e.loggedOut) onSpotifyLoggedOut(e);
       state.loop = null; $('loop').textContent = 'Loop line'; alert(e.message);
     })
     .finally(() => { lp.busy = false; });
@@ -1199,13 +1200,16 @@ async function pollSpotify() {
   } catch (e) {
     $('sp-status').textContent = e.message;
     if (e.retryAfterMs) pollPauseUntil = performance.now() + e.retryAfterMs;
-    if (e.loggedOut) { // spotify.js logged out: stop polling, show Connect again
-      clearInterval(pollTimer); pollTimer = 0;
-      $('sp-setup').hidden = false; $('sp-on').hidden = true; $('clock-row').hidden = false;
-    }
+    if (e.loggedOut) onSpotifyLoggedOut(e);
   } finally {
     polling = false;
   }
+}
+
+function onSpotifyLoggedOut(e) { // spotify.js logged out: stop polling, show Connect again
+  $('sp-status').textContent = e.message;
+  clearInterval(pollTimer); pollTimer = 0;
+  $('sp-setup').hidden = false; $('sp-on').hidden = true; $('clock-row').hidden = false;
 }
 
 function showNowPlaying(np) {
@@ -1521,6 +1525,7 @@ function cancelRange(msg) {
   if (!rf) return;
   clearTimeout(rf.timer);
   state.rangeFind = null;
+  newsBar();
   $('range-btn').textContent = 'Find my range';
   $('range-status').textContent = msg;
 }
@@ -1529,6 +1534,7 @@ function finishRange() {
   if (!rf) return;
   clearTimeout(rf.timer);
   state.rangeFind = null;
+  newsBar();
   $('range-btn').textContent = 'Find my range';
   const r = rf.result();
   if (!r) {
@@ -1549,6 +1555,7 @@ $('range-btn').onclick = () => {
   if (state.exerciseMode || daily) { leaveExercise(); stopped = 'Exercise stopped. '; }
   if (droneOsc) { droneOsc.stop(); droneOsc = null; state.drone = null; $('drone').textContent = 'Drone'; stopped += 'Drone off. '; }
   state.rangeFind = new RangeFinder();
+  newsBar();
   state.rangeFind.timer = setTimeout(finishRange, RANGE_MS);
   $('range-btn').textContent = 'Done';
   $('range-status').textContent = stopped + 'Pause any music. Sing your lowest comfortable note and hold it, then slide slowly up to your highest comfortable note and hold that. No straining.';
@@ -1769,9 +1776,10 @@ addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') e.target.
 // keyboard shortcuts (ignored while typing)
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if ($('summary').open || $('setup').open || $('news').open) return; // Escape closes the dialog natively; shortcuts wait until it closes
   const k = e.key.toLowerCase();
   if (k === 's') { toggleStage(); resize(); }
-  else if (k === 'escape' && document.body.classList.contains('stage') && !$('summary').open && !$('setup').open && !$('news').open) { toggleStage(false); resize(); }
+  else if (k === 'escape' && document.body.classList.contains('stage')) { toggleStage(false); resize(); }
   else if (k === 'l') { if (!daily) toggleLoop(); }
   else if (k === 'y') showSummary();
   else if (k === 'd') toggleDrone();

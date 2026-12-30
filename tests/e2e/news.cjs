@@ -51,7 +51,9 @@ test('news', async ({ url, newPage, check, shot, sleep }) => {
   await s.evaluate(() => { localStorage.setItem('prefs', '{}'); localStorage.removeItem('news'); });
   await s.reload();
   await s.click('#start'); await s.waitForFunction(() => window.__state.node);
-  await s.click('#range-btn'); await sleep(400);
-  check('news bar hides while Find my range runs', await barHidden(s));
+  await s.click('#range-btn');
+  check('news bar hides immediately while Find my range runs', await barHidden(s));
+  await s.click('#range-btn');
+  check('news bar returns immediately when Find my range finishes', !(await barHidden(s)));
   await s.close();
 }, { mic: 'sing.wav' });

@@ -189,4 +189,40 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   await p2.waitForTimeout(800);
   check('missing PKCE verifier: fails cleanly with no token request', sp.tokens === 0 && msgs.some((m) => /session was lost/i.test(m)), JSON.stringify({ tokens: sp.tokens, msgs }));
   await p2.close();
+
+  // 10. loop seek hitting a revoked refresh token updates the UI immediately (not waiting for the next poll)
+  const p3 = await newPage();
+  p3.removeAllListeners('dialog');
+  const p3msgs = [];
+  p3.on('dialog', (d) => { p3msgs.push(d.message()); d.dismiss().catch(() => {}); });
+  await p3.route('https://accounts.spotify.com/api/token', (r) => {
+    sp.tokens++;
+    return r.fulfill({ status: 400, json: { error: 'invalid_grant', error_description: 'Revoked' } });
+  });
+  await p3.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => r.fulfill({
+    json: { is_playing: true, progress_ms: 5000, item: { id: 'trkC', name: 'Song C', artists: [{ name: 'Art' }], album: { name: 'Alb' }, duration_ms: 200000 } },
+  }));
+  await p3.route('https://lrclib.net/**', (r) => r.fulfill({ json: { syncedLyrics: '[00:01.00]song c words' } }));
+  await p3.goto(url);
+  await p3.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+  });
+  await p3.reload();
+  await p3.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkC', null, { timeout: 5000 });
+  sp.tokens = 0;
+  await p3.evaluate(() => {
+    localStorage.setItem('sp_expires', '0');
+    window.__state.loop = { start: 1000, end: 2000, busy: false };
+    document.getElementById('loop').textContent = 'Stop loop';
+  });
+  await p3.waitForFunction(() => !document.getElementById('sp-setup').hidden && document.getElementById('sp-on').hidden && localStorage.getItem('sp_refresh') === null, null, { timeout: 3000 });
+  const l3 = await p3.evaluate(() => {
+    const el = document.getElementById('sp-status');
+    return { loop: window.__state.loop, btn: document.getElementById('loop').textContent, clock: !document.getElementById('clock-row').hidden, msg: el.textContent, visible: !el.closest('[hidden]') && el.offsetParent !== null };
+  });
+  check('loop seek on revoked login: alerts, clears loop, logs out with visible message immediately', p3msgs.some((m) => /Connect Spotify again/.test(m)) && l3.loop === null && l3.btn === 'Loop line' && l3.clock && /Connect Spotify again/.test(l3.msg) && l3.visible, JSON.stringify({ p3msgs, l3 }));
+  await p3.close();
 }, { mic: 'sing.wav', ignore: /status of (400|401|429)/ });

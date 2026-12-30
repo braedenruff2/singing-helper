@@ -48,4 +48,11 @@ test('setup-check', async ({ url, newPage, check, sleep }) => {
   await p.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('blocked')); });
   await p.click('#setup-copy'); await p.click('#setup-copy');
   check('fallback Copy report clicked twice shows only one textarea', (await p.$$('#setup-report')).length === 1);
+  await p.keyboard.press('s');
+  await p.keyboard.press('y');
+  check('shortcuts s and y are ignored while Check my setup is open', await p.evaluate(() => !document.body.classList.contains('stage') && !document.getElementById('summary').open));
+  await p.click('#setup button:not([type=button])');
+  await p.keyboard.press('s');
+  check('shortcut s works again after closing Check my setup', await p.evaluate(() => document.body.classList.contains('stage')));
+  await p.keyboard.press('s');
 }, { mic: 'sustain-vibrato.wav' });
