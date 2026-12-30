@@ -116,6 +116,21 @@ export function foldNear(midi, t, notes, within = 4000) {
   return Math.abs(ea - eb) < 0.01 ? (da <= db ? pa : pb) : ea < eb ? pa : pb;
 }
 export function hzToMidi(hz) { return 69 + 12 * Math.log2(hz / 440); }
+// Suggest a mic sensitivity gate from the RMS levels "Check my setup" measures (TV/room between lines vs. singing).
+// Returns { gate, gapDb, ok, reason }: gate in [floor, 0.15] (step 0.001) when the voice clears the room by >= 5 dB
+// (1.8x), or ok: false / gate: null when the TV is too close to the voice (or too loud for the slider range).
+export function suggestGate(roomRms, voiceRms, floor = 0.008) {
+  const max = 0.15;
+  const room = Number.isFinite(roomRms) && roomRms > 0 ? roomRms : 0;
+  const voice = Number.isFinite(voiceRms) && voiceRms > 0 ? voiceRms : 0;
+  const round = (v) => Math.min(max, Math.max(floor, Math.round(v * 1000) / 1000));
+  if (!room) return { gate: floor, gapDb: voice ? Infinity : null, ok: true, reason: 'quiet' };
+  const gapDb = voice ? 20 * Math.log10(voice / room) : null;
+  if (voice && voice < room * 1.8) return { gate: null, gapDb, ok: false, reason: 'too-loud' };
+  const target = voice ? Math.min(room * 1.45, Math.sqrt(room * voice)) : room * 1.45;
+  if (!voice && target > max) return { gate: null, gapDb: null, ok: false, reason: 'too-loud' };
+  return { gate: round(target), gapDb, ok: true, reason: target > floor ? 'bleed' : 'quiet' };
+}
 export class Scorer {
   constructor(chart, opts = {}) {
     this.notes = chart.notes || [];
