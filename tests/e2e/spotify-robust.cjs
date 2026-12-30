@@ -294,4 +294,116 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   const tr5 = await p5.evaluate(() => ({ id: window.__state.track.id, ms: window.__state.track.progressMs, sg: window.__state.seekGuard }));
   check('seek finishing after track change keeps new track progressMs', tr5.id === 'trkF' && tr5.ms === 42000 && !tr5.sg, JSON.stringify(tr5));
   await p5.close();
+
+  // 13. same-track poll refreshing state.track while sp.seek is in flight still updates progressMs and sets seekGuard
+  const p6 = await newPage();
+  let releaseSeek6;
+  const seekStarted6 = new Promise((res) => {
+    p6.route('https://api.spotify.com/v1/me/player/seek**', async (r) => {
+      res();
+      await new Promise((ok) => { releaseSeek6 = ok; });
+      return r.fulfill({ status: 204 });
+    });
+  });
+  await p6.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => r.fulfill({
+    json: { is_playing: true, progress_ms: 5000, item: { id: 'trkG', name: 'Song G', artists: [{ name: 'Art' }], album: { name: 'Alb' }, duration_ms: 200000 } },
+  }));
+  await p6.route('https://lrclib.net/**', (r) => r.fulfill({ json: { syncedLyrics: '[00:01.00]song g words' } }));
+  await p6.goto(url);
+  await p6.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+  });
+  await p6.reload();
+  await p6.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkG' && performance.now() - window.__state.track.at < 400, null, { timeout: 5000 });
+  await p6.evaluate(() => { window.__state.loop = { start: 2000, end: 2500, busy: false }; });
+  await seekStarted6;
+  await p6.evaluate(() => {
+    window.__state.track = { id: 'trkG', name: 'Song G', isPlaying: true, progressMs: 5200, at: performance.now() };
+  });
+  releaseSeek6();
+  await sleep(150);
+  const tr6 = await p6.evaluate(() => ({ id: window.__state.track.id, ms: window.__state.track.progressMs, sg: !!window.__state.seekGuard }));
+  check('seek finishing after same-track poll refresh still updates progressMs and sets seekGuard', tr6.id === 'trkG' && tr6.ms === 500 && tr6.sg, JSON.stringify(tr6));
+  await p6.close();
+
+  // 14. checkLoop hitting loggedOut after pollSpotify already logged out does not fire a redundant alert
+  const p7 = await newPage();
+  p7.removeAllListeners('dialog');
+  const p7msgs = [];
+  p7.on('dialog', (d) => { p7msgs.push(d.message()); d.dismiss().catch(() => {}); });
+  let npCalls = 0, releaseHeldNp, heldNpStarted;
+  const npHeld = new Promise((res) => { heldNpStarted = res; });
+  await p7.route('https://accounts.spotify.com/api/token', (r) => r.fulfill({
+    status: 400, json: { error: 'invalid_grant', error_description: 'Revoked' },
+  }));
+  await p7.route('https://api.spotify.com/v1/me/player/currently-playing', async (r) => {
+    npCalls++;
+    if (npCalls === 2) {
+      heldNpStarted();
+      await new Promise((ok) => { releaseHeldNp = ok; });
+      return r.fulfill({ status: 401, json: { error: { status: 401, message: 'Revoked' } } });
+    }
+    return r.fulfill({ json: { is_playing: true, progress_ms: 5000, item: { id: 'trkH', name: 'Song H', artists: [{ name: 'Art' }], album: { name: 'Alb' }, duration_ms: 200000 } } });
+  });
+  await p7.route('https://lrclib.net/**', (r) => r.fulfill({ json: { syncedLyrics: '[00:01.00]song h words' } }));
+  await p7.goto(url);
+  await p7.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+  });
+  await p7.reload();
+  await p7.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkH' && performance.now() - window.__state.track.at < 400, null, { timeout: 5000 });
+  await p7.evaluate(() => { window.__state.loop = { start: 2000, end: 2500, busy: false }; });
+  await npHeld; // checkLoop's pre-seek nowPlaying() is now in flight
+  await p7.evaluate(() => { localStorage.setItem('sp_expires', '0'); });
+  await p7.waitForFunction(() => !document.getElementById('sp-setup').hidden && localStorage.getItem('sp_refresh') === null, null, { timeout: 4000 });
+  releaseHeldNp();
+  await sleep(250);
+  check('checkLoop seeing loggedOut after pollSpotify already logged out skips redundant alert', p7msgs.length === 0, JSON.stringify({ p7msgs, npCalls }));
+  await p7.close();
+
+  // 15. A -> B -> A track switch does not let the first A lyrics lookup overwrite the fresh A lyrics
+  const p8 = await newPage();
+  let cur8 = 'trkA', lyrA = 0, releaseFirstA;
+  const firstAStarted = new Promise((res) => {
+    p8.route('https://lrclib.net/**', async (r) => {
+      const u = r.request().url();
+      if (/Song\+A|Song%20A/.test(u)) {
+        lyrA++;
+        if (lyrA === 1) {
+          res();
+          await new Promise((ok) => { releaseFirstA = ok; });
+          return r.fulfill({ json: { syncedLyrics: '[00:01.00]stale a words' } });
+        }
+        return r.fulfill({ json: { syncedLyrics: '[00:01.00]fresh a words' } });
+      }
+      return r.fulfill({ json: { syncedLyrics: '[00:01.00]b words' } });
+    });
+  });
+  await p8.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => r.fulfill({
+    json: { is_playing: true, progress_ms: 5000, item: { id: cur8, name: cur8 === 'trkA' ? 'Song A' : 'Song B', artists: [{ name: 'Art' }], album: { name: 'Alb' }, duration_ms: 200000 } },
+  }));
+  await p8.goto(url);
+  await p8.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+  });
+  await p8.reload();
+  await firstAStarted;
+  cur8 = 'trkB';
+  await p8.waitForFunction(() => window.__state.shownId === 'trkB', null, { timeout: 4000 });
+  cur8 = 'trkA';
+  await p8.waitForFunction(() => window.__state.shownId === 'trkA' && window.__state.lyrics && window.__state.lyrics[0] && window.__state.lyrics[0].text === 'fresh a words', null, { timeout: 4000 });
+  releaseFirstA();
+  await sleep(200);
+  const txt8 = await p8.evaluate(() => window.__state.lyrics && window.__state.lyrics[0] && window.__state.lyrics[0].text);
+  check('A -> B -> A lyrics race keeps fresh A words', txt8 === 'fresh a words', String(txt8));
+  await p8.close();
 }, { mic: 'sing.wav', ignore: /status of (400|401|429)/ });
