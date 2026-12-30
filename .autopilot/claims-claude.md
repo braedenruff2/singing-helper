@@ -1,2 +1,2 @@
 # Claude claims (see agents.md)
-- PR 17 (review + merge); upgrade test: the last shipped apps (dist/) -> today's files | 2026-12-30T13:44Z
+- chart maker on rap-like songs (tools/make_chart.py); app.js review (drawing, Spotify polling, calibration) | 2026-12-30T14:25Z
