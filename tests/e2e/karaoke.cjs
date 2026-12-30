@@ -27,8 +27,8 @@ test('karaoke', async ({ url, newPage, check, shot }) => {
   await p.keyboard.press('s'); await p.waitForTimeout(200);
   const sv = await p.evaluate(() => ({ lyr: document.querySelector('.lyrics').getBoundingClientRect().bottom, h: innerHeight, w: document.getElementById('roll').clientWidth }));
   check('stage view: full width, lyrics still in the window', sv.lyr <= sv.h + 1 && sv.w >= 1200, JSON.stringify(sv));
-  check('stage button offers the way back', (await p.textContent('#stage')) === 'Show settings');
+  check('stage button offers the way back', (await p.textContent('#stage')) === 'Show settings' && (await p.getAttribute('#stage', 'title')) === 'Show settings (S or Esc)');
   await p.keyboard.press('Escape'); await p.waitForTimeout(100);
-  check('Escape leaves stage view', !(await p.evaluate(() => document.body.classList.contains('stage'))) && (await p.textContent('#stage')) === 'Stage view');
+  check('Escape leaves stage view', !(await p.evaluate(() => document.body.classList.contains('stage'))) && (await p.textContent('#stage')) === 'Stage view' && (await p.getAttribute('#stage', 'title')) === 'Hide settings (S)');
   await shot(p, 'karaoke.png');
 }, { mic: 'sing.wav' });
