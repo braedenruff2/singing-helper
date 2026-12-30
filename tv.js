@@ -56,7 +56,7 @@ window.SHTV = {
     return true;
   },
   // the TV app: songs were added from a PC; something went wrong listening for the phone
-  songsChanged() { if (S.screen === 'library') loadLibrary().then(() => { if (S.screen === 'library') show('library'); }); else S.reload = true; },
+  songsChanged() { if (S.screen === 'library') loadLibrary().then(() => { if (S.screen === 'library' && document.activeElement === document.body) show('library'); }); else S.reload = true; },
   // "Restore a backup" on the TV's address page: the scores, timing and settings from the file (checked in karaoke.js)
   restore(text) {
     const n = restoreTvProgress(localStorage, safeJson(text));
@@ -152,7 +152,9 @@ async function loadLibrary() {
     } catch (_) { /* a bad chart is left out */ }
   }
   S.songs = songs;
+  const a = document.activeElement, keepIdx = S.screen === 'library' && a && a.dataset.i;
   drawLibrary();
+  if (keepIdx != null && keepIdx !== false) { const b = document.querySelector('#songs button[data-i="' + keepIdx + '"]'); if (b) b.focus(); }
 }
 function drawLibrary() {
   const ol = $('songs');
@@ -372,7 +374,7 @@ function settle() {
   S.pitchOn = store.get('pitch', true); S.melOn = store.get('melody', true); S.level = store.get('level', 'normal'); S.lag = store.get('lag', 120);
   document.body.classList.toggle('pitch-off', !S.pitchOn);
 }
-function toLibrary() { settle(); if (S.reload) { S.reload = false; loadLibrary().then(() => { if (S.screen === 'library') show('library'); }); } drawLibrary(); show('library'); }
+function toLibrary() { settle(); if (S.reload) { S.reload = false; loadLibrary().then(() => { if (S.screen === 'library' && document.activeElement === document.body) show('library'); }); } drawLibrary(); show('library'); }
 $('back').onclick = toLibrary;
 function back() {
   if (S.screen === 'sing') { stopSong(); toLibrary(); return true; }

@@ -332,6 +332,8 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   check('Readout: a real octave leap shows within 35 ms', leap[20 + 12] === 72 && leap[59] === 72, leap.indexOf(72) - 20);
   check('Readout: any other new note shows at once', [61, 62, 65, 67, 70, 74, 53].every((m) => run([...rep(60, 20), m])[20] === m));
   check('Readout: the first note after a rest shows at once, an octave away too', run([...rep(60, 20), ...rep(null, 30), 72])[50] === 72);
+  const flip = run([...rep(60, 10), ...rep(72, 9), ...rep(48, 9), ...rep(60, 5)]);
+  check('Readout: opposite octave slips do not share the 30 ms timer', flip.every((m) => m === 60), flip.join(','));
   const r = new Readout(); r.next({ midi: 60 }, 90000); // the mic restarted: its clock starts again
   check('Readout: a new audio clock starts afresh', r.next({ midi: 72 }, 5).midi === 72 && r.next(null, 60) === null);
 }
