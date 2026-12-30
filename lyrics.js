@@ -70,18 +70,22 @@ export function parseLrc(text) {
     if (!times.length) continue;
     let body = lm[2];
     let words;
-    if (/[<\[]\d+:\d+/.test(body)) {
+    const WORD_TAG = /[<\[]\d+:\d{2}(?:[.:]\d+)?[>\]]/;
+    const BAD_TAG = /[<\[]\d+:\d{2}[.:][^>\]]*[>\]]/;
+    if (WORD_TAG.test(body)) {
       words = [];
-      const firstTag = body.search(/[<\[]\d+:\d+/);
+      const firstTag = body.search(WORD_TAG);
       const lead = body.slice(0, firstTag);
       if (lead.trim()) words.push({ t: times[0], text: lead });
       let tags = 0;
-      body.replace(/[<\[](\d+):(\d+)(?:[.:](\d+))?[>\]]([^<\[]*)/g, (_, mm, ss, fr, w) => {
+      body.replace(/[<\[](\d+):(\d{2})(?:[.:](\d+))?[>\]]([\s\S]*?)(?=[<\[]\d+:\d{2}(?:[.:]\d+)?[>\]]|$)/g, (_, mm, ss, fr, w) => {
         tags++;
         words.push({ t: (+mm * 60 + +(ss + '.' + (fr || '0'))) * 1000 - off, text: w }); // clamped to 0 below
       });
       if (tags) body = words.map((w) => w.text).join('');
       else { words = undefined; body = body.replace(/[<\[][^>\]]*[>\]]/g, ''); } // tags we couldn't read: keep the words, estimate their times
+    } else if (BAD_TAG.test(body)) {
+      body = body.replace(new RegExp(BAD_TAG.source, 'g'), '');
     }
     // a line stamped more than once (a repeated chorus) gets its word times moved along with it
     for (const t of times) lines.push({ t, text: body.trim(), words: words && words.map((w) => ({ t: w.t + t - times[0], text: w.text })) });

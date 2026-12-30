@@ -394,10 +394,11 @@ export function decodeMessage(text) {
   let m; try { m = JSON.parse(text); } catch (_) { return null; }
   if (!m || m.v !== 1 || typeof m.type !== 'string') return null;
   if (m.type === 'pitch') {
-    const hz = +m.hz, conf = +m.conf, seq = +m.seq;
+    if (typeof m.hz !== 'number' || typeof m.conf !== 'number' || typeof m.seq !== 'number') return null;
+    const { hz, conf, seq } = m;
     if (!isFinite(hz) || hz < 0 || hz > 4000 || (hz > 0 && hz < 40) || !isFinite(conf) || conf < 0 || conf > 1 || !Number.isInteger(seq) || seq < 0) return null;
     const out = { type: 'pitch', seq, hz, conf };
-    if (m.ms != null) { const ms = +m.ms; if (!isFinite(ms) || ms < 0) return null; out.ms = ms; }
+    if (m.ms != null) { if (typeof m.ms !== 'number' || !isFinite(m.ms) || m.ms < 0) return null; out.ms = m.ms; }
     return out;
   }
   if (m.type === 'hello') return { type: 'hello', name: String(m.name || 'Phone').slice(0, 40) };

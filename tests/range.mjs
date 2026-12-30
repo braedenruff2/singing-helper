@@ -68,6 +68,13 @@ check('no range: no type', voiceType(null) === null);
 }
 check('saved range read back', JSON.stringify(loadRange('{"lo":43,"hi":64,"at":1}')) === '{"lo":43,"hi":64}');
 check('damaged saved range ignored', loadRange('{"lo":"x"}') === null && loadRange('nope') === null && loadRange(null) === null && loadRange('{"lo":60,"hi":61}') === null);
+{
+  const rf = new RangeFinder();
+  for (let t = 5000; t <= 5600; t += 50) rf.add(t, 60);
+  for (let t = 0; t <= 600; t += 50) rf.add(t, 48);
+  const res = rf.result();
+  check('RangeFinder recovers after backwards clock reset', res && res.lo === 48 && res.hi === 60, JSON.stringify(res));
+}
 
 console.log(fails ? `${fails} FAILED` : 'range: passed');
 process.exitCode = fails ? 1 : 0;
