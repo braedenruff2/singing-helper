@@ -17,7 +17,7 @@ test('tv-phone', async ({ url, newPage, check, sleep }) => {
       isApp: () => true,
       updateStatus: () => JSON.stringify({ version: '0.1.1', code: 1, allowed: true, checked: 0 }),
       updateCheck() {}, updateAllow() {}, updateInstall() {},
-      tvSend: (ip, msg) => { window.__sent.push({ ip, msg, at: performance.now() }); return true; },
+      tvSend: (ip, msg) => { if (window.__drop) return false; window.__sent.push({ ip, msg, at: performance.now() }); return true; },
       tvFind: () => { window.__finds++; setTimeout(() => window.SHTVFound([{ ip: '192.168.1.50', name: 'AFTKA' }, { ip: '192.168.1.51', name: 'Other' }]), 50); },
     };
   });
@@ -58,6 +58,13 @@ test('tv-phone', async ({ url, newPage, check, sleep }) => {
   await p.evaluate(() => window.SHTVAck('192.168.1.50'));
   await p.waitForFunction(() => /the TV hears it/.test(document.querySelector('#tv-status').textContent), null, { timeout: 3000 });
   check('the TV answers: "the TV hears it"', true);
+  // the Wi-Fi was away for a while (nothing could be sent), and is back: the TV's answer counts at once
+  await p.uncheck('#tv-on'); await p.evaluate(() => { window.__drop = true; }); await p.check('#tv-on');
+  await p.waitForFunction(() => /isn’t taking it/.test(document.querySelector('#tv-status').textContent), null, { timeout: 5000 });
+  await sleep(5000);
+  await p.evaluate(() => { window.__drop = false; window.SHTVAck('192.168.1.50'); });
+  await p.waitForFunction(() => /the TV hears it/.test(document.querySelector('#tv-status').textContent), null, { timeout: 2300 }).catch(() => {});
+  check('Wi-Fi lost and back: "the TV hears it" again', /the TV hears it/.test(await p.textContent('#tv-status')), await p.textContent('#tv-status'));
   await p.uncheck('#tv-on');
   const n0 = await p.evaluate(() => window.__sent.length); await sleep(400);
   check('untick: nothing more is sent', (await p.evaluate(() => window.__sent.length)) === n0);

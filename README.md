@@ -153,6 +153,10 @@ it to the TV. No screen mirroring (it adds about a second of delay).
   and, when it's clearly off, offers that delay with the score it would have given ("Use 330 ms from now on").
   A duet without its audio runs until the last line of either singer; a song with audio waits Mic delay + 0.3 s after
   the audio ends before the score, so the last note still counts.
+- **Updating the TV app**: it doesn't update itself (only the phone app does). After a new `dist/SingingHelperTV.apk`, open
+  the same address in Downloader on the Fire TV and install it over the old one: scores, songs and settings stay.
+  `tests/e2e/upgrade.cjs` goes from the last shipped apps to today's files on the same storage, and pairs an old phone
+  app with a new TV app and the reverse.
 - **Adding songs**: the TV shows an address and a 4-digit code: on a PC on the same Wi-Fi, open
   `http://<TV address>:47322/`, type the code, pick an UltraStar chart (`.txt`) and its audio file (the name in the
   chart's `#MP3:` line), and send. They show up in the list straight away. Only songs he owns. The page only takes
@@ -182,6 +186,11 @@ it to the TV. No screen mirroring (it adds about a second of delay).
   `songs/index.json`), but pitch bars need the TV app (a browser can't receive the phone's pitch), unless a home
   server relays it: `tv.html?ws=ws://<server>:<port>` takes the same messages over a WebSocket. Hosting the app, songs
   and scores on the Acer home lab comes once that's set up.
+
+**30 Dec 2026**: a song's audio asked for again part way in (after a long pause, or Home and back) came from the wrong place or
+lost its sound: Android's WebView moves to the range's start itself, and the TV app had already done it (`TvFiles.RangeStream`,
+test: `java`). Start mic pressed before the USB receiver was plugged in: the phone changes over to it when it turns up (it
+showed as chosen while the phone's own mic was heard). Find TV also searches when the first broadcast can't be sent.
 
 Not yet: trying it on the real TV and phone (Wi-Fi delay, whether the Fire TV's WebView plays every audio format
 and lets you seek), scores kept anywhere but the TV, the home-lab hosting.

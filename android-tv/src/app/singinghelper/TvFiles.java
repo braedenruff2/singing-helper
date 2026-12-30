@@ -164,6 +164,30 @@ final class TvFiles {
         return h.equals(ip) || h.equals(ip + ":" + UPLOAD_PORT);
     }
 
+    /** A song file for a Range request, cut off after the range's last byte. The file is handed over from its first byte:
+     *  Android's WebView reads the Range header too, checks it against available() and skips to the range's start itself
+     *  (Chromium's input_stream_reader.cc). A stream already moved there was skipped twice, so a song asked for again
+     *  part way in (a long pause, Home and back) went on from the wrong place or lost its sound. A reader that doesn't
+     *  skip still gets the range: the first read moves to its start. */
+    static final class RangeStream extends java.io.FilterInputStream {
+        private final long start, end; private long pos;
+        RangeStream(java.io.InputStream in, long start, long end) { super(in); this.start = start; this.end = end; }
+        private void toStart() throws java.io.IOException {
+            while (pos < start) { long n = in.skip(start - pos); if (n <= 0) { if (in.read() < 0) throw new java.io.EOFException(); n = 1; } pos += n; }
+        }
+        @Override public long skip(long n) throws java.io.IOException { long k = n <= 0 ? 0 : in.skip(Math.min(n, end + 1 - pos)); pos += k; return k; }
+        @Override public int read() throws java.io.IOException { toStart(); if (pos > end) return -1; int c = in.read(); if (c >= 0) pos++; return c; }
+        @Override public int read(byte[] b, int off, int len) throws java.io.IOException {
+            if (len == 0) return 0;
+            toStart();
+            if (pos > end) return -1;
+            int n = in.read(b, off, (int) Math.min(len, end + 1 - pos));
+            if (n > 0) pos += n;
+            return n;
+        }
+        @Override public boolean markSupported() { return false; }
+    }
+
     /** A "Range: bytes=a-b" request for a file of `size` bytes: {start, end} (inclusive), or null for the whole file
      *  (no range, one we don't understand, or one outside the file). */
     static long[] range(String header, long size) {

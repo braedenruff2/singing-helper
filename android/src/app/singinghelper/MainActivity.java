@@ -368,7 +368,8 @@ public class MainActivity extends Activity {
                     byte[] hello = ("{\"v\":1,\"type\":\"hello\",\"name\":" + Assets.quote(Build.MODEL) + "}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
                     long end = System.currentTimeMillis() + 1500;
                     for (int round = 0; round < 3 && System.currentTimeMillis() < end; round++) {
-                        s.send(new java.net.DatagramPacket(hello, hello.length, java.net.InetAddress.getByName("255.255.255.255"), TV_PORT));
+                        // (no default route, e.g. the phone is the hotspot: this one can't be sent, the ones below can)
+                        try { s.send(new java.net.DatagramPacket(hello, hello.length, java.net.InetAddress.getByName("255.255.255.255"), TV_PORT)); } catch (Exception ignored) { }
                         // also each Wi-Fi network's own broadcast address: 255.255.255.255 follows the default route,
                         // which is mobile data when the Wi-Fi has no internet, or missing when the phone is the hotspot
                         for (java.net.InetAddress b : subnetBroadcasts()) {

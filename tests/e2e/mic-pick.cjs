@@ -54,6 +54,32 @@ test('mic-pick', async ({ url, newPage, check }) => {
   await p.waitForFunction(() => window.__state.node, null, { timeout: 5000 }).catch(() => {});
   check('a missing mic: the default is used, and it says so', !!(await p.evaluate(() => window.__state.node)) && /My USB mic isn’t connected: using the default mic/.test(await p.textContent('#lat')), await p.textContent('#lat'));
   check('… the choice is still on the list', (await opts()).some(([v, t]) => v === 'gone-123' && /My USB mic \(not connected\)/.test(t)));
+  // Start mic first, his mic plugged in after: it changes over to it by itself, once (it was shown as chosen while the
+  // phone's own mic was still the one heard). A mic that is there from the start, or no choice at all, isn't touched.
+  const q = await newPage();
+  await q.addInitScript(() => {
+    window.__in = false; window.__asked = [];
+    const md = navigator.mediaDevices, list = md.enumerateDevices.bind(md), gum = md.getUserMedia.bind(md);
+    const his = async () => { const a = (await list()).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default'); return a[a.length - 1]; };
+    md.enumerateDevices = async () => (await list()).concat(window.__in ? [{ kind: 'audioinput', deviceId: 'usb-1', label: 'USB receiver', groupId: 'u' }] : []);
+    md.getUserMedia = async (c) => {
+      const id = c.audio && c.audio.deviceId ? c.audio.deviceId.exact : '';
+      window.__asked.push(id);
+      if (id !== 'usb-1') return gum(c);
+      if (!window.__in) throw new DOMException('no', 'NotFoundError');
+      return gum({ audio: Object.assign({}, c.audio, { deviceId: { exact: (await his()).deviceId } }) });
+    };
+  });
+  await q.goto(url);
+  await q.evaluate(() => localStorage.setItem('mic', JSON.stringify({ id: 'usb-1', label: 'USB receiver' })));
+  await q.reload(); await q.click('#start');
+  await q.waitForFunction(() => window.__state.node);
+  const plug = () => q.evaluate(async () => { window.__in = true; window.__asked = []; navigator.mediaDevices.dispatchEvent(new Event('devicechange')); navigator.mediaDevices.dispatchEvent(new Event('devicechange')); await new Promise((r) => setTimeout(r, 1200)); return { asked: window.__asked.join(), on: !!window.__state.node, lat: document.getElementById('lat').textContent, pick: document.getElementById('mic-pick').value }; });
+  const first = await q.textContent('#lat'), late = await plug();
+  check('plugged in after Start mic: it changes over to his mic', /isn’t connected/.test(first) && late.asked === 'usb-1' && late.on && late.pick === 'usb-1' && !/isn’t connected/.test(late.lat), JSON.stringify(late));
+  const more = await plug();
+  check('… only once: another device coming or going leaves the mic alone', more.asked === '' && more.on, JSON.stringify(more));
+  await q.close();
   // back to the default
   await p.selectOption('#mic-pick', '');
   await p.waitForFunction(() => window.__state.node, null, { timeout: 5000 }).catch(() => {});
