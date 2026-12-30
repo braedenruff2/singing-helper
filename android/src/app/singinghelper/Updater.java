@@ -97,15 +97,21 @@ final class Updater {
         if (p.getInt("failed:" + code[0], 0) >= 3) return true;           // failed to install 3 times: wait for a newer one
         File f = apk(app, (int) code[0]), part = new File(f.getPath() + ".part");
         if (Assets.alreadyHave(p.getInt("readyCode", 0), code[0], f.exists())) return true;   // downloaded on an earlier check: don't fetch it again
-        try (OutputStream out = new FileOutputStream(part)) {
-            download(base + "SingingHelper.apk?t=" + System.currentTimeMillis() / 60000, out);   // past GitHub's raw cache
+        boolean saved = false;
+        try {
+            try (OutputStream out = new FileOutputStream(part)) {
+                download(base + "SingingHelper.apk?t=" + System.currentTimeMillis() / 60000, out);   // past GitHub's raw cache
+            }
+            PackageInfo pi = app.getPackageManager().getPackageArchiveInfo(part.getPath(), 0);
+            long got = pi == null ? -1 : (Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+            if (!Assets.updateChecksOut(pi == null ? null : pi.packageName, app.getPackageName(), got, code[0])) {
+                throw new IOException("the downloaded update didn't check out (a cached older file?)");
+            }
+            if (!part.renameTo(f)) throw new IOException("couldn't keep the download");
+            saved = true;
+        } finally {
+            if (!saved) part.delete();
         }
-        PackageInfo pi = app.getPackageManager().getPackageArchiveInfo(part.getPath(), 0);
-        long got = pi == null ? -1 : (Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
-        if (!Assets.updateChecksOut(pi == null ? null : pi.packageName, app.getPackageName(), got, code[0])) {
-            part.delete(); throw new IOException("the downloaded update didn't check out (a cached older file?)");
-        }
-        if (!part.renameTo(f)) { part.delete(); throw new IOException("couldn't keep the download"); }
         cleanOld(app, (int) code[0]);
         p.edit().putInt("readyCode", (int) code[0]).putString("readyName", name == null ? String.valueOf(code[0]) : name)
             .putString("from", "github").apply();
