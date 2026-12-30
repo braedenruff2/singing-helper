@@ -39,7 +39,7 @@
   .rollbox canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   /* narrow (a phone upright): the readout, notes, lyrics and buttons fill the screen, the settings start just below */
   @media (max-width: 860px) { section.stage { height: calc(100vh - var(--hdr, 58px) - 34px); min-height: 440px; position: static; } body.stage section.stage { height: calc(100vh - var(--hdr, 58px)); } }
-  #daily-bar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); box-sizing: border-box; padding: 5px 12px; border-radius: 8px; background: rgba(11,13,17,.88); border: 1px solid var(--line); font-size: 14px; text-align: center; }
+  #daily-bar { position: absolute; top: 8px; left: 8px; right: 8px; margin: 0 auto; width: fit-content; max-width: 100%; box-sizing: border-box; padding: 5px 12px; border-radius: 8px; background: rgba(11,13,17,.88); border: 1px solid var(--line); font-size: 14px; text-align: center; }
   #news-bar { position: absolute; bottom: 10px; left: 8px; right: 8px; margin: 0 auto; width: fit-content; max-width: 100%; box-sizing: border-box; display: flex; gap: 8px; align-items: center; padding: 5px 6px 5px 12px; border-radius: 8px; background: rgba(11,13,17,.92); border: 1px solid var(--line); font-size: 14px; }
   #news-bar[hidden] { display: none; } #news-bar button { font-size: 13px; padding: 5px 10px; flex-shrink: 0; } #news-bar span { min-width: 0; } #news-body li { margin-bottom: 10px; } #news-body li button { display: block; margin-top: 5px; font-size: 13px; padding: 5px 10px; }
   .readout { display: flex; align-items: center; gap: 24px; padding: 14px 16px 6px; }

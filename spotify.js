@@ -28,7 +28,8 @@ function b64url(bytes) {
 export function getClientId() { return LS.getItem('sp_client_id') || ''; }
 export function setClientId(id) { LS.setItem('sp_client_id', id.trim()); }
 export function isLoggedIn() { return !!LS.getItem('sp_refresh'); }
-export function logout() { ['sp_access', 'sp_refresh', 'sp_expires', 'sp_verifier'].forEach((k) => LS.removeItem(k)); }
+let authGen = 0; // bumped on logout so an in-flight token response cannot log the user back in
+export function logout() { authGen++; ['sp_access', 'sp_refresh', 'sp_expires', 'sp_verifier'].forEach((k) => LS.removeItem(k)); }
 
 export async function login() {
   const clientId = getClientId();
@@ -44,12 +45,14 @@ export async function login() {
 }
 
 async function tokenRequest(params) {
+  const gen = authGen;
   const r = await fetchT('https://accounts.spotify.com/api/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: getClientId(), ...params }),
   }, 10000);
   const j = await r.json().catch(() => ({}));
+  if (gen !== authGen) throw loggedOutError();
   if (!r.ok) {
     // a refresh token Spotify won't take any more (access removed, expired): log out, don't retry every poll
     if (params.grant_type === 'refresh_token' && r.status === 400) {

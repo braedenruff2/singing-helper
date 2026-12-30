@@ -109,6 +109,7 @@ test('tv-backup', async ({ url, newPage, check, sleep }) => {
     await wrong('phone.json', '{"app":"singing-helper","format":1,"data":{}}', /phone or PC app/);
     await wrong('photo.json', 'ÿØÿà', /not a backup/);
     await wrong('newer.json', '{"app":"singing-helper-tv","format":2,"progress":{}}', /newer version/);
+    await wrong('array-progress.json', '{"app":"singing-helper-tv","format":1,"progress":[]}', /not a backup/);
 
     // ---- overwriting an existing chart replaces it cleanly
     const twoV2 = chart('Two', 're');
