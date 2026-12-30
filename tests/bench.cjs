@@ -155,5 +155,28 @@ if (!process.argv[2]) {
     console.log(`  ${(rate / 1000).toFixed(1).padStart(5)} kHz CPU ${ratio.toFixed(2)}x of 48 kHz${bad ? '  FAIL (over 2.5x)' : ''}`);
   }
 }
+// Parabolic interpolation must not extrapolate off a monotonic slope (e.g. a continuity() window edge where d[h] is not a local minimum).
+{
+  const { make } = loadProcessor(48000);
+  const p = make({ minF: 70, maxF: 1400, cont: true });
+  p.prevTau = 100;
+  p.buf.fill(0.2); // above voice gate
+  // Fake a monotonic concave slope around lag 200 where den = a + c - 2b < 0 could push t negative
+  const origContinuity = p.continuity.bind(p);
+  p.continuity = () => 200;
+  p.fill = () => {};
+  const origDetect = p.detect.bind(p);
+  // Force the early-exit path cleanly by providing a tiny periodic signal, then inspect d at lag 200
+  const sig = voice(48000, [{ f: 480, dur: 0.08 }]);
+  p.push(sig.x.subarray(0, p.size));
+  p.d[199] = 0.25; p.d[200] = 0.20; p.d[201] = 0.149;
+  p.continuity = () => { p.d[199] = 0.25; p.d[200] = 0.20; p.d[201] = 0.149; return 200; };
+  const r = origDetect();
+  const ok = Number.isFinite(r.f) && r.f > 0 && Math.abs(48000 / r.f - 200) <= 0.5;
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} parabolic slope guard (lag ${(48000 / r.f).toFixed(2)}, f ${r.f.toFixed(2)} Hz)`);
+  void origContinuity;
+}
 console.log(failed ? `bench: ${failed} FAILED` : 'bench: passed');
 process.exitCode = failed ? 1 : 0;
+
