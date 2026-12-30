@@ -67,9 +67,10 @@ class PitchProcessor extends AudioWorkletProcessor {
     this.d = new Float32Array(this.maxLag + 2);
 
     this.port.onmessage = (e) => {
-      const m = e.data;
-      if (m.threshold) this.threshold = m.threshold;
-      if (m.gate !== undefined) this.gate = m.gate;
+      const m = e && e.data;
+      if (!m || typeof m !== 'object') return;
+      if (Number.isFinite(m.threshold) && m.threshold > 0) this.threshold = m.threshold;
+      if (Number.isFinite(m.gate) && m.gate >= 0) this.gate = m.gate;
       if (m.stop) this.stopped = true; // the mic stopped: process() returns false so the node can be freed
     };
   }

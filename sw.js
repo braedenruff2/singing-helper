@@ -20,7 +20,7 @@ self.addEventListener('fetch', (e) => {
       .then((r) => {
         // cache pages without their query (?code=… after each Spotify login would otherwise add an entry every time)
         const key = e.request.mode === 'navigate' ? u.origin + u.pathname : e.request;
-        if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(key, copy)); }
+        if (r.status === 200 && r.type !== 'opaque') { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(key, copy)).catch(() => {}); }
         return r;
       })
       .catch(() => caches.match(e.request, { ignoreSearch: true })),

@@ -113,15 +113,21 @@ def serve(argv):
     i = argv.index("serve")
     port = argv[i + 1] if i + 1 < len(argv) and argv[i + 1].isdigit() else "8000"
     d = choose(argv)
+    browser_timer = None
     if not os.environ.get("SH_NO_BROWSER"):
         # opened here, after a first download that can take a minute, not on a fixed timer in the .bat
         import threading
         import webbrowser
-        threading.Timer(1.5, lambda: webbrowser.open("http://127.0.0.1:" + port + "/")).start()
+        browser_timer = threading.Timer(1.5, lambda: webbrowser.open("http://127.0.0.1:" + port + "/"))
+        browser_timer.daemon = True
+        browser_timer.start()
     try:
         return subprocess.call([sys.executable, os.path.join(d, "tools", "server.py"), "--port", port])
     except KeyboardInterrupt:
         return 0
+    finally:
+        if browser_timer is not None:
+            browser_timer.cancel()
 
 
 if __name__ == "__main__":

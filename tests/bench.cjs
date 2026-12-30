@@ -177,6 +177,21 @@ if (!process.argv[2]) {
   console.log(`${ok ? 'ok  ' : 'FAIL'} parabolic slope guard (lag ${(48000 / r.f).toFixed(2)}, f ${r.f.toFixed(2)} Hz)`);
   void origContinuity;
 }
+// port.onmessage must ignore null/non-object messages and non-finite/out-of-range threshold or gate values.
+{
+  const { make } = loadProcessor(48000);
+  const p = make({ threshold: 0.1, gate: 0.008 });
+  let threw = false;
+  try {
+    p.port.onmessage({ data: null });
+    p.port.onmessage({ data: 'bad' });
+    p.port.onmessage({ data: { threshold: NaN, gate: -1 } });
+    p.port.onmessage({ data: { threshold: -0.5, gate: Infinity } });
+  } catch (_) { threw = true; }
+  const ok = !threw && p.threshold === 0.1 && p.gate === 0.008;
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} port.onmessage guard (threw=${threw}, th=${p.threshold}, gate=${p.gate})`);
+}
 console.log(failed ? `bench: ${failed} FAILED` : 'bench: passed');
 process.exitCode = failed ? 1 : 0;
 
