@@ -522,7 +522,7 @@ setInterval(() => { if (state.loop) checkLoop(songPos()); }, 100);
 function checkLoop(song) {
   const lp = state.loop;
   if (!lp || lp.busy || song == null || song < lp.end + 500 || document.hidden) return;
-  if (performance.now() < pollPauseUntil) return; // Spotify said "too many requests": no calls; the loop waits
+  if (performance.now() < pollPauseUntil || performance.now() < (lp.waitUntil || 0)) return; // Spotify said "too many requests": no calls; the loop waits
   lp.busy = true;
   jumpTo(lp.start - 1500)
     .catch((e) => {
@@ -534,6 +534,8 @@ function checkLoop(song) {
         if (notify) alert(e.message);
         return;
       }
+      // a slow answer, a Wi-Fi blip, Spotify's own trouble: the loop stays and tries again (a pop-up mid-line before)
+      if (e.temporary || e instanceof TypeError) { lp.waitUntil = performance.now() + 2000; $('sp-status').textContent = 'Spotify didn’t answer; the loop tries again…'; return; }
       state.loop = null; $('loop').textContent = 'Loop line'; alert(e.message);
     })
     .finally(() => { lp.busy = false; });
@@ -580,6 +582,13 @@ function newRun() {
   state.hits.clear(); put('score', '–');
   state.runId = (state.runId || 0) + 1; state.runSong = null;
 }
+
+// He leaves the app or the page in the middle of a run (Home, the screen off, the tab closed): Android may end the app
+// before he's back, and its own update restarts it. So the run so far goes into Progress; if he carries on, the same
+// record is brought up to date.
+function keepRun() { if (state.chart && state.hits.size >= 5) saveSession(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) keepRun(); });
+window.addEventListener('pagehide', keepRun);
 
 function showHistory(add) {
   const hist = loadHistory().filter((r) => r.notes >= 5);
@@ -1249,7 +1258,13 @@ async function pollSpotify() {
       }
       rec.since = new Set();
     }
+    // the same song from the start again (repeat-one, "previous"): a run of its own, not mixed into the first one's score
+    const was = state.lastAt;
+    const again = !changed && !state.exerciseMode && !state.loop && was && was.id === np.id && np.progressMs < 5000 && was.ms > np.progressMs + 15000
+      && !(state.seekGuard && np.at < state.seekGuard.until);
+    state.lastAt = { id: np.id, ms: np.progressMs };
     state.track = np;
+    if (again) newRun();
     if (changed) onTrackChange(np);
     else if (!old) showNowPlaying(np); // the same song is back after a gap
   } catch (e) {
@@ -1411,7 +1426,11 @@ $('clock').onclick = () => {
   if (state.exerciseMode) { leaveExercise(); return; }
   // a new clock is a new time base: old auto-sync samples would point at the wrong offset
   state.ref.hist = [];
-  if (state.manualClock == null) { state.manualClock = performance.now(); $('clock').textContent = 'Stop clock'; newRun(); }
+  if (state.manualClock == null) {
+    state.manualClock = performance.now(); $('clock').textContent = 'Stop clock'; newRun();
+    // the login expired in the middle of a song: that song's time went on counting and the clock did nothing
+    if (state.track && !sp.isLoggedIn()) { state.track = null; state.shownId = null; }
+  }
   else { state.manualClock = null; $('clock').textContent = 'Start clock'; state.loop = null; $('loop').textContent = 'Loop line'; }
 };
 // Key shift: move every chart note by whole semitones to suit your voice.
@@ -1652,6 +1671,8 @@ function showKeyFit() {
 $('exercise').onchange = (e) => {
   if (daily) endDaily(); // he picked something else: that instead
   if (!e.target.value) { leaveExercise(); return; }
+  // (it keeps the guide tone quiet, so a carol or "sing it back" would play nothing, and would hear his song as his range)
+  if (state.rangeFind) cancelRange('Find my range stopped for the exercise.');
   startExercise(e.target.value).catch((err) => { $('us-status').textContent = 'Could not load the exercise: ' + err.message; });
 };
 
@@ -2059,7 +2080,7 @@ function drawUpdates() {
   updRetry = 0;
   const c = $('upd-check'); if (c) c.onclick = () => { NATIVE.updateCheck(); c.disabled = true; c.textContent = 'Checking…'; };
   const a = $('upd-allow'); if (a) a.onclick = () => NATIVE.updateAllow();
-  const i = $('upd-install'); if (i) i.onclick = () => { i.disabled = true; NATIVE.updateInstall(); };
+  const i = $('upd-install'); if (i) i.onclick = () => { i.disabled = true; keepRun(); NATIVE.updateInstall(); };
 }
 if (NATIVE) {
   document.documentElement.classList.add('in-app');
