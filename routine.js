@@ -26,9 +26,17 @@ export function slideChart(range) {
     const rhi = Math.max(rlo + 1, Math.min(108, Math.round(range.hi)));
     const span = rhi - rlo;
     const pad = span >= 10 ? 2 : span >= 7 ? 1 : 0;
-    lo = rlo + pad;
-    hi = Math.min(rhi - pad, lo + 12);
-    if (hi <= lo) { lo = rlo; hi = rhi; }
+    const innerLo = rlo + pad, innerHi = rhi - pad;
+    if (innerHi - innerLo > 12) {
+      lo = Math.round((innerLo + innerHi - 12) / 2);
+      hi = lo + 12;
+    } else if (innerHi > innerLo) {
+      lo = innerLo;
+      hi = innerHi;
+    } else {
+      lo = rlo;
+      hi = rhi;
+    }
   }
   const lines = ['#TITLE:Range slide', '#ARTIST:Singing Helper', '#BPM:120', '#GAP:2000'];
   let beat = 0;
@@ -64,6 +72,7 @@ export function loadRoutines(text) {
     return a.filter((r) => r && typeof r === 'object'
       && typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day)
       && Number.isFinite(r.at) && Number.isFinite(r.pct) && r.pct >= 0 && r.pct <= 1)
+      .map((r) => (r.totalNotes != null && !(Number.isFinite(r.totalNotes) && r.totalNotes >= 0) ? { ...r, totalNotes: 0 } : r))
       .sort((x, y) => x.at - y.at)
       .slice(-MAX_ROUTINES);
   } catch (_) { return []; }

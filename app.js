@@ -1408,14 +1408,14 @@ let exerciseLoad = 0;
   for (const gr of groups) [...gr.children].sort((a, b) => at(a) - at(b)).forEach((o) => gr.append(o));
   groups.sort((a, b) => at(a.children[0]) - at(b.children[0])).forEach((gr) => sel.append(gr));
 }
-function loadExerciseChart(chart, label, file) {
+function loadExerciseChart(chart, label, file, opts = {}) {
   // remember what to go back to when there's no Spotify song to reload it from
   if (!state.exerciseMode) state.preExercise = { chart: state.chart, key: state.key || 0, offset: state.offset, clock: state.manualClock };
   newRun(); // the song's or the previous exercise's run, before the new chart replaces it
   state.exerciseMode = true;
   state.chart = chart;
   showParts();
-  setKey(exerciseKeyFor(chart), true);
+  if (opts.keepKey) { state.exFit = 0; setKey(0, true); } else setKey(exerciseKeyFor(chart), true);
   state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
   state.manualClock = performance.now() - (chart.notes[0].t - 2000); // first note 2 s from now
   state.exHiddenAt = document.hidden ? performance.now() : null;
@@ -1429,7 +1429,7 @@ function loadExerciseChart(chart, label, file) {
   $('us-status').textContent = `${chart.melody ? (isCarol(file) ? 'Carol' : 'Song') : 'Exercise'}: “${chart.title || label}” (${chart.notes.length} notes). ${how}; Y for the summary. Pick “—” to go back to the song.`;
 }
 async function startExercise(file) {
-  if (state.routine && !state.routine.loading) stopRoutine();
+  if (state.routine) stopRoutine();
   const ticket = ++exerciseLoad;
   const text = await (await fetch(file)).text();
   if (ticket !== exerciseLoad || $('exercise').value !== file) return; // changed your mind while it loaded
@@ -1444,7 +1444,7 @@ function autoGuide(on) {
 }
 
 function leaveExercise() {
-  if (state.routine && !state.routine.loading) stopRoutine();
+  if (state.routine && !state.routine.finishing) stopRoutine();
   if (!state.exerciseMode) { $('exercise').value = ''; return; }
   exerciseLoad++;
   newRun(); // still on the exercise's chart and clock: it goes into Progress as it stands
@@ -1572,7 +1572,7 @@ function updateRoutineUI() {
     $('routine-btn').textContent = 'Today’s 10 min';
     $('routine-skip').hidden = true;
     $('routine-next').hidden = true;
-    $('routine-status').textContent = '4 quick steps: warm-up, range slide, hear it / sing it back, and a song (run twice or repeat steps for 10 min).';
+    $('routine-status').textContent = '4 quick steps (~2 min each round — repeat for 10 min): warm-up, range slide, hear it / sing it back, and a song.';
     return;
   }
   const s = r.steps[r.i], last = r.i === r.steps.length - 1;
@@ -1584,7 +1584,7 @@ function updateRoutineUI() {
   $('routine-status').textContent = `${r.loading ? 'Loading step' : 'Step'} ${r.i + 1}/${r.steps.length}: ${s.label}.`;
 }
 function currentStepScore() {
-  if (!state.chart) return { pct: 0, notes: 0, bias: 0 };
+  if (!state.chart || !state.hits.size) return { pct: 0, notes: 0, bias: 0 };
   const echo = state.chart.echo ? echoStats(state.chart.notes, state.hits, songPos()) : null;
   if (echo) return { pct: echo.notes.length ? echo.matched / echo.notes.length : 0, notes: echo.notes.length, bias: 0 };
   let good = 0, tot = 0, near = 0, sum = 0;
@@ -1596,7 +1596,7 @@ function stopRoutine(msg, leave = false) {
   const r = state.routine;
   state.routine = null;
   if (leave && state.exerciseMode) leaveExercise();
-  else if (!leave && r.loading) exerciseLoad++;
+  else if (r.loading) exerciseLoad++;
   updateRoutineUI();
   if (msg) $('routine-status').textContent = msg;
 }
@@ -1610,14 +1610,16 @@ async function runRoutineStep(idx) {
   if (step.text != null) {
     chart = parseUltraStar(step.text);
   } else {
-    const text = await (await fetch(step.file)).text();
+    const res = await fetch(step.file);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
     if (state.routine !== r || ticket !== exerciseLoad) return;
     chart = parseUltraStar(text);
   }
   if (state.routine !== r || ticket !== exerciseLoad) return;
   step.label = chart.title || step.label;
   $('exercise').value = step.file || '';
-  loadExerciseChart(chart, step.file || step.id, step.file || '');
+  loadExerciseChart(chart, step.file || step.id, step.file || '', { keepKey: step.id === 'slide' && !!myRange });
   r.lastEnd = chart.notes.length ? Math.max(...chart.notes.map((n) => n.t + n.dur)) : 0;
   r.loading = false; r.advancing = false;
   updateRoutineUI();
@@ -1625,6 +1627,7 @@ async function runRoutineStep(idx) {
 function finishRoutine() {
   const r = state.routine;
   if (!r) return;
+  r.finishing = true;
   r.loading = true;
   leaveExercise();
   state.routine = null;
@@ -1675,16 +1678,24 @@ function checkRoutine(song) {
   if (!r || r.loading || r.advancing || song == null || songPaused() || document.hidden) return;
   if (song > r.lastEnd + 2200) advanceRoutine();
 }
+let routineStarting = false;
 $('routine-btn').onclick = async () => {
   if (state.routine) { stopRoutine('Routine stopped.', true); return; }
-  if (state.rangeFind) cancelRange('Stopped to start Today’s 10 minutes.');
-  if (!state.node) await startMic().catch(() => {});
-  if (state.routine) return;
-  const today = window.__today || new Date();
-  state.routine = { steps: buildRoutine(myRange, today), i: 0, results: [], today, loading: true, advancing: false, lastEnd: Infinity };
-  updateRoutineUI();
-  try { await runRoutineStep(0); }
-  catch (err) { stopRoutine('Could not start the routine: ' + err.message); }
+  if (routineStarting) return;
+  routineStarting = true;
+  try {
+    if (state.rangeFind) cancelRange('Stopped to start Today’s 10 minutes.');
+    if (!state.node) await startMic().catch(() => {});
+    if (state.routine) return;
+    const today = window.__today || new Date();
+    state.routine = { steps: buildRoutine(myRange, today), i: 0, results: [], today, loading: true, advancing: false, finishing: false, lastEnd: Infinity };
+    updateRoutineUI();
+    await runRoutineStep(0);
+  } catch (err) {
+    stopRoutine('Could not start the routine: ' + err.message);
+  } finally {
+    routineStarting = false;
+  }
 };
 $('routine-skip').onclick = advanceRoutine;
 $('routine-next').onclick = advanceRoutine;

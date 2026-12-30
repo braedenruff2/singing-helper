@@ -12,7 +12,8 @@ function sessions(text) {
 function routineRows(text) {
   try {
     const a = JSON.parse(text || '[]');
-    return Array.isArray(a) ? a.filter((r) => r && typeof r === 'object' && typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day) && Number.isFinite(r.at) && Number.isFinite(r.pct) && r.pct >= 0 && r.pct <= 1) : [];
+    return Array.isArray(a) ? a.filter((r) => r && typeof r === 'object' && typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day) && Number.isFinite(r.at) && Number.isFinite(r.pct) && r.pct >= 0 && r.pct <= 1)
+      .map((r) => (r.totalNotes != null && !(Number.isFinite(r.totalNotes) && r.totalNotes >= 0) ? { ...r, totalNotes: 0 } : r)) : [];
   } catch (_) { return []; }
 }
 const count = (data) => ({ sessions: sessions(data.history).length, charts: Object.keys(data).filter((k) => k.startsWith('chart_')).length, range: 'range' in data });
