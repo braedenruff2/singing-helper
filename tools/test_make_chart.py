@@ -67,6 +67,37 @@ check("getting quieter isn't a new note", mc.split_repeats([(100, 1800, 57)], to
 check("a note past the end of the audio, or none at all, is fine", mc.split_repeats([(1900, 300, 57)], tone) == [(1900, 300, 57)]
       and mc.split_repeats([], tone) == [])
 
+# ---- drop_backing: singers beside the lead's place in the stereo sound
+rng = np.random.default_rng(1)
+
+
+def voices(parts, room=0.03, secs=12):
+    """Stereo sound from [(start s, length s, midi, left, right)] in a little room noise, and the notes."""
+    snd = room * rng.standard_normal((2, 16000 * secs))
+    for s, d, m, left, right in parts:
+        t = np.arange(int(d * 16000)) / 16000
+        y = np.sin(2 * np.pi * 440 * 2 ** ((m - 69) / 12) * t)
+        a = int(s * 16000)
+        snd[0, a:a + len(y)] += left * y
+        snd[1, a:a + len(y)] += right * y
+    return [(int(s * 1000), int(d * 1000), m) for s, d, m, _, _ in parts], snd.astype(np.float32)
+
+
+lead = [(k, .8, 60 + k % 5, .5, .5) for k in range(9)]
+notes, snd = voices(lead + [(9.2, .5, 72, .4, .05), (9.8, .5, 74, .05, .4)])
+got = mc.drop_backing(notes, snd)
+check("backing singers left and right while the lead rests are left out", got == notes[:9], got)
+check("the same sound in mono: every note stays", mc.drop_backing(notes, snd.mean(axis=0)[None]) == notes
+      and mc.drop_backing(notes, np.repeat(snd.mean(axis=0)[None], 2, 0)) == notes)
+notes, snd = voices([(k, .8, 60 + k % 5, .6, .2) for k in range(9)])
+check("a lead that isn't in the middle stays", mc.drop_backing(notes, snd) == notes)
+notes, snd = voices(lead[:5] + [(k, .8, 67, .5, .1) for k in range(5, 9)])
+check("a duet with one singer to the side keeps both", mc.drop_backing(notes, snd) == notes)
+notes, snd = voices(lead)
+check("silence, one note or none: nothing to compare", mc.drop_backing(notes, snd * 0) == notes
+      and mc.drop_backing(notes[:1], snd) == notes[:1] and mc.drop_backing([], snd) == [])
+check("a note past the end of the sound is fine", mc.drop_backing(notes + [(11900, 400, 60)], snd)[:9] == notes)
+
 # ---- syllables
 for word, want in [("singing", ["sing", "ing"]), ("little", ["lit", "tle"]), ("mother", ["mo", "ther"]),
                    ("music", ["mu", "sic"]), ("time", ["time"]), ("the", ["the"]), ("love", ["love"]),

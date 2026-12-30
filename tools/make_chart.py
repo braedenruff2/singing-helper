@@ -84,7 +84,8 @@ def separate_vocals(path, model, device):
     return os.path.join(out, model, name, "vocals.wav")
 
 
-def load_mono_16k(path):
+def load_16k(path):
+    """The sound at 16 kHz as (channels, samples)."""
     import soundfile as sf
     import torch
     import torchaudio.functional as AF
@@ -96,11 +97,15 @@ def load_mono_16k(path):
                                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
         if not r or r.returncode or not r.stdout:
             raise ChartError(unreadable(path)) from e
-        return np.frombuffer(r.stdout, dtype="<f4").copy()
-    x = torch.from_numpy(x.mean(axis=1))
+        return np.frombuffer(r.stdout, dtype="<f4").copy()[None]
+    x = torch.from_numpy(x.T.copy())
     if sr != 16000:
         x = AF.resample(x, sr, 16000)
     return x.numpy()
+
+
+def load_mono_16k(path):
+    return load_16k(path).mean(axis=0)
 
 
 # ---------------------------------------------------------------- pitch
@@ -193,6 +198,43 @@ def split_repeats(notes, audio16k, depth_db=8, near_ms=100, min_ms=60):
                 cur = k
         out.append((cur * 10, s + d - cur * 10, m))
     return out
+
+
+# over_db 7, near_ms 100 (30 Dec, tests/real-song.py and four more ccMixter songs with the lead alone beside them, 90 s each):
+# notes charted while the lead rests 46.8 -> 29.3 s, 0.1 points of the lead's time lost; from 6 dB on, whole lead notes go.
+def drop_backing(notes, sound, over_db=7, floor_db=-22, near_ms=100, most=0.25):
+    """Leave out the notes sung by backing singers: a mix puts the lead in one place and spreads the others left and right.
+
+    sound: the separated vocals, (2, samples) at 16 kHz. For each note (with what's sung within near_ms of it): how much of
+    the sound lies outside the lead's place, compared with the usual for this song's loud notes. Mono sound says nothing,
+    and when that would be more than `most` of the singing it's a duet or an odd mix: all notes stay."""
+    if len(notes) < 2 or len(sound) != 2:
+        return notes
+    cov = np.array([sound[:, s * 16:(s + d) * 16] @ sound[:, s * 16:(s + d) * 16].T for s, d, _ in notes], dtype=float)
+    total = cov.sum(axis=0)
+    if not np.trace(total) > 0:
+        return notes
+    lead = np.linalg.eigh(total)[1][:, -1]  # the left/right balance most of the sound has
+
+    def outside(c):
+        whole = np.trace(c, axis1=1, axis2=2) + 1e-12
+        return 10 * np.log10(np.maximum(whole - np.einsum("i,nij,j->n", lead, c, lead), 1e-12 * whole) / whole)
+
+    start = np.array([s for s, _, _ in notes])
+    length = np.array([d for _, d, _ in notes])
+    each, loud = outside(cov), np.trace(cov, axis1=1, axis2=2)
+    order = np.argsort(each)
+    usual = each[order][np.searchsorted(np.cumsum(loud[order]), loud.sum() / 2)]
+    near = np.array([cov[(start < s + d + near_ms) & (start + length > s - near_ms)].sum(axis=0) for s, d, _ in notes])
+    out = outside(near) - max(usual, floor_db) > over_db
+    if length[out].sum() > most * length.sum():
+        return notes
+    return [n for n, o in zip(notes, out) if not o]
+
+
+def find_notes(track, sound):
+    """The chart's notes from track_pitch's result and the vocals it came from, (channels, samples)."""
+    return drop_backing(split_repeats(to_notes(*track), sound.mean(axis=0)), sound)
 
 
 # ---------------------------------------------------------------- lyrics
@@ -403,18 +445,17 @@ def main():
 
     vocals = a.audio if a.no_separate else separate_vocals(a.audio, a.demucs_model, a.device)
     try:
-        audio = load_mono_16k(vocals)
+        sound = load_16k(vocals)
     finally:
         if vocals != a.audio:  # <tmp>/<model>/<name>/vocals.wav: Demucs' temp folder (~80 MB a song)
             shutil.rmtree(os.path.dirname(os.path.dirname(os.path.dirname(vocals))), ignore_errors=True)
-    f0, per, db = track_pitch(audio, a.crepe_model, a.device)
-    notes = split_repeats(to_notes(f0, per, db), audio)
+    notes = find_notes(track_pitch(sound.mean(axis=0), a.crepe_model, a.device), sound)
     print(f"{len(notes)} notes found", file=sys.stderr)
     if not notes:  # an instrumental (or silence): a chart with no notes would only be "not a valid UltraStar file"
         sys.exit("no singing found in this audio (an instrumental?): no chart written")
 
     lrc = open(a.lyrics, encoding="utf-8").read() if a.lyrics else (
-        fetch_lrc(a.artist, a.title, len(audio) / 16000) if a.title else None)
+        fetch_lrc(a.artist, a.title, sound.shape[1] / 16000) if a.title else None)
     texts, starts = attach_lyrics(notes, parse_lrc(lrc)) if lrc else (["~"] * len(notes), [])
     out = a.out or os.path.splitext(a.audio)[0] + ".txt"
     write_ultrastar(out, notes, texts, starts, a.artist, a.title)
