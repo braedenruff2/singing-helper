@@ -156,7 +156,7 @@ async function loadLibrary() {
   S.songs = songs;
   drawLibrary();
   const at = lit ? songs.findIndex((x) => x.txt === lit.txt) : -1;
-  if (at >= 0) document.querySelector('#songs button[data-i="' + at + '"]').focus();
+  if (S.screen === 'library' && at >= 0) document.querySelector('#songs button[data-i="' + at + '"]').focus();
 }
 function drawLibrary() {
   const ol = $('songs');

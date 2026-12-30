@@ -199,13 +199,13 @@ final class TvServer {
         + "if(o&&o.app==='singing-helper')throw new Error('That is a backup of the phone or PC app. Restore it there.');"
         + "if(!o||o.app!=='singing-helper-tv'||typeof o.progress!=='object'||!o.progress||Array.isArray(o.progress))throw new Error('That is not a backup of the TV app.');"
         + "if(o.format!==1)throw new Error('That backup was made by a newer version. Update the TV app first.');"
-        + "const have=new Set(await(await ask('files')).json());let sent=0;"
-        + "for(const [n,b] of Object.entries(o.charts||{})){if(have.has(n))continue;"
+        + "const have=new Set(await(await ask('files')).json());let sent=0;const ch=o.charts&&typeof o.charts==='object'&&!Array.isArray(o.charts)?o.charts:{};"
+        + "for(const [n,b] of Object.entries(ch)){if(have.has(n))continue;"
         + "try{await ask('upload?name='+encodeURIComponent(n),{method:'PUT',body:Uint8Array.from(atob(b),c=>c.charCodeAt(0))});sent++}catch(e){log(n+': '+e.message,false,'blog')}}"
         // the TV's page merges the scores itself: wait until it shows them all before saying so
         + "await ask('progress',{method:'PUT',body:JSON.stringify(o.progress)});const want=Object.keys(o.progress).filter(k=>k.startsWith('best_')&&k.length<=600&&Number.isInteger(o.progress[k])&&o.progress[k]>=0&&o.progress[k]<=10000);let ok=false;"
         + "for(let i=0;i<20&&!ok;i++){await new Promise(r=>setTimeout(r,150));const p=await(await ask('progress')).json();ok=want.every(k=>p[k]>=o.progress[k])}"
         + "log(ok?'Restored '+plural(want.length,'best score')+' and '+plural(sent,'chart')+'.':'The TV did not take all the scores. Open its song list and try again.',ok,'blog');"
-        + "const miss=(o.files||[]).filter(n=>typeof n==='string'&&!/\\.txt$/i.test(n)&&!have.has(n));"
+        + "const miss=(Array.isArray(o.files)?o.files:[]).filter(n=>typeof n==='string'&&!/\\.txt$/i.test(n)&&!have.has(n));"
         + "if(miss.length)log('Now send these again from your computer (above): '+miss.join(', '),true,'blog');list()})};</script></body></html>";
 }
