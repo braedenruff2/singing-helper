@@ -3,6 +3,7 @@ import { fetchSyncedLyrics, parseUltraStar, decodeText } from './lyrics.js';
 import { encodePitch, duetLines, foldNear, builtinSongs, isCarol, suggestGate, roomRmsOf, ROOM_TICKS, Readout } from './karaoke.js';
 import { melodyPitch, resetMelody } from './melody.js';
 import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
+import { NEWS, unseen, markSeen } from './news.js';
 import * as practice from './practice.js';
 import { makeBackup, backupName, readBackup, restoreBackup } from './backup.js';
 import { RangeFinder, voiceType, exerciseKey, songKeyFit, loadRange, noteName as rangeNote } from './range.js';
@@ -1678,6 +1679,33 @@ $('daily').onclick = async () => {
 $('daily-skip').onclick = () => { if (daily) dailyNext(true); };
 $('daily-stop').onclick = () => { if (daily) leaveExercise(); };
 dailyButtons();
+
+// ---------------------------------------------------------------- what's new (news.js)
+// After an update a small bar over the empty notes says there's something new; it never covers a song or exercise, and is
+// gone for good once he has looked or closed it. "What's new" at the bottom of the settings shows the list any time.
+let news = unseen(localStorage);
+if (!news.length) markSeen(localStorage);
+function newsBar() { $('news-bar').hidden = !news.length || !!state.chart || !!daily; }
+function newsSeen() { news = []; markSeen(localStorage); newsBar(); }
+function showNews(list) {
+  const ul = document.createElement('ul');
+  for (const n of list) {
+    const li = document.createElement('li'); li.textContent = n.text;
+    if (n.btn) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = n.label;
+      b.onclick = () => { $('news').close(); $(n.btn).scrollIntoView({ block: 'center' }); $(n.btn).click(); }; // (what it says is next to it)
+      li.append(b);
+    }
+    ul.append(li);
+  }
+  $('news-body').replaceChildren(ul);
+  $('news').showModal();
+}
+$('news-open').onclick = () => { showNews(news); newsSeen(); };
+$('news-later').onclick = newsSeen;
+$('news-again').onclick = () => { showNews(NEWS); newsSeen(); };
+newsBar();
+setInterval(() => { if (news.length) newsBar(); }, 300);
 
 $('usfile').onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return;
