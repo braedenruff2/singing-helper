@@ -74,4 +74,14 @@ test('setup-check', async ({ url, newPage, check, sleep }) => {
   await p.waitForFunction(() => !!window.__state.node);
   await sleep(200);
   check('closing Check my setup while Measure TV / room starts mic leaves it stopped', await p.evaluate(() => !document.getElementById('setup').open && document.getElementById('setup-copied').textContent === '' && !document.getElementById('setup-room').disabled));
+  // during Measure TV / room, pitched audio (the TV's original singer) must not fill Sung note
+  const q = await newPage({ viewport: { width: 1280, height: 800 } });
+  await q.goto(url);
+  await q.click('#start');
+  await q.waitForFunction(() => !!window.__state.pitch, null, { timeout: 10000 });
+  await q.evaluate(() => { document.getElementById('setup-btn').click(); document.getElementById('setup-room').click(); });
+  await sleep(1500);
+  const qBody = await q.textContent('#setup-body');
+  check('Measure TV / room does not record TV pitch into Sung note', /measuring…/.test(qBody) && /Sung note\s*sing any note and hold it/.test(qBody), qBody);
+  await q.close();
 }, { mic: 'sustain-vibrato.wav' });

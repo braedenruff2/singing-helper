@@ -32,8 +32,10 @@ final class Updater {
     static final String GITHUB = "https://raw.githubusercontent.com/braedenruff2/singing-helper/main/dist/";
     private static final long CHECK_EVERY_MS = 30 * 60 * 1000L;
     static volatile boolean busy;
+    static volatile Listener listener;
 
     interface Listener { void onUpdateState(); }
+    private static void notifyListener(Listener l) { if (l != null) l.onUpdateState(); }
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
 
@@ -142,9 +144,10 @@ final class Updater {
     }
 
     /** Hands the downloaded APK to Android. The app closes and restarts as part of it. */
-    static synchronized boolean install(Context c) {
+    static synchronized boolean install(Context c) { return install(c, listener); }
+    static synchronized boolean install(Context c, Listener l) {
         int code = readyCode(c);
-        if (code == 0 || !mayInstall(c)) return false;
+        if (code == 0 || !mayInstall(c)) { notifyListener(l); return false; }
         File f = apk(c, code);
         try {
             PackageInstaller pi = c.getPackageManager().getPackageInstaller();
@@ -172,6 +175,7 @@ final class Updater {
             return true;
         } catch (Throwable t) {
             prefs(c).edit().putString("error", "install: " + t.getMessage()).apply();
+            notifyListener(l);
             return false;
         }
     }
@@ -197,6 +201,7 @@ final class Updater {
                             .setContentText("Tap to install the new version.").setContentIntent(pi).setAutoCancel(true).build());
                     } catch (Throwable ignored) { }
                     prefs(c).edit().putString("error", "install: waiting for a tap (notification)").apply();
+                    notifyListener(listener);
                 }
             } else if (st != PackageInstaller.STATUS_SUCCESS) {
                 String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
@@ -205,6 +210,7 @@ final class Updater {
                     int code = readyCode(c);
                     if (code > 0) { apk(c, code).delete(); prefs(c).edit().putInt("failed:" + code, prefs(c).getInt("failed:" + code, 0) + 1).apply(); }
                 }
+                notifyListener(listener);
             }
         }
     }
