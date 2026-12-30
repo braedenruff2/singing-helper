@@ -1,7 +1,7 @@
 import * as sp from './spotify.js';
 import { fetchSyncedLyrics, parseUltraStar, decodeText } from './lyrics.js';
 import { encodePitch, duetLines, foldNear, builtinSongs, isCarol, suggestGate, roomRmsOf, ROOM_TICKS, Readout } from './karaoke.js';
-import { melodyPitch, resetMelody } from './melody.js';
+import { SongMelody } from './melody.js';
 import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
 import { NEWS, unseen, markSeen } from './news.js';
 import * as practice from './practice.js';
@@ -234,7 +234,7 @@ async function captureSong(stream) {
   if (!stream) {
     stream = await navigator.mediaDevices.getDisplayMedia({
       video: true, // Chrome only offers tab audio alongside video
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: ahead > 0 },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: ahead > 0, channelCount: { ideal: 2 } },
       preferCurrentTab: false, selfBrowserSurface: 'exclude', systemAudio: 'include',
     });
   }
@@ -245,9 +245,17 @@ async function captureSong(stream) {
   try { ctx = await audioCtx(); } catch (err) { stream.getTracks().forEach((t) => t.stop()); throw err; } // don't leave the tab shared (and muted)
   // A full mix has no single period, so instead of YIN we look for the strongest
   // harmonic series in the spectrum (predominant melody, usually the lead vocal).
-  const an = ctx.createAnalyser(); an.fftSize = 4096; an.smoothingTimeConstant = 0;
+  // Four spectra (the middle, the sides, left, right): the singer has one place in the stereo sound, the band is spread.
   const src = ctx.createMediaStreamSource(new MediaStream([audio]));
-  src.connect(an);
+  const both = ctx.createGain(); both.channelCount = 2; both.channelCountMode = 'explicit'; // a mono song: the same on both
+  const split = ctx.createChannelSplitter(2);
+  src.connect(both).connect(split);
+  const spectrum = (l, r) => { // of l x left + r x right
+    const an = ctx.createAnalyser(); an.fftSize = 4096; an.smoothingTimeConstant = 0;
+    [l, r].forEach((g, ch) => { if (!g) return; const v = ctx.createGain(); v.gain.value = g; split.connect(v, ch).connect(an); });
+    return { an, db: new Float32Array(an.frequencyBinCount) };
+  };
+  const parts = [spectrum(0.5, 0.5), spectrum(0.5, -0.5), spectrum(1, 0), spectrum(0, 1)];
   if (ahead) {
     if (ctx.state !== 'running') await ctx.resume();
     const dl = ctx.createDelay(5); dl.delayTime.value = ahead / 1000;
@@ -256,11 +264,12 @@ async function captureSong(stream) {
   }
   state.lookAhead = ahead;
   state.refSrc = src;
-  const spec = new Float32Array(an.frequencyBinCount);
-  const binHz = ctx.sampleRate / an.fftSize;
-  resetMelody();
-  state.refTimer = setInterval(() => { an.getFloatFrequencyData(spec); onRefPitch(melodyPitch(spec, binHz)); }, 20);
-  state.refNode = an;
+  const binHz = ctx.sampleRate / 4096, melody = new SongMelody();
+  state.refTimer = setInterval(() => {
+    for (const p of parts) p.an.getFloatFrequencyData(p.db);
+    onRefPitch(melody.pitch(...parts.map((p) => p.db), binHz));
+  }, 20);
+  state.refNode = split;
   audio.onended = stopCapture;
   state.refTrack = audio;
   $('capture').textContent = 'Stop song pitch';
