@@ -1260,16 +1260,16 @@ async function onTrackChange(np) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const lyrics = await fetchSyncedLyrics(np);
-      if (lyricsSeq !== seq || state.shownId !== np.id) return; // the song changed while we waited: these lyrics are for the old one
+      if (lyricsSeq !== seq || state.shownId !== np.id || state.exerciseMode) return; // the song changed or an exercise started while we waited
       state.lyrics = lyrics;
       if (!state.chart && (attempt ? $('us-status').textContent === LYRICS_RETRY : stillOurs())) $('us-status').textContent = state.lyrics ? 'Synced lyrics found (LRCLIB). Load an UltraStar chart to see the notes ahead.' : 'No synced lyrics found for this song.';
       return;
     } catch (_) {
-      if (lyricsSeq !== seq || state.shownId !== np.id) return;
+      if (lyricsSeq !== seq || state.shownId !== np.id || state.exerciseMode) return;
       if (attempt) { if (!state.chart && $('us-status').textContent === LYRICS_RETRY) $('us-status').textContent = 'Lyrics lookup failed.'; return; }
       if (!state.chart && stillOurs()) $('us-status').textContent = LYRICS_RETRY;
       await new Promise((r) => setTimeout(r, LYRICS_RETRY_MS));
-      if (lyricsSeq !== seq || state.shownId !== np.id || state.lyrics) return;
+      if (lyricsSeq !== seq || state.shownId !== np.id || state.exerciseMode || state.lyrics) return;
     }
   }
 }

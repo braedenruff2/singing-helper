@@ -406,4 +406,59 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   const txt8 = await p8.evaluate(() => window.__state.lyrics && window.__state.lyrics[0] && window.__state.lyrics[0].text);
   check('A -> B -> A lyrics race keeps fresh A words', txt8 === 'fresh a words', String(txt8));
   await p8.close();
+
+  // 16. logout() while a token refresh is in flight prevents the late response from restoring tokens
+  const p9 = await newPage();
+  let releaseTok9, tok9StartedResolve;
+  const tok9Started = new Promise((res) => { tok9StartedResolve = res; });
+  await p9.route('https://accounts.spotify.com/api/token', async (r) => {
+    tok9StartedResolve();
+    await new Promise((ok) => { releaseTok9 = ok; });
+    return r.fulfill({ json: { access_token: 'late-access', refresh_token: 'late-refresh', expires_in: 3600 } });
+  });
+  await p9.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => r.fulfill({ status: 204 }));
+  await p9.goto(url);
+  await p9.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'old-access');
+    localStorage.setItem('sp_refresh', 'old-refresh');
+    localStorage.setItem('sp_expires', '0');
+  });
+  await p9.reload();
+  await tok9Started;
+  await p9.evaluate(async () => { const m = await import('./spotify.js'); m.logout(); });
+  releaseTok9();
+  await sleep(250);
+  const st9 = await p9.evaluate(() => ({ access: localStorage.getItem('sp_access'), refresh: localStorage.getItem('sp_refresh') }));
+  check('logout during in-flight refresh keeps user logged out', st9.access === null && st9.refresh === null, JSON.stringify(st9));
+  await p9.close();
+
+  // 17. lyrics lookup resolving after entering an exercise does not write stale lyrics onto the exercise
+  const p10 = await newPage();
+  let releaseLyr10, lyr10StartedResolve;
+  const lyr10Started = new Promise((res) => { lyr10StartedResolve = res; });
+  await p10.route('https://lrclib.net/**', async (r) => {
+    lyr10StartedResolve();
+    await new Promise((ok) => { releaseLyr10 = ok; });
+    return r.fulfill({ json: { syncedLyrics: '[00:01.00]stale track words' } });
+  });
+  await p10.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => r.fulfill({
+    json: { is_playing: true, progress_ms: 5000, item: { id: 'trkJ', name: 'Song J', artists: [{ name: 'Art' }], album: { name: 'Alb' }, duration_ms: 200000 } },
+  }));
+  await p10.goto(url);
+  await p10.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+  });
+  await p10.reload();
+  await lyr10Started;
+  await p10.selectOption('#exercise', 'examples/sustain.txt');
+  await p10.waitForFunction(() => window.__state.exerciseMode && window.__state.chart && window.__state.chart.title === 'Sustain practice', null, { timeout: 4000 });
+  releaseLyr10();
+  await sleep(250);
+  const st10 = await p10.evaluate(() => ({ ex: window.__state.exerciseMode, lyrics: window.__state.lyrics }));
+  check('lyrics resolving during an exercise are discarded', st10.ex && st10.lyrics === null, JSON.stringify(st10));
+  await p10.close();
 }, { mic: 'sing.wav', ignore: /status of (400|401|429)/ });
