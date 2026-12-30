@@ -140,7 +140,7 @@ def to_notes(f0, per, db, per_th=0.35, db_floor=None, min_ms=90, split_semitones
     voiced = (per > per_th) & (db > db_floor) & (f0 > 0)
     midi = np.where(voiced, 69 + 12 * np.log2(np.maximum(f0, 1e-6) / 440.0), np.nan)
     notes = []
-    i, n = 0, len(midi)
+    i, n, least = 0, len(midi), int(min_ms / 10)
     while i < n:
         if not voiced[i]:
             i += 1
@@ -148,10 +148,8 @@ def to_notes(f0, per, db, per_th=0.35, db_floor=None, min_ms=90, split_semitones
         j = i
         while j < n and voiced[j]:
             j += 1
-        notes += split_run(midi[i:j], i, split_semitones)
+        notes += held(midi, i, j, split_semitones, least)
         i = j
-    min_frames = min_ms / 10
-    notes = [(s, d, m) for s, d, m in notes if d >= min_frames]
     # merge same-pitch neighbours separated by tiny gaps (consonants)
     merged = []
     for s, d, m in notes:
@@ -161,6 +159,44 @@ def to_notes(f0, per, db, per_th=0.35, db_floor=None, min_ms=90, split_semitones
         else:
             merged.append((s, d, m))
     return [(s * 10, d * 10, m) for s, d, m in merged]
+
+
+# 30 Dec 2026: pieces under 90 ms used to be thrown away, and in fast or gliding singing that was most of what was missing
+# (the pitch itself was right). Measured in tests/real-song.py and against listeners' notes (Vocadito): see README, Tests.
+def held(midi, i, j, th, least):
+    """The notes [(start, frames, midi)] of one voiced run midi[i:j], each at least `least` frames."""
+    notes, a = [], i
+    pieces = split_run(midi[i:j], i, th)
+    for s, d, m in pieces + [(j, least, None)]:
+        if d < least:
+            continue
+        # short pieces in a row (a quick syllable that glides, a wide vibrato): one note where most of it stays near one pitch
+        if s - a >= least:
+            for s2, d2, m2 in split_run(midi[a:s], a, 2 * th + 0.1):
+                x = midi[s2:s2 + d2]
+                if d2 >= least and np.mean(np.abs(x - np.median(x)) <= 0.75) >= 0.5:
+                    notes.append([s2, s2 + d2, m2])
+        if m is not None:
+            notes.append([s, s + d, m])
+        a = s + d
+    # what's left between them belongs to the note it's within a semitone of: first the next one (sliding up into it)
+    for k, (s, _, m) in enumerate(notes):
+        first = notes[k - 1][1] if k else i
+        while s > first and abs(midi[s - 1] - m) <= 1:
+            s -= 1
+        notes[k][0] = s
+        if k:
+            notes[k - 1][1] = reach(midi, first, s, notes[k - 1][2])
+    if notes:
+        notes[-1][1] = reach(midi, notes[-1][1], j, notes[-1][2])
+    return [(s, e - s, m) for s, e, m in notes]
+
+
+def reach(midi, e, limit, m):
+    """How far a note that ends at e goes on within a semitone of m."""
+    while e < limit and abs(midi[e] - m) <= 1:
+        e += 1
+    return e
 
 
 def split_run(run, offset, th):

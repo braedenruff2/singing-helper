@@ -98,8 +98,8 @@ def with_harmony(x, sr, ref):  # the "chorus": every other pair of phrases (spli
 
 
 def chart(path):
-    audio = mc.load_mono_16k(path)
-    return mc.split_repeats(mc.to_notes(*mc.track_pitch(audio, "full", None)), audio), len(audio) // 160 + 1
+    sound = mc.load_16k(path)
+    return mc.find_notes(mc.track_pitch(sound.mean(axis=0), "full", None), sound), sound.shape[1] // 160 + 1
 
 
 def measure(notes, n, ref, intro):
