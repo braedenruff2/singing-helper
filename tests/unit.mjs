@@ -195,6 +195,19 @@ const np = { name: 'Song', firstArtist: 'Artist', album: 'Album', durationMs: 20
   const { result } = await withFetch((u) => (u.includes('/get?') ? json({ syncedLyrics: '[ar:x]\nno timed lines' }) : json([])), () => fetchSyncedLyrics(np));
   check('LRCLIB: lyrics with no timed lines -> null (not an empty list)', result === null, JSON.stringify(result));
 }
+{
+  const { result } = await withFetch((u) => (u.includes('/get?') ? json({}, 404)
+    : json([{ duration: null, syncedLyrics: lrc }, { syncedLyrics: lrc }, { duration: 'bad', syncedLyrics: lrc }])), () => fetchSyncedLyrics(np));
+  check('LRCLIB: entries with missing or invalid duration are skipped', result === null, JSON.stringify(result));
+}
+{
+  let threw = false;
+  try { parseUltraStar('#TITLE:Bad\n#BPM:-120\n: 0 4 0 a\nE'); } catch (_) { threw = true; }
+  check('UltraStar: negative #BPM is refused', threw);
+  let threwNaN = false;
+  try { parseUltraStar('#TITLE:Bad\n#BPM:abc\n: 0 4 0 a\nE'); } catch (_) { threwNaN = true; }
+  check('UltraStar: non-numeric #BPM is refused', threwNaN);
+}
 
 {
   // built-in carols (examples/carol-*.txt, written by tools/make-carols.cjs): files match the script, every chart

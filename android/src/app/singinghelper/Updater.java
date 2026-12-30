@@ -105,7 +105,7 @@ final class Updater {
         if (!Assets.updateChecksOut(pi == null ? null : pi.packageName, app.getPackageName(), got, code[0])) {
             part.delete(); throw new IOException("the downloaded update didn't check out (a cached older file?)");
         }
-        if (!part.renameTo(f)) throw new IOException("couldn't keep the download");
+        if (!part.renameTo(f)) { part.delete(); throw new IOException("couldn't keep the download"); }
         cleanOld(app, (int) code[0]);
         p.edit().putInt("readyCode", (int) code[0]).putString("readyName", name == null ? String.valueOf(code[0]) : name)
             .putString("from", "github").apply();

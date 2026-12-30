@@ -104,8 +104,10 @@ final class TvServer {
                         }
                     }
                     File dest = new File(songs, name);
-                    if (dest.exists() && !dest.delete()) { reply(out, 500, "application/json", "{\"error\":\"Couldn't replace the old file\"}"); return; }
-                    if (!part.renameTo(dest)) { reply(out, 500, "application/json", "{\"error\":\"Couldn't save\"}"); return; }
+                    if (!part.renameTo(dest)) {
+                        if (dest.exists() && !dest.delete()) { reply(out, 500, "application/json", "{\"error\":\"Couldn't replace the old file\"}"); return; }
+                        if (!part.renameTo(dest)) { reply(out, 500, "application/json", "{\"error\":\"Couldn't save\"}"); return; }
+                    }
                     saved = true;
                 } finally {
                     if (!saved) part.delete(); // a cut-off upload leaves nothing behind
