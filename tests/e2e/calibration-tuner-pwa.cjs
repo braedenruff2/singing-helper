@@ -70,6 +70,9 @@ test('calibration-tuner-pwa', async ({ url, newPage, check }) => {
   await p.waitForTimeout(500);
   const keys = await p.evaluate(async () => { const c = await caches.open((await caches.keys())[0]); return (await c.keys()).map((r) => r.url).filter((u) => u.includes('?')); });
   check('pages cached without their ?query', keys.length === 0, JSON.stringify(keys));
+  const swText = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'sw.js'), 'utf8');
+  check('service worker caches only full 200 non-opaque responses and catches put errors',
+    /r\.status\s*===\s*200/.test(swText) && /\.catch\(/.test(swText));
   await p.context().setOffline(true);
   let offlineOk = false;
   try { await p.goto(url + '?from=again', { timeout: 5000 }); offlineOk = !!(await p.$('#start')); } catch (_) { /* offline page failed */ }

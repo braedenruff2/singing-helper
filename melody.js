@@ -31,12 +31,16 @@ export function resetMelody() { mono.prev = null; }
 export function melodyPitch(specDb, binHz) {
   const n = specDb.length;
   if (!mag || mag.length !== n) mag = new Float32Array(n);
-  for (let i = 0; i < n; i++) mag[i] = Math.pow(10, specDb[i] / 40); // sqrt-magnitude
+  for (let i = 0; i < n; i++) {
+    const p = Math.pow(10, specDb[i] / 40); // sqrt-magnitude
+    mag[i] = Number.isFinite(p) && p >= 0 ? p : 0;
+  }
   return strongest(mag, binHz, mono);
 }
 
 // The strongest harmonic series in one spectrum of sqrt-magnitudes; mem.prev: the frame before's answer.
 function strongest(mag, binHz, mem) {
+  if (!Number.isFinite(binHz) || binHz <= 0) { mem.prev = null; return null; }
   const n = mag.length, prev = mem.prev;
   let mean = 0;
   for (let i = 0; i < n; i++) mean += mag[i];

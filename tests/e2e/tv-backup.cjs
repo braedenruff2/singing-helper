@@ -188,6 +188,17 @@ test('tv-backup', async ({ url, newPage, check, sleep }) => {
     await p.waitForFunction(() => !document.getElementById('send').disabled && /Sent One\.txt/.test(document.getElementById('log').textContent), null, { timeout: 5000 }).catch(() => {});
     check('upload page disables Send while uploading (no duplicate PUT)', disabledDuring && uploadHits === 1, JSON.stringify({ disabledDuring, uploadHits }));
     await p.unroute('**/upload?*');
+    // transient 503 from GET /progress during restore polling must retry instead of aborting
+    let poll503Sent = false;
+    await p.route('**/progress?*', async (r) => {
+      if (r.request().method() === 'GET' && !poll503Sent) { poll503Sent = true; return r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"still starting"}' }); }
+      return r.continue();
+    });
+    const retryJson = JSON.stringify({ app: 'singing-helper-tv', format: 1, progress: { 'best_songs/Two.txt': 7400 }, charts: {}, files: [] });
+    await p.setInputFiles('#bfile', { name: 'retry503.json', mimeType: 'application/json', buffer: Buffer.from(retryJson) });
+    await p.waitForFunction(() => !document.getElementById('load').disabled && /Restored|still starting|not take/.test(document.getElementById('blog').textContent), null, { timeout: 10000 });
+    check('restore retries transient 503 while polling progress', poll503Sent && /Restored 1 best score/.test(await p.textContent('#blog')), await p.textContent('#blog'));
+    await p.unroute('**/progress?*');
     await p.fill('#code', '1111');
     await p.waitForFunction(() => /Wrong code/.test(document.getElementById('list').textContent), null, { timeout: 5000 }).catch(() => {});
     check('wrong 4-digit code shows an error in the list', /Wrong code/.test(await p.textContent('#list')), await p.textContent('#list'));

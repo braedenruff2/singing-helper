@@ -193,6 +193,11 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1].endsWith(
     resetMelody();
     const bigBin = melodyPitch(new Float32Array(N / 2).fill(-10), 400);
     check('mono: huge binHz does not crash or return NaN', bigBin === null || Number.isFinite(bigBin), String(bigBin));
+    const infMono = new Float32Array(N / 2).fill(-80);
+    infMono[10] = Infinity;
+    const infRes = melodyPitch(infMono, SR / N);
+    const badBin = melodyPitch(new Float32Array(N / 2).fill(-10), 0);
+    check('mono: +Infinity and binHz<=0 return null without NaN', (infRes === null || Number.isFinite(infRes)) && badBin === null, `inf=${infRes}, zeroBin=${badBin}`);
   }
   console.log(fails ? `melody: ${fails} FAILED` : 'melody: passed');
   process.exitCode = fails ? 1 : 0;
