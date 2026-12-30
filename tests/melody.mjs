@@ -181,6 +181,18 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1].endsWith(
     let same = song.pitch(dead, dead, dead, dead, SR / N) === null, n = 0;
     for (let e = N; e <= x.length; e += 5 * HOP) { const m = fftMagDb(x.subarray(e - N, e)); n++; if (melodyPitch(m, SR / N) !== song.pitch(m, dead, m, m, SR / N)) same = false; }
     check('stereo: a mono song gives the same as before', same, n + ' frames');
+    // +Infinity in L/R of a voiced frame or huge binHz (b === 0) must not poison SongMelody's running state to NaN
+    const voicedSpec = new Float32Array(N / 2).fill(-80);
+    for (let h = 1; h <= 12; h++) voicedSpec[Math.round((h * 220) / (SR / N))] = -10;
+    const infLR = voicedSpec.slice(); infLR[Math.round(220 / (SR / N))] = Infinity;
+    song.pitch(voicedSpec, dead, infLR, infLR, SR / N);
+    song.pitch(new Float32Array(N / 2).fill(-10), dead, new Float32Array(N / 2).fill(-10), new Float32Array(N / 2).fill(-10), 400);
+    let recovered = 0;
+    for (let e = N; e <= x.length; e += 5 * HOP) { const m = fftMagDb(x.subarray(e - N, e)); if (song.pitch(m, dead, m, m, SR / N) != null) recovered++; }
+    check('stereo: +Infinity in L/R and huge binHz do not poison state to NaN', Number.isFinite(song.ms) && recovered > 50, `ms=${song.ms}, voiced=${recovered}`);
+    resetMelody();
+    const bigBin = melodyPitch(new Float32Array(N / 2).fill(-10), 400);
+    check('mono: huge binHz does not crash or return NaN', bigBin === null || Number.isFinite(bigBin), String(bigBin));
   }
   console.log(fails ? `melody: ${fails} FAILED` : 'melody: passed');
   process.exitCode = fails ? 1 : 0;

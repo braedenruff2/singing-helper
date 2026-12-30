@@ -129,6 +129,65 @@ test('tv-backup', async ({ url, newPage, check, sleep }) => {
     await p.setInputFiles('#bfile', { name: 'odd-containers.json', mimeType: 'application/json', buffer: Buffer.from(badContainers) });
     await p.waitForFunction(() => !document.getElementById('load').disabled && /Restored|not take|filter/.test(document.getElementById('blog').textContent), null, { timeout: 10000 });
     check('restore ignores non-object charts and non-array files cleanly', /Restored 1 best score and 0 charts\./.test(await p.textContent('#blog')), await p.textContent('#blog'));
+    // restore must ignore non-.txt chart keys (e.g. rogue .mp3) and non-string chart payloads
+    const badCharts = JSON.stringify({ app: 'singing-helper-tv', format: 1, progress: { 'best_songs/Two.txt': 7300 }, charts: { 'rogue.mp3': Buffer.from('x').toString('base64'), 'Bad.txt': 123 }, files: [] });
+    await p.setInputFiles('#bfile', { name: 'bad-charts.json', mimeType: 'application/json', buffer: Buffer.from(badCharts) });
+    await p.waitForFunction(() => !document.getElementById('load').disabled && /Restored 1 best score/.test(document.getElementById('blog').textContent), null, { timeout: 10000 });
+    check('restore ignores non-.txt keys and non-string chart values', !fs.existsSync(path.join(songs, 'rogue.mp3')) && !fs.existsSync(path.join(songs, 'Bad.txt')) && /0 charts/.test(await p.textContent('#blog')), await p.textContent('#blog'));
+    // corrupt localStorage values must not crash tv.html or produce NaN timing/scores
+    await tv.evaluate(() => {
+      localStorage.setItem('tv_level', '""');
+      localStorage.setItem('tv_lag', '"oops"');
+      localStorage.setItem('tv_pitch', '"no"');
+      localStorage.setItem('tv_melody', '"no"');
+      localStorage.setItem('tv_best_songs/Two.txt', '"bad"');
+      localStorage.setItem('tv_offs_songs/Two.txt', '"bad"');
+    });
+    const tvErr = [];
+    const onErr = (e) => tvErr.push(e.message);
+    tv.on('pageerror', onErr);
+    await tv.reload(); await tv.waitForSelector('#songs button');
+    tv.off('pageerror', onErr);
+    const uiState = await tv.evaluate(() => ({
+      level: document.getElementById('level').textContent,
+      lag: document.getElementById('lag').textContent,
+      pitch: document.getElementById('pitch').textContent,
+      mel: document.getElementById('mel').textContent,
+      twoBest: ([...document.querySelectorAll('#songs button')].find((b) => b.querySelector('.t').textContent === 'Two') || { textContent: '' }).textContent,
+    }));
+    check('corrupt localStorage does not crash tv.html and falls back safely',
+      tvErr.length === 0 && uiState.level === 'Level: Normal' && uiState.lag === 'Mic delay: 120 ms' && uiState.pitch === 'Pitch bars: On' && uiState.mel === 'Melody: On' && !/best/.test(uiState.twoBest),
+      JSON.stringify({ tvErr, uiState }));
+    await tv.evaluate(() => {
+      const btn = [...document.querySelectorAll('#songs button')].find((b) => b.querySelector('.t').textContent === 'Two');
+      btn.click();
+    });
+    const badOff = await tv.evaluate(() => window.SHTV.state().offset);
+    check('corrupt stored song offset falls back to 0', badOff === 0, String(badOff));
+    await tv.evaluate(() => { SHTV.back(); });
+    // upload page: #send disables while uploading and catches network errors cleanly
+    await p.evaluate(() => { document.getElementById('log').innerHTML = ''; });
+    await p.route('**/list?*', (r) => r.abort('failed'));
+    await p.setInputFiles('#files', { name: 'One.txt', mimeType: 'text/plain', buffer: Buffer.from(chart('One', 'la')) });
+    await p.click('#send');
+    await p.waitForSelector('#log li', { timeout: 5000 }).catch(() => {});
+    const sendLog = await p.textContent('#log');
+    const sendEnabled = await p.evaluate(() => !document.getElementById('send').disabled);
+    check('upload page reports network error on send and re-enables button', /failed|network|reach|fetch/i.test(sendLog) && sendEnabled, JSON.stringify({ sendLog, sendEnabled }));
+    await p.unroute('**/list?*');
+    let releaseUpload; const holdUpload = new Promise((r) => { releaseUpload = r; });
+    let uploadHits = 0;
+    await p.route('**/upload?*', async (r) => { uploadHits++; await holdUpload; r.continue(); });
+    await p.evaluate(() => { document.getElementById('log').innerHTML = ''; });
+    const click1 = p.click('#send');
+    await p.waitForFunction(() => document.getElementById('send').disabled, null, { timeout: 1500 }).catch(() => {});
+    const disabledDuring = await p.evaluate(() => document.getElementById('send').disabled);
+    await p.evaluate(() => document.getElementById('send').click());
+    releaseUpload();
+    await click1;
+    await p.waitForFunction(() => !document.getElementById('send').disabled && /Sent One\.txt/.test(document.getElementById('log').textContent), null, { timeout: 5000 }).catch(() => {});
+    check('upload page disables Send while uploading (no duplicate PUT)', disabledDuring && uploadHits === 1, JSON.stringify({ disabledDuring, uploadHits }));
+    await p.unroute('**/upload?*');
     await p.fill('#code', '1111');
     await p.waitForFunction(() => /Wrong code/.test(document.getElementById('list').textContent), null, { timeout: 5000 }).catch(() => {});
     check('wrong 4-digit code shows an error in the list', /Wrong code/.test(await p.textContent('#list')), await p.textContent('#list'));
@@ -142,4 +201,4 @@ test('tv-backup', async ({ url, newPage, check, sleep }) => {
   } finally {
     srv.kill(); fs.rmSync(tmp, { recursive: true, force: true });
   }
-}, { ignore: /status of (400|403|429|503)/ });
+}, { ignore: /status of (400|403|429|503)|net::ERR_FAILED/ });

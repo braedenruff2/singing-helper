@@ -6,7 +6,7 @@
 // Songs: songs/index.json next to this page ([{"txt": "songs/x.txt", "audio": "songs/x.mp3"}]; "audio" defaults to
 // the chart's #MP3 next to it), then the built-in songs and carols (karaoke.js builtinSongs: no audio, the TV plays their melody)
 // and three warm-ups from examples/ (no audio; they run on a clock).
-import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset, builtinSongs, isCarol, tvProgress, restoreTvProgress } from './karaoke.js';
+import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset, OFFSET_MAX, builtinSongs, isCarol, tvProgress, restoreTvProgress } from './karaoke.js';
 import { decodeText } from './lyrics.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,6 +14,11 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('tv_' + k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
   set(k, v) { try { localStorage.setItem('tv_' + k, JSON.stringify(v)); } catch (_) { /* storage off: keep going */ } keep(); },
 };
+const boolOr = (v, d) => (typeof v === 'boolean' ? v : d);
+const levelOr = (v) => (typeof v === 'string' && Object.prototype.hasOwnProperty.call(LEVELS, v) ? v : 'normal');
+const lagOr = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 500 ? v : 120);
+const offsOr = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-OFFSET_MAX, Math.min(OFFSET_MAX, v)) : 0);
+const bestOf = (k) => { const v = store.get(k, null); return Number.isInteger(v) && v >= 0 && v <= 10000 ? v : null; };
 // the TV app holds a copy of the scores and settings for its "Back up this TV" page
 function keep() { try { if (window.SHTVAndroid && window.SHTVAndroid.keep) window.SHTVAndroid.keep(JSON.stringify(tvProgress(localStorage))); } catch (_) { /* storage off, or an older app */ } }
 const WARMUPS = ['examples/warmup-scale.txt', 'examples/arpeggios.txt', 'examples/sustain.txt'];
@@ -22,8 +27,8 @@ const NATIVE = window.SHTVAndroid || null;
 
 const S = {
   songs: [], song: null, chart: null, scorer: null, screen: 'library',
-  pitchOn: store.get('pitch', true), melOn: store.get('melody', true), // melOn: the TV plays carols' and warm-ups' notes
-  level: store.get('level', 'normal'), lag: store.get('lag', 120),
+  pitchOn: boolOr(store.get('pitch', true), true), melOn: boolOr(store.get('melody', true), true), // melOn: the TV plays carols' and warm-ups' notes
+  level: levelOr(store.get('level', 'normal')), lag: lagOr(store.get('lag', 120)),
   clock: null,  // {base, at}: song ms at performance.now() = at (no audio, or between audio updates)
   paused: false, trail: [], raw: [], lastSeq: null, phone: null, lastMsg: 0, ended: false,
 };
@@ -185,7 +190,7 @@ function drawLibrary() {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.dataset.i = i;
-    const best = store.get('best_' + s.txt, null);
+    const best = bestOf('best_' + s.txt);
     b.innerHTML = '<span class="t"></span><span class="a"></span><span class="best"></span>';
     const pfx = s.warmup && !/^Warm-up:\s*/i.test(s.title) ? 'Warm-up: ' : isCarol(s.txt) && !/^Carol:\s*/i.test(s.title) ? 'Carol: ' : '';
     b.querySelector('.t').textContent = pfx + s.title;
@@ -227,7 +232,7 @@ function start(song) {
   S.chart = parseUltraStar(song.text);
   S.lines = duetLines(song.text, S.chart); // a duet shows both singers' words
   // words early or late against this song's audio: the shift he chose last time (left / right on the remote while singing)
-  S.offset = store.get('offs_' + song.txt, 0) || 0;
+  S.offset = offsOr(store.get('offs_' + song.txt, 0));
   shiftChart(S.chart, S.lines, S.offset);
   S.endT = songEnd();
   S.scorer = new Scorer(S.chart, { tolerance: LEVELS[S.level] || LEVELS.normal });
@@ -350,7 +355,7 @@ function finish() {
   if (S.ended) return;
   S.ended = true;
   stopSong();
-  const pts = S.scorer.points, key = 'best_' + S.song.txt, best = store.get(key, null);
+  const pts = S.scorer.points, key = 'best_' + S.song.txt, best = bestOf(key);
   if (S.pitchOn && (best == null || pts > best)) store.set(key, pts);
   $('done-title').textContent = S.song.title;
   $('final').textContent = S.pitchOn ? pts.toLocaleString() : '♪';
@@ -393,7 +398,7 @@ $('again').onclick = () => start(S.song);
 function settle() {
   if (!S.resettle) return;
   S.resettle = false;
-  S.pitchOn = store.get('pitch', true); S.melOn = store.get('melody', true); S.level = store.get('level', 'normal'); S.lag = store.get('lag', 120);
+  S.pitchOn = boolOr(store.get('pitch', true), true); S.melOn = boolOr(store.get('melody', true), true); S.level = levelOr(store.get('level', 'normal')); S.lag = lagOr(store.get('lag', 120));
   document.body.classList.toggle('pitch-off', !S.pitchOn);
 }
 function toLibrary() { settle(); if (S.reload) { S.reload = false; loadLibrary().then(() => { if (S.screen === 'library' && document.activeElement === document.body) show('library'); }); } drawLibrary(); show('library'); }

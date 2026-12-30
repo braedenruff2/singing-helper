@@ -176,12 +176,12 @@ final class TvServer {
         + "The songs' audio isn't in it, so keep your own copies.</p>"
         + "<p><button id=save>Save a backup</button> <button id=load>Restore a backup</button><input id=bfile type=file accept='.json,application/json' hidden></p><ul id=blog></ul>"
         + "<script>const $=id=>document.getElementById(id);const log=(t,ok,to='log')=>{const li=document.createElement('li');li.textContent=t;li.className=ok?'ok':'no';$(to).appendChild(li)};"
-        + "async function list(){const r=await fetch('list?code='+encodeURIComponent($('code').value));if(!r.ok){let m='Wrong code';try{m=(await r.json()).error||m}catch(e){}$('list').innerHTML='';const li=document.createElement('li');li.className='no';li.textContent=m;$('list').appendChild(li);return}const a=await r.json();"
-        + "$('list').innerHTML='';for(const s of a){const li=document.createElement('li');li.textContent=decodeURIComponent(s.txt.replace(/^songs\\//,''));$('list').appendChild(li)}}"
+        + "async function list(){try{const r=await fetch('list?code='+encodeURIComponent($('code').value));if(!r.ok){let m='Wrong code';try{m=(await r.json()).error||m}catch(e){}$('list').innerHTML='';const li=document.createElement('li');li.className='no';li.textContent=m;$('list').appendChild(li);return}const a=await r.json();"
+        + "$('list').innerHTML='';for(const s of a){const li=document.createElement('li');li.textContent=decodeURIComponent(s.txt.replace(/^songs\\//,''));$('list').appendChild(li)}}catch(e){$('list').innerHTML='';const li=document.createElement('li');li.className='no';li.textContent=e.message;$('list').appendChild(li)}}"
         + "$('code').oninput=()=>{if($('code').value.length===4)list()};"
-        + "$('send').onclick=async()=>{if(!$('files').files.length){log('Pick a chart or audio file first.',false);return}const c=await fetch('list?code='+encodeURIComponent($('code').value));if(!c.ok){let m='Wrong code';try{m=(await c.json()).error}catch(e){}log(m,false);return}"
+        + "$('send').onclick=async()=>{if(!$('files').files.length){log('Pick a chart or audio file first.',false);return}$('send').disabled=true;try{const c=await fetch('list?code='+encodeURIComponent($('code').value));if(!c.ok){let m='Wrong code';try{m=(await c.json()).error||m}catch(e){}log(m,false);return}"
         + "for(const f of $('files').files){try{const r=await fetch('upload?name='+encodeURIComponent(f.name)+'&code='+encodeURIComponent($('code').value),{method:'PUT',body:f});"
-        + "const j=await r.json();log(r.ok?'Sent '+j.name:f.name+': '+j.error,r.ok)}catch(e){log(f.name+': '+e.message,false)}}list()};"
+        + "let j={};try{j=await r.json()}catch(e){}log(r.ok?'Sent '+(j.name||f.name):f.name+': '+(j.error||'HTTP '+r.status),r.ok)}catch(e){log(f.name+': '+e.message,false)}}await list()}catch(e){log(e.message,false)}finally{$('send').disabled=false}};"
         // backing up and restoring: every answer is checked, and a problem is said in the TV's own words
         + "const ask=async(path,opt)=>{const r=await fetch(path+(path.includes('?')?'&':'?')+'code='+encodeURIComponent($('code').value),opt);"
         + "if(!r.ok){let m='The TV answered '+r.status;try{m=(await r.json()).error||m}catch(e){}throw new Error(m)}return r};"
@@ -200,12 +200,12 @@ final class TvServer {
         + "if(!o||o.app!=='singing-helper-tv'||typeof o.progress!=='object'||!o.progress||Array.isArray(o.progress))throw new Error('That is not a backup of the TV app.');"
         + "if(o.format!==1)throw new Error('That backup was made by a newer version. Update the TV app first.');"
         + "const have=new Set(await(await ask('files')).json());let sent=0;const ch=o.charts&&typeof o.charts==='object'&&!Array.isArray(o.charts)?o.charts:{};"
-        + "for(const [n,b] of Object.entries(ch)){if(have.has(n))continue;"
+        + "for(const [n,b] of Object.entries(ch)){if(!/\\.txt$/i.test(n)||typeof b!=='string'||have.has(n))continue;"
         + "try{await ask('upload?name='+encodeURIComponent(n),{method:'PUT',body:Uint8Array.from(atob(b),c=>c.charCodeAt(0))});sent++}catch(e){log(n+': '+e.message,false,'blog')}}"
         // the TV's page merges the scores itself: wait until it shows them all before saying so
         + "await ask('progress',{method:'PUT',body:JSON.stringify(o.progress)});const want=Object.keys(o.progress).filter(k=>k.startsWith('best_')&&k.length<=600&&Number.isInteger(o.progress[k])&&o.progress[k]>=0&&o.progress[k]<=10000);let ok=false;"
         + "for(let i=0;i<20&&!ok;i++){await new Promise(r=>setTimeout(r,150));const p=await(await ask('progress')).json();ok=want.every(k=>p[k]>=o.progress[k])}"
         + "log(ok?'Restored '+plural(want.length,'best score')+' and '+plural(sent,'chart')+'.':'The TV did not take all the scores. Open its song list and try again.',ok,'blog');"
         + "const miss=(Array.isArray(o.files)?o.files:[]).filter(n=>typeof n==='string'&&!/\\.txt$/i.test(n)&&!have.has(n));"
-        + "if(miss.length)log('Now send these again from your computer (above): '+miss.join(', '),true,'blog');list()})};</script></body></html>";
+        + "if(miss.length)log('Now send these again from your computer (above): '+miss.join(', '),true,'blog');await list()})};</script></body></html>";
 }
