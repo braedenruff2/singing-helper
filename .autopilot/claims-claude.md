@@ -1,2 +1,2 @@
 # Claude claims (see agents.md)
-- S35 the TV's own sound in the mic (Room sound) | 2026-12-30T01:30Z
+- S35 (Gemini's PR 6, reviewed and measured on real singers) + S33 (the big letter's flicker) | 2026-12-30T01:05Z
