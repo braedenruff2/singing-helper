@@ -297,12 +297,20 @@ From how the project was built:
 
 ## Changes by the autopilot
 
+- **30 Dec 2026 (the big letter without flicker; tests `karaoke`, `real-flicker`)**: on 13.6 minutes of real singing the
+  letter showed "–" or another octave for one or two drawings 268 times in the middle of a sung note (not at big leaps:
+  2 of those). `Readout` (karaoke.js) keeps the note up through a loss of up to 40 ms and shows a jump of exactly an
+  octave (or 19 / 24 semitones) once it has lasted 30 ms: 66 left. Other new notes show at once, as before; scoring, the
+  trace and the TV are unchanged.
 - **29 Dec 2026 (TV sound in the mic / room-bleed gate; tests `karaoke`, e2e `room-bleed`)**: at the default `0.008`
   gate, living-room TV bleed of the original singer (`-15` to `-25 dB` below a voice, with 20–80 ms delay and echo)
-  scored 6,000+ points with nobody singing. Check my setup now has **Measure TV / room (2 s)** and a one-tap
+  scored 6,000+ points with nobody singing. Check my setup now has **Measure TV / room (8 s)** and a one-tap
   **Use gate** button (`suggestGate` in karaoke.js): it measures the room level while the TV plays, compares it with
   your singing level, warns if the TV is under 5 dB quieter than your voice, and saves the gate. The mic sensitivity
-  gate slider now goes up to `0.15` (was `0.05`, which clamped `-15 dB` room gates) and shows its number.
+  gate slider now goes up to `0.15` (was `0.05`, which clamped `-15 dB` room gates) and shows its number. On real singers
+  (`tests/real-room.mjs`), TV 18 dB under him: nobody singing scores 4,361 before, 97 with the measured gate, and
+  singing keeps 8,703 of 8,999. It listens for 8 s because the loudest moment of 2 s swung 11 dB with the
+  part of the song it caught. A gate over `0.02` is offered only after his own voice was measured.
 - **29 Dec 2026 (pitch dots between notes; tests e2e `voice-octave`, `karaoke`)**: a note held a little past its end, or
   begun a little early, is drawn by its own bar on the TV and on the page (`foldNear` in karaoke.js). Before, with no
   note due, the pitch was moved to the octave nearest the middle of the screen, so the dot could jump an octave at the

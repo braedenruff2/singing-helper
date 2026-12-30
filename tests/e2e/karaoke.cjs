@@ -19,7 +19,7 @@ test('karaoke', async ({ url, newPage, check, shot }) => {
   check('needle compares with the chart note', /^([+-]?\d+¢|\d+ semitones? (low|high)) vs [A-G]/.test(cents), cents);
   await p.evaluate(() => window.__state.ctx.suspend()); // silence: no stale reading
   await p.waitForTimeout(300);
-  await p.evaluate(() => { window.__state.pitch = null; });
+  await p.evaluate(() => { window.__state.pitch = window.__state.shown = null; });
   await p.waitForTimeout(100);
   check('not singing: says which note to sing', /^(sing [A-G]♯?|)$/.test(await p.textContent('#cents')), await p.textContent('#cents'));
   const lay = await p.evaluate(() => ({ lyr: document.querySelector('.lyrics').getBoundingClientRect().bottom, h: innerHeight, roll: document.getElementById('roll').clientHeight }));

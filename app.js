@@ -1,6 +1,6 @@
 import * as sp from './spotify.js';
 import { fetchSyncedLyrics, parseUltraStar, decodeText } from './lyrics.js';
-import { encodePitch, duetLines, foldNear, builtinSongs, isCarol, suggestGate } from './karaoke.js';
+import { encodePitch, duetLines, foldNear, builtinSongs, isCarol, suggestGate, roomRmsOf, ROOM_TICKS, Readout } from './karaoke.js';
 import { melodyPitch, resetMelody } from './melody.js';
 import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
 import { makeBackup, backupName, readBackup, restoreBackup } from './backup.js';
@@ -193,25 +193,27 @@ function stopMic(msg) {
   try { if (state.node) state.node.disconnect(); } catch (_) { /* already */ }
   if (state.micStream) state.micStream.getTracks().forEach((t) => t.stop());
   state.node = state.micSrc = state.micStream = null;
-  state.pitch = null; state.smoothMidi = 0; state.audioPausedMsg = null;
+  state.pitch = state.shown = null; readout.reset(); state.smoothMidi = 0; state.audioPausedMsg = null;
   $('start').textContent = 'Start mic'; $('start').disabled = false;
   micLine(msg);
   // a range half sung when the mic went (background, unplugged) would be saved as far too narrow: drop it
   if (state.rangeFind) cancelRange('The mic stopped, so nothing was saved. Start mic and try Find my range again.');
 }
 
+const readout = new Readout(); // what the big letter shows: state.pitch without its flicker
 function onPitch(r) {
   const now = performance.now();
   tvFeed(r.f || 0, r.conf || 0, now, r.t);
   if (state.rangeFind) rangeFrame(now, r.f ? 69 + 12 * Math.log2(r.f / 440) : null);
   // after a gap, the next note starts fresh: don't ease it toward the last note sung
-  if (!r.f) { state.pitch = null; state.smoothMidi = 0; return; }
+  if (!r.f) { state.pitch = null; state.smoothMidi = 0; state.shown = readout.next(null, r.t * 1000); return; }
   let midi = 69 + 12 * Math.log2(r.f / 440);
   if ($('smooth').checked && state.smoothMidi && Math.abs(midi - state.smoothMidi) < 0.8) {
     midi = state.smoothMidi + 0.35 * (midi - state.smoothMidi); // no lag on note changes, only on wobble
   }
   state.smoothMidi = midi;
   state.pitch = { midi, f: r.f, conf: r.conf };
+  state.shown = readout.next(state.pitch, r.t * 1000);
   const song = songPos();
   const tgt = songTarget(song);
   state.trace.push({ song, wall: now, midi, tgt, by: tgt == null ? byNotes(midi, song) : null });
@@ -1053,7 +1055,7 @@ function centsLabel(cents, tgt) {
 }
 
 function drawReadout(song) {
-  const p = state.pitch;
+  const p = state.shown;
   const needle = $('needle');
   if (!p) {
     // not singing: don't leave the last reading up; name the note to sing when there is one
@@ -1860,12 +1862,12 @@ const fmtDb = (v) => (v > 0 ? `${Math.round(20 * Math.log10(v))} dB` : 'silent')
 const medianNum = (a) => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 function roomGateText() {
   const cur = (+$('gate').value).toFixed(3);
-  if (setup.roomBusy) return `measuring… stay quiet while the TV plays (${setup.roomSamples.length}/20)`;
+  if (setup.roomBusy) return `measuring… stay quiet while the TV plays (${Math.ceil((ROOM_TICKS - setup.roomSamples.length) / 10)} s)`;
   if (!setup.roomDone) return `${setup.gateMsg ? setup.gateMsg + ' · ' : ''}gate ${cur} (press Measure TV / room to check TV bleed)`;
   const sg = suggestGate(setup.roomRms, setup.voiceRms);
   if (!sg.ok) return `TV is too close to your voice (${sg.gapDb != null ? `${Math.round(sg.gapDb)} dB quieter, ` : ''}room ${fmtDb(setup.roomRms)}) — lower the TV or hold the mic closer`;
   if (sg.reason === 'quiet') return `room is quiet (${fmtDb(setup.roomRms)}); default gate ${sg.gate.toFixed(3)} is fine (now ${cur})`;
-  if (setup.voiceRms > 0) return `suggested gate ${sg.gate.toFixed(3)} (room ${fmtDb(setup.roomRms)}, voice ${fmtDb(setup.voiceRms)}, ${Math.round(sg.gapDb)} dB above TV; now ${cur})`;
+  if (setup.voiceRms > 0) return `suggested gate ${sg.gate.toFixed(3)} (room ${fmtDb(setup.roomRms)}, voice ${fmtDb(setup.voiceRms)}, ${Math.round(sg.gapDb)} dB above TV; now ${cur})` + (sg.tight ? '. Soft singing may be missed: a quieter TV or a closer mic helps' : '');
   return `suggested gate ${sg.gate.toFixed(3)} (room ${fmtDb(setup.roomRms)}; now ${cur}; sing a line to check headroom)`;
 }
 function setupRows() {
@@ -1906,7 +1908,8 @@ function drawSetup() {
   const apply = $('setup-gate-apply');
   if (apply) {
     const sg = setup.roomDone && !setup.roomBusy ? suggestGate(setup.roomRms, setup.voiceRms) : null;
-    const show = !!(sg && sg.ok && Math.abs(sg.gate - (+$('gate').value)) >= 0.001);
+    // a high gate only once his own voice was measured: set blind, it could shut him out too
+    const show = !!(sg && sg.ok && (setup.voiceRms > 0 || sg.gate <= 0.02) && Math.abs(sg.gate - (+$('gate').value)) >= 0.001);
     apply.hidden = !show;
     if (show) apply.textContent = `Use gate ${sg.gate.toFixed(3)}`;
   }
@@ -1931,8 +1934,8 @@ function setupTick() {
     setup.gateMsg = 'Mic stopped — try Measure TV / room again.';
   } else if (setup.roomBusy && setup.an) {
     setup.roomSamples.push(setup.level || 0);
-    if (setup.roomSamples.length >= 20) {
-      setup.roomRms = Math.max(...setup.roomSamples);
+    if (setup.roomSamples.length >= ROOM_TICKS) {
+      setup.roomRms = roomRmsOf(setup.roomSamples);
       setup.roomBusy = false;
       setup.roomDone = true;
       $('setup-copied').textContent = 'Room measured. Now sing a line to check headroom against the TV.';
@@ -1975,7 +1978,7 @@ $('setup-room').onclick = async () => {
   if (!state.node) { setup.gateMsg = 'Start the mic first to measure the room.'; drawSetup(); return; }
   setup.roomBusy = true; setup.roomDone = false; setup.roomRms = 0; setup.roomSamples = [];
   setup.voiceSamples = []; setup.voiceRms = 0; setup.gateMsg = '';
-  $('setup-copied').textContent = 'Stay quiet for 2 seconds while the TV plays…';
+  $('setup-copied').textContent = 'Stay quiet for 8 seconds while the TV plays a part with singing, as loud as you’ll have it…';
   drawSetup();
 };
 $('setup-gate-apply').onclick = () => {
