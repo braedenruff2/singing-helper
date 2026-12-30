@@ -1,2 +1,2 @@
 # Claude claims (see agents.md)
-- Review and land Gemini's S32 + S36 (PRs 4, 5), S36 on real singers | 2026-12-29T23:44Z
+- S35 the TV's own sound in the mic (Room sound) | 2026-12-30T01:30Z
