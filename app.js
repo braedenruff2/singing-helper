@@ -3,6 +3,7 @@ import { fetchSyncedLyrics, parseUltraStar, decodeText } from './lyrics.js';
 import { encodePitch, duetLines, foldNear, builtinSongs, isCarol, suggestGate, roomRmsOf, ROOM_TICKS, Readout } from './karaoke.js';
 import { melodyPitch, resetMelody } from './melody.js';
 import { chartFromFrames, STEP_MS, singingWindows, sungAt } from './notes.js';
+import * as practice from './practice.js';
 import { makeBackup, backupName, readBackup, restoreBackup } from './backup.js';
 import { RangeFinder, voiceType, exerciseKey, songKeyFit, loadRange, noteName as rangeNote } from './range.js';
 
@@ -505,14 +506,18 @@ function runLabel() {
 }
 // One record per run (a pass of a song or exercise from a cleared score): pressing Y again on the same run updates it,
 // a second run of the same song or exercise in this visit is a record of its own.
-function saveSession() {
+function runStats() {
   let good = 0, tot = 0, near = 0, sum = 0;
   for (const h of state.hits.values()) { tot++; if (h.good / h.total > 0.5) good++; near += h.near; sum += h.sum; }
-  const song = state.runSong || runLabel();
   let pct = tot ? good / tot : 0;
   // "Hear it, sing it back": notes found out of the notes to sing that have gone by (silent ones count), as the summary says
   const echo = state.chart && state.chart.echo ? echoStats(state.chart.notes, state.hits, songPos()) : null;
   if (echo) pct = echo.matched / echo.notes.length;
+  return { pct, tot, near, sum, echo };
+}
+function saveSession() {
+  const { pct, tot, near, sum, echo } = runStats();
+  const song = state.runSong || runLabel();
   const run = state.runId || 0;
   const hist = loadHistory().filter((r) => !(r.session === SESSION && (r.run != null ? r.run === run : r.song === song)));
   hist.push({ session: SESSION, run, at: Date.now(), song, pct, notes: echo ? echo.notes.length : tot, bias: near ? sum / near : 0 });
@@ -1397,6 +1402,7 @@ function useChart(text, label, forTrack) {
 }
 // ---------------------------------------------------------------- exercises
 // Built-in warm-ups (examples/*.txt) on their own clock, with a short count-in. Works with or without Spotify.
+let daily = null; // today's practice while it runs
 let exerciseLoad = 0;
 // the songs and carols in the order for the season (builtinSongs), the group that leads first
 {
@@ -1406,7 +1412,7 @@ let exerciseLoad = 0;
   for (const gr of groups) [...gr.children].sort((a, b) => at(a) - at(b)).forEach((o) => gr.append(o));
   groups.sort((a, b) => at(a.children[0]) - at(b.children[0])).forEach((gr) => sel.append(gr));
 }
-async function startExercise(file) {
+async function startExercise(file, up = 0) {
   const ticket = ++exerciseLoad;
   const text = await (await fetch(file)).text();
   if (ticket !== exerciseLoad || $('exercise').value !== file) return; // changed your mind while it loaded
@@ -1418,6 +1424,7 @@ async function startExercise(file) {
   state.chart = chart;
   showParts();
   setKey(exerciseKeyFor(chart), true);
+  if (up) setKey(state.key + practice.upWithin(up, Math.max(...chart.notes.filter((n) => !n.free).map((n) => n.midi)), myRange && myRange.hi), true);
   state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
   state.manualClock = performance.now() - (chart.notes[0].t - 2000); // first note 2 s from now
   state.exHiddenAt = document.hidden ? performance.now() : null;
@@ -1439,6 +1446,7 @@ function autoGuide(on) {
 }
 
 function leaveExercise() {
+  if (daily) endDaily(); // stopped part way
   if (!state.exerciseMode) { $('exercise').value = ''; return; }
   exerciseLoad++;
   newRun(); // still on the exercise's chart and clock: it goes into Progress as it stands
@@ -1550,9 +1558,105 @@ function showKeyFit() {
 }
 
 $('exercise').onchange = (e) => {
+  if (daily) endDaily(); // he picked something else: that instead
   if (!e.target.value) { leaveExercise(); return; }
   startExercise(e.target.value).catch((err) => { $('us-status').textContent = 'Could not load the exercise: ' + err.message; });
 };
+
+// ---------------------------------------------------------------- today's practice (practice.js)
+// The steps start one after another by themselves, each on the exercise list's own machinery; a banner over the notes says
+// which one it is and what's next. A day counts once more than half of it was sung.
+const REST_MS = 3000; // between two steps (each then starts 2 s before its first note)
+function dailyDays() { return practice.readDays(localStorage.getItem('daily')); }
+function dailyButtons() {
+  const on = !!daily;
+  $('daily').hidden = on; $('daily-skip').hidden = $('daily-stop').hidden = !on; $('loop').hidden = $('summary-btn').hidden = on;
+  if (!on) $('daily-bar').hidden = true;
+  const today = practice.dayKey(), days = dailyDays(), n = practice.streak(days, today);
+  $('daily').textContent = 'Today’s practice' + (days.some((r) => r.day === today) ? ' ✓' : '');
+  $('daily').title = 'About 3 minutes: warm-up, arpeggios, held notes, pitch matching and a song, one after another' + (n > 1 ? `. ${n} days in a row` : '');
+}
+function endDaily() { clearInterval(daily.timer); daily = null; dailyButtons(); }
+function dailyBar(text) { $('daily-bar').textContent = text; $('daily-bar').hidden = false; }
+function dailyStep() {
+  const d = daily, s = d.steps[d.i];
+  d.restUntil = null; d.end = null; d.short = false;
+  dailyBar(`${d.i + 1} of ${d.steps.length}: ${s.name} · ${s.tip}`);
+  $('exercise').value = s.file;
+  startExercise(s.file, s.up).then(() => {
+    if (daily !== d || !state.chart) return;
+    const l = state.chart.notes[state.chart.notes.length - 1];
+    d.end = l.t + l.dur + 700; // a moment for the last note
+  }).catch((err) => {
+    if (daily !== d) return;
+    leaveExercise();
+    $('us-status').textContent = 'Could not load the next exercise: ' + err.message;
+  });
+}
+// this step is over (or skipped): keep how it went, then the next one after a short rest, or the end
+function dailyNext(skipped) {
+  const d = daily, r = skipped ? null : runStats();
+  d.results.push(r && { name: d.steps[d.i].name, pct: r.pct, notes: r.tot });
+  d.i++; d.end = null;
+  if (d.i >= d.steps.length) { dailyDone(); return; }
+  const s = d.steps[d.i];
+  if (skipped) { dailyStep(); return; }
+  d.restUntil = performance.now() + REST_MS;
+  dailyBar((r.tot >= practice.MIN_NOTES ? `${Math.round(r.pct * 100)}% on pitch. ` : '') + `Next: ${s.name}`);
+}
+function dailyTick() {
+  const d = daily;
+  if (d.restUntil != null) {
+    if (document.hidden) d.restUntil = Math.max(d.restUntil, performance.now() + 1000); // he's away: wait for him
+    else if (performance.now() >= d.restUntil) dailyStep();
+    return;
+  }
+  // once he's singing the tip has done its job: a short banner covers fewer notes
+  if (d.end != null && !d.short && songPos() > state.chart.notes[0].t) { d.short = true; dailyBar(`${d.i + 1} of ${d.steps.length}: ${d.steps[d.i].name}`); }
+  if (d.end != null && state.exerciseMode && !songPaused() && !state.loop && songPos() > d.end) dailyNext(false);
+}
+function dailyDone() {
+  const { day, results } = daily, rec = practice.dayResult(day, results);
+  leaveExercise(); // ends the routine too, and brings his song back
+  let days = dailyDays();
+  if (rec) {
+    days = practice.addDays(days, [rec]);
+    try { localStorage.setItem('daily', JSON.stringify(days)); } catch (_) { /* storage full: today's result still shows */ }
+  }
+  dailyButtons();
+  const box = $('summary-body'); box.textContent = '';
+  const add = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; box.append(el); return el; };
+  if (!rec) { add('p', 'Most of it wasn’t sung (or the mic didn’t hear you), so today isn’t counted yet. Check my setup shows what the mic hears.'); }
+  else {
+    add('p', `Today’s practice done: ${Math.round(rec.pct * 100)}% on pitch.`, 'big');
+    const n = practice.streak(days, day), w = practice.weekChange(days, day);
+    if (n > 1) add('p', `${n} days in a row.`);
+    if (w != null) add('p', w > 0 ? `This week is ${w} point${w === 1 ? '' : 's'} up on last week.` : w < 0 ? `This week is ${-w} point${w === -1 ? '' : 's'} under last week.` : 'This week is level with last week.');
+  }
+  const ul = add('ul', '');
+  results.forEach((r, i) => {
+    const li = document.createElement('li');
+    li.textContent = `${dailyName(day, i)}: ` + (!r ? 'skipped' : r.notes < practice.MIN_NOTES ? 'not heard' : Math.round(r.pct * 100) + '%');
+    ul.append(li);
+  });
+  const sung = results.filter((r) => r && r.notes >= practice.MIN_NOTES), low = sung.slice().sort((a, b) => a.pct - b.pct)[0];
+  if (rec && low && low.pct < 0.8) add('p', `Hardest today: ${low.name}. It’s in the Exercise list if you want another go.`);
+  if (!$('summary').open) $('summary').showModal();
+}
+const dailyName = (day, i) => practice.steps(day)[i].name;
+$('daily').onclick = async () => {
+  if (daily) return;
+  if (!state.node) await startMic().catch((e) => { micLine('Mic error: ' + e.message); });
+  if (!state.node || daily) return; // the line next to Start mic says why
+  if (state.rangeFind) cancelRange('Find my range stopped for today’s practice.');
+  const day = practice.dayKey();
+  daily = { day, steps: practice.steps(day), i: 0, results: [], end: null, restUntil: null, timer: setInterval(dailyTick, 100) };
+  dailyButtons();
+  dailyStep();
+};
+$('daily-skip').onclick = () => { if (daily) dailyNext(true); };
+$('daily-stop').onclick = () => { if (daily) leaveExercise(); };
+dailyButtons();
 
 $('usfile').onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return;

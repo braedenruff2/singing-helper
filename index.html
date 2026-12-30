@@ -39,6 +39,7 @@
   .rollbox canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   /* narrow (a phone upright): the readout, notes, lyrics and buttons fill the screen, the settings start just below */
   @media (max-width: 860px) { section.stage { height: calc(100vh - var(--hdr, 58px) - 34px); min-height: 440px; position: static; } body.stage section.stage { height: calc(100vh - var(--hdr, 58px)); } }
+  #daily-bar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); box-sizing: border-box; padding: 5px 12px; border-radius: 8px; background: rgba(11,13,17,.88); border: 1px solid var(--line); font-size: 14px; text-align: center; }
   .readout { display: flex; align-items: center; gap: 24px; padding: 14px 16px 6px; }
   #note { font-size: 64px; font-weight: 700; width: 140px; font-variant-numeric: tabular-nums; line-height: 1; }
   #note sub { font-size: 28px; color: var(--dim); }
@@ -115,12 +116,12 @@
       </div>
       <div id="hz">– Hz</div>
     </div>
-    <div class="rollbox"><canvas id="roll"></canvas></div>
+    <div class="rollbox"><canvas id="roll"></canvas><div id="daily-bar" role="status" hidden></div></div>
     <div class="lyrics">
       <div id="lyr-count"></div>
       <div id="lyr-cur"></div>
       <div id="lyr-next"></div>
-      <div class="row tools"><button id="loop">Loop line</button><button id="summary-btn">Summary</button></div>
+      <div class="row tools"><button id="loop">Loop line</button><button id="summary-btn">Summary</button><button id="daily">Today’s practice</button><button id="daily-skip" hidden>Skip</button><button id="daily-stop" hidden>Stop practice</button></div>
     </div>
     <dialog id="setup"><form method="dialog"><h2>Check my setup</h2><div id="setup-body"></div>
       <div class="row" style="margin-top:10px;flex-wrap:wrap"><button type="button" id="setup-room">Measure TV / room (8 s)</button><button type="button" id="setup-gate-apply" hidden>Use suggested gate</button><button type="button" id="setup-copy">Copy report</button><button>Close</button></div>
