@@ -97,7 +97,8 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     boolean wantsMic = false;
                     for (String res : req.getResources()) if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) wantsMic = true;
-                    if (!wantsMic || !Assets.HOST.equalsIgnoreCase(req.getOrigin().getHost())) { req.deny(); return; }
+                    Uri origin = req.getOrigin();
+                    if (!wantsMic || origin == null || !Assets.HOST.equalsIgnoreCase(origin.getHost())) { req.deny(); return; }
                     // a Bluetooth headset's mic is only offered to the page with "Nearby devices" (Android 12+): asked once,
                     // together with the mic, so the headset shows in the mic list
                     boolean askBt = Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED

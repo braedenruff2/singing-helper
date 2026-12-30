@@ -224,7 +224,7 @@ function start(song) {
     S.clock = null;
     audio.play().catch((e) => { if (!(e && e.name === 'AbortError')) noAudio(song); }); // AbortError: paused or stopped while loading
   } else {
-    audio.removeAttribute('src');
+    if (audio.hasAttribute('src')) { audio.removeAttribute('src'); audio.load(); }
     S.clock = { base: 0, at: performance.now() };
   }
   if (song.melody && S.melOn) melodyStart(); // a click on the remote: the audio may start now (Melody Off: no stream at all)
@@ -361,7 +361,7 @@ function lagOffer() {
 // The song's audio ended: the pitch for its last moments still arrives up to Mic delay later, so the score waits for it.
 let endTimer = null;
 audio.onended = () => {
-  if (S.screen !== 'sing' || S.ended) return;
+  if (S.screen !== 'sing' || S.ended || S.clock || !S.song || !S.song.audio) return;
   const song = S.song;
   clearTimeout(endTimer);
   endTimer = setTimeout(() => { if (S.song === song && S.screen === 'sing' && !S.ended && !S.clock) finish(); }, S.lag + 300);
@@ -483,7 +483,7 @@ function bars(t) {
   const nowX = x(t);
   g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(nowX - 1, 0, 2, H);
   for (const n of vis) {
-    const i = S.chart.notes.indexOf(n), sc = S.scorer.noteScore(i);
+    const i = n.i != null ? n.i : S.chart.notes.indexOf(n), sc = S.scorer.noteScore(i);
     g.fillStyle = n.golden ? '#fbbf24' : n.rap ? (sc > 0.6 ? '#34d399' : '#a78bfa') : n.free ? 'rgba(169,177,214,0.35)' : sc > 0.6 ? '#34d399' : '#7c8cff';
     g.globalAlpha = n.t + n.dur < t && sc < 0.3 && !n.free ? 0.45 : 1;
     roundRect(x(n.t), y(n.midi) - bh / 2, Math.max(4, x(n.t + n.dur) - x(n.t)), bh, bh / 2);

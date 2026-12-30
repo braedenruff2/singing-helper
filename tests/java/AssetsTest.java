@@ -14,8 +14,16 @@ public class AssetsTest {
             && Assets.mime("www/examples/echo.txt").equals("text/plain") && Assets.mime("www/icon.svg").equals("image/svg+xml") && Assets.mime("www/x.bin").equals("application/octet-stream"));
         check("only the app and Spotify login stay in the app", Assets.staysInApp("appassets.androidplatform.net") && Assets.staysInApp("accounts.spotify.com")
             && !Assets.staysInApp("evil.example") && !Assets.staysInApp("accounts.spotify.com.evil.example") && !Assets.staysInApp(null));
-        check("version.json code", Assets.code("{\"code\": 10466128, \"name\": \"0.1.x\", \"size\": 5}") == 10466128 && Assets.code("{}") == -1 && Assets.code("{\"code\": 0}") == -1 && Assets.code(null) == -1);
-        check("version.json name", "0.1.x".equals(Assets.str("{\"code\": 1, \"name\": \"0.1.x\"}", "name")) && Assets.str("{}", "name") == null);
+        check("version.json code", Assets.code("{\"code\": 10466128, \"name\": \"0.1.x\", \"size\": 5}") == 10466128
+            && Assets.code("{\n  \"code\":\t123\n}") == 123 && Assets.code("{\"note\": \"\\\"code\\\": 99\", \"code\": 42}") == 42
+            && Assets.code("{}") == -1 && Assets.code("{\"code\": 0}") == -1 && Assets.code(null) == -1);
+        check("version.json name", "0.1.x".equals(Assets.str("{\"code\": 1, \"name\": \"0.1.x\"}", "name"))
+            && Assets.str("{}", "name") == null
+            && Assets.str("{\"v\":1,\"type\":\"tv\",\"name\":null,\"ip\":\"192.168.1.5\"}", "name") == null
+            && Assets.str("{\"name\": 123, \"ip\": \"x\"}", "name") == null
+            && "A \"B\" \\ C \n \u266a".equals(Assets.str("{\"name\":\"A \\\"B\\\" \\\\ C \\n \\u266a\"}", "name"))
+            && "real".equals(Assets.str("{\"note\":\"say \\\"name\\\":\\\"fake\\\"\",\"name\":\"real\"}", "name"))
+            && Assets.str("{\"name\":\"unterminated", "name") == null);
         check("quote escapes for the page", Assets.quote("a\"b\\c\nd ").equals("\"a\\\"b\\\\c\\u000ad\\u2028\"") && Assets.quote(null).equals("null"));
         check("the bridge answers only our own page", Assets.ownPage("appassets.androidplatform.net") && Assets.ownPage("APPASSETS.androidplatform.net")
             && !Assets.ownPage("accounts.spotify.com") && !Assets.ownPage(null) && !Assets.ownPage("appassets.androidplatform.net.evil.example"));
