@@ -211,7 +211,7 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
     localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
   });
   await p3.reload();
-  await p3.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkC', null, { timeout: 5000 });
+  await p3.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkC' && performance.now() - window.__state.track.at < 400, null, { timeout: 5000 });
   sp.tokens = 0;
   await p3.evaluate(() => {
     localStorage.setItem('sp_expires', '0');
@@ -225,4 +225,73 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   });
   check('loop seek on revoked login: alerts, clears loop, logs out with visible message immediately', p3msgs.some((m) => /Connect Spotify again/.test(m)) && l3.loop === null && l3.btn === 'Loop line' && l3.clock && /Connect Spotify again/.test(l3.msg) && l3.visible, JSON.stringify({ p3msgs, l3 }));
   await p3.close();
+
+  // 11. pollSpotify hitting a revoked refresh token while a loop is active clears the loop without a late checkLoop alert
+  const p4 = await newPage();
+  p4.removeAllListeners('dialog');
+  const p4msgs = [];
+  p4.on('dialog', (d) => { p4msgs.push(d.message()); d.dismiss().catch(() => {}); });
+  let p4tok = 0;
+  await p4.route('https://accounts.spotify.com/api/token', (r) => {
+    p4tok++;
+    return r.fulfill({ status: 400, json: { error: 'invalid_grant', error_description: 'Revoked' } });
+  });
+  await p4.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => r.fulfill({
+    json: { is_playing: true, progress_ms: 5000, item: { id: 'trkD', name: 'Song D', artists: [{ name: 'Art' }], album: { name: 'Alb' }, duration_ms: 200000 } },
+  }));
+  await p4.route('https://lrclib.net/**', (r) => r.fulfill({ json: { syncedLyrics: '[00:01.00]song d words' } }));
+  await p4.goto(url);
+  await p4.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+  });
+  await p4.reload();
+  await p4.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkD', null, { timeout: 5000 });
+  // Trigger logout via poll (progress_ms 5000 < loop.end + 500 so checkLoop waits while poll hits 400)
+  await p4.evaluate(() => {
+    localStorage.setItem('sp_expires', '0');
+    window.__state.loop = { start: 1000, end: 9000, busy: false };
+    document.getElementById('loop').textContent = 'Stop loop';
+  });
+  await p4.waitForFunction(() => !document.getElementById('sp-setup').hidden && localStorage.getItem('sp_refresh') === null, null, { timeout: 4000 });
+  await sleep(300);
+  const l4 = await p4.evaluate(() => ({ loop: window.__state.loop, btn: document.getElementById('loop').textContent, msg: document.getElementById('sp-status').textContent }));
+  check('pollSpotify on revoked login clears active loop without redundant alert', l4.loop === null && l4.btn === 'Loop line' && /Connect Spotify again/.test(l4.msg) && p4msgs.length === 0 && p4tok === 1, JSON.stringify({ l4, p4msgs, p4tok }));
+  await p4.close();
+
+  // 12. jumpTo seek finishing after the song changed does not overwrite the new song's progressMs
+  const p5 = await newPage();
+  let releaseSeek;
+  const seekStarted = new Promise((res) => {
+    p5.route('https://api.spotify.com/v1/me/player/seek**', async (r) => {
+      res();
+      await new Promise((ok) => { releaseSeek = ok; });
+      return r.fulfill({ status: 204 });
+    });
+  });
+  await p5.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => r.fulfill({
+    json: { is_playing: true, progress_ms: 5000, item: { id: 'trkE', name: 'Song E', artists: [{ name: 'Art' }], album: { name: 'Alb' }, duration_ms: 200000 } },
+  }));
+  await p5.route('https://lrclib.net/**', (r) => r.fulfill({ json: { syncedLyrics: '[00:01.00]song e words' } }));
+  await p5.goto(url);
+  await p5.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+  });
+  await p5.reload();
+  await p5.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkE', null, { timeout: 5000 });
+  await p5.evaluate(() => { window.__state.loop = { start: 2000, end: 2500, busy: false }; });
+  await seekStarted;
+  await p5.evaluate(() => {
+    window.__state.track = { id: 'trkF', name: 'Song F', isPlaying: true, progressMs: 42000, at: performance.now() };
+  });
+  releaseSeek();
+  await sleep(150);
+  const tr5 = await p5.evaluate(() => ({ id: window.__state.track.id, ms: window.__state.track.progressMs, sg: window.__state.seekGuard }));
+  check('seek finishing after track change keeps new track progressMs', tr5.id === 'trkF' && tr5.ms === 42000 && !tr5.sg, JSON.stringify(tr5));
+  await p5.close();
 }, { mic: 'sing.wav', ignore: /status of (400|401|429)/ });

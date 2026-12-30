@@ -457,7 +457,7 @@ async function jumpTo(song) {
     const at = performance.now();
     const from = tr.isPlaying ? tr.progressMs + (at - tr.at) : tr.progressMs; // where Spotify was before the seek
     await sp.seek(raw);
-    if (!state.track) return;
+    if (state.track !== tr) return;
     state.track.progressMs = raw; state.track.at = performance.now();
     state.seekGuard = { until: state.track.at + 5000, from, fromAt: at };
   } else if (state.manualClock != null) {
@@ -486,7 +486,7 @@ function checkLoop(song) {
     .catch((e) => {
       // rate limited: keep the loop and jump when Spotify lets us (an alert and a lost loop before)
       if (e.retryAfterMs) { pollPauseUntil = performance.now() + e.retryAfterMs; $('sp-status').textContent = e.message; return; }
-      if (e.loggedOut) onSpotifyLoggedOut(e);
+      if (e.loggedOut) { onSpotifyLoggedOut(e); alert(e.message); return; }
       state.loop = null; $('loop').textContent = 'Loop line'; alert(e.message);
     })
     .finally(() => { lp.busy = false; });
@@ -1209,6 +1209,7 @@ async function pollSpotify() {
 function onSpotifyLoggedOut(e) { // spotify.js logged out: stop polling, show Connect again
   $('sp-status').textContent = e.message;
   clearInterval(pollTimer); pollTimer = 0;
+  if (state.loop) { state.loop = null; $('loop').textContent = 'Loop line'; }
   $('sp-setup').hidden = false; $('sp-on').hidden = true; $('clock-row').hidden = false;
 }
 
@@ -2139,6 +2140,7 @@ function closeSetup() {
   setup.an = null;
 }
 $('setup-btn').onclick = async () => {
+  try { if (setup.an && setup.src) setup.src.disconnect(setup.an); } catch (_) { /* already */ }
   setup.peak = 0; setup.level = 0; setup.notes = new Map(); setup.held = null; setup.run = 0; setup.an = null;
   setup.roomBusy = false; setup.roomDone = false; setup.roomRms = 0; setup.roomSamples = []; setup.voiceSamples = []; setup.voiceRms = 0; setup.gateMsg = '';
   $('setup-copied').textContent = '';
@@ -2150,6 +2152,7 @@ $('setup-btn').onclick = async () => {
 };
 $('setup-room').onclick = async () => {
   if (!state.node) await startMic().catch(() => {});
+  if (!$('setup').open) return; // closed while waiting for the mic
   if (!state.node) { setup.gateMsg = 'Start the mic first to measure the room.'; drawSetup(); return; }
   setup.roomBusy = true; setup.roomDone = false; setup.roomRms = 0; setup.roomSamples = [];
   setup.voiceSamples = []; setup.voiceRms = 0; setup.gateMsg = '';
