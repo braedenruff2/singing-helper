@@ -72,6 +72,34 @@ async function startMic() {
   try { await openMic(); } finally { micStarting = false; }
 }
 
+// ---------------------------------------------------------------- hearing the mic (Hear my mic)
+// mic -> volume -> soft limit -> speakers / TV. Off unless ticked. The limit (no look-ahead, so no added delay) keeps a
+// squeal from getting louder than HEAR_MAX. Quiet while the speaker delay is measured with the mic.
+const HEAR_MAX = 0.5, HEAR_GAIN = 3;
+let hear = null; // { src, gain, limit }
+function hearStop() {
+  if (!hear) return;
+  const h = hear; hear = null;
+  try { h.src.disconnect(h.gain); } catch (_) { /* already */ }
+  h.gain.disconnect(); h.limit.disconnect();
+}
+function hearMic() {
+  const on = $('hear').checked && state.micSrc && !calibrating;
+  if (!on || (hear && hear.src !== state.micSrc)) hearStop();
+  if (!on) return;
+  const ctx = state.ctx;
+  if (!hear) {
+    const gain = ctx.createGain(), limit = ctx.createWaveShaper(), curve = new Float32Array(2049);
+    for (let i = 0; i < curve.length; i++) curve[i] = HEAR_MAX * Math.tanh((i / 1024 - 1) / HEAR_MAX);
+    limit.curve = curve; gain.gain.value = 0;
+    state.micSrc.connect(gain).connect(limit).connect(ctx.destination);
+    hear = { src: state.micSrc, gain, limit };
+  }
+  const v = +$('hear-vol').value / 100;
+  hear.gain.gain.setTargetAtTime(HEAR_GAIN * v * v, ctx.currentTime, 0.03);
+}
+window.__hear = () => hear; // for the tests
+
 // ---------------------------------------------------------------- choosing the mic
 // He has a Bluetooth headset and an external mic: the choice is kept by device id (and its name, since a browser can
 // give the same mic a new id) and used on every Start mic. A mic that isn't there falls back to the default, saying so.
@@ -165,6 +193,7 @@ async function openMic() {
   state.micSrc = ctx.createMediaStreamSource(stream);
   state.micLatency = (stream.getAudioTracks()[0].getSettings().latency || 0.01) * 1000;
   state.node = pitchNode(ctx, state.micSrc, { minF: 70, maxF: 1400, hop: 128, gate: +$('gate').value }, onPitch);
+  hearMic();
 
   const track = stream.getAudioTracks()[0];
   const s = track.getSettings ? track.getSettings() : {};
@@ -189,6 +218,7 @@ function micLine(text, specs = false) {
 }
 
 function stopMic(msg) {
+  hearStop();
   // without this the worklet's process() keeps returning true and each stop/start left one running node behind
   try { if (state.node) state.node.port.postMessage({ stop: 1 }); } catch (_) { /* already */ }
   try { if (state.micSrc && state.node) state.micSrc.disconnect(state.node); } catch (_) { /* already */ }
@@ -843,12 +873,12 @@ function setOutDelay(ms) {
 let calibrating = false;
 async function runCalibration(fn, label) {
   if (calibrating) return; // a second click would play a second click train and match the wrong taps
-  calibrating = true;
+  calibrating = true; hearMic();
   const st = $('cal-status');
   st.textContent = label;
   try { const ms = await fn(); setOutDelay(ms); st.textContent = `Output delay set to ${Math.round(ms)} ms.`; }
   catch (e) { st.textContent = e.message; }
-  finally { calibrating = false; }
+  finally { calibrating = false; hearMic(); }
 }
 
 // ---------------------------------------------------------------- reference tones
@@ -1416,6 +1446,8 @@ $('gate').oninput = (e) => {
   put('gate-v', (+e.target.value).toFixed(3));
   if (state.node) state.node.port.postMessage({ gate: +e.target.value });
 };
+$('hear').onchange = hearMic;
+$('hear-vol').oninput = (e) => { put('hear-v', e.target.value); hearMic(); };
 $('offset').oninput = (e) => setOffset(+e.target.value);
 $('loop').onclick = toggleLoop;
 $('key-down').onclick = () => setKey((state.key || 0) - 1);
@@ -1890,7 +1922,7 @@ for (let m = 43; m <= 79; m++) {
 }
 { const od = localStorage.getItem('outDelay'); if (od) setOutDelay(num(od)); }
 // remember the settings panel between visits
-const PREF_IDS = ['fold', 'smooth', 'guide', 'gate', 'drone-note', 'ahead', 'ahead-s'];
+const PREF_IDS = ['fold', 'smooth', 'guide', 'gate', 'drone-note', 'ahead', 'ahead-s', 'hear', 'hear-vol'];
 function savePrefs() {
   const p = {};
   for (const id of PREF_IDS) { const el = $(id); p[id] = el.type === 'checkbox' ? el.checked : el.value; }
@@ -1905,6 +1937,7 @@ try {
     if (el.type === 'checkbox') el.checked = !!p[id]; else el.value = p[id];
   }
   foldOn = $('fold').checked;
+  put('hear-v', $('hear-vol').value);
   if ($('gate-v')) put('gate-v', (+$('gate').value).toFixed(3));
 } catch (_) { /* ignore */ }
 $('guide').addEventListener('change', () => { state.guideAuto = false; }); // his own choice from now on (before savePrefs)

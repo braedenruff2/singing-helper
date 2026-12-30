@@ -141,6 +141,10 @@
       <div class="row"><select id="mic-pick" aria-label="Microphone"><option value="">Phone / computer default</option></select><button id="mic-refresh" title="Look for mics again (after plugging one in)">↻</button></div>
       <div class="row" style="margin-top:6px"><button id="setup-btn">Check my setup</button><span class="hint">about 2 minutes: mic, a sung note, Spotify, TV; then copy the report into Notes for the autopilot</span></div>
       <p class="hint" id="mic-hint">Pick the headset or external mic here. The names show once the mic has been allowed (press Start mic).</p>
+      <label><input id="hear" type="checkbox"> Hear my mic through the speakers / TV</label>
+      <label for="hear-vol">Mic volume: <span id="hear-v">40</span>%</label>
+      <input id="hear-vol" type="range" min="0" max="100" step="5" value="40">
+      <p class="hint">Plays in the same place as this page’s sound. Start low and keep the mic away from the speakers: if it squeals, turn it down or untick this. Set the TV to Game mode for the least delay.</p>
     </div>
     <div>
       <h2>Spotify</h2>
