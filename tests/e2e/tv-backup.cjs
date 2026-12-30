@@ -125,6 +125,10 @@ test('tv-backup', async ({ url, newPage, check, sleep }) => {
     await p.setInputFiles('#bfile', { name: 'odd-score.json', mimeType: 'application/json', buffer: Buffer.from(badScore) });
     await p.waitForFunction(() => !document.getElementById('load').disabled && /Restored|not take/.test(document.getElementById('blog').textContent), null, { timeout: 10000 });
     check('restore ignores invalid best_ entries without false failure', /Restored 1 best score/.test(await p.textContent('#blog')), await p.textContent('#blog'));
+    const badContainers = JSON.stringify({ app: 'singing-helper-tv', format: 1, progress: { 'best_songs/Two.txt': 7200 }, charts: ['bad'], files: { a: 'Two.mp3' } });
+    await p.setInputFiles('#bfile', { name: 'odd-containers.json', mimeType: 'application/json', buffer: Buffer.from(badContainers) });
+    await p.waitForFunction(() => !document.getElementById('load').disabled && /Restored|not take|filter/.test(document.getElementById('blog').textContent), null, { timeout: 10000 });
+    check('restore ignores non-object charts and non-array files cleanly', /Restored 1 best score and 0 charts\./.test(await p.textContent('#blog')), await p.textContent('#blog'));
     await p.fill('#code', '1111');
     await p.waitForFunction(() => /Wrong code/.test(document.getElementById('list').textContent), null, { timeout: 5000 }).catch(() => {});
     check('wrong 4-digit code shows an error in the list', /Wrong code/.test(await p.textContent('#list')), await p.textContent('#list'));

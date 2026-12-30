@@ -25,9 +25,15 @@ test('calibration-tuner-pwa', async ({ url, newPage, check }) => {
   const mm = /set to (\d+) ms/.exec(mic);
   check('speaker measurement ~120 ms', mm && Math.abs(+mm[1] - 120) <= 10, mic);
   await p.evaluate(() => { window.__state.clickOut = null; });
+  // start the drone first: tap calibration must silence it just like speaker calibration, and Find my range must wait
+  await p.keyboard.press('d');
+  await p.waitForFunction(() => window.__state.drone === 57, null, { timeout: 5000 });
   // tap test: press Space 150 ms after each click, with bogus held-key repeats mixed in
   await p.click('#cal-tap');
   await p.waitForFunction(() => window.__state.tapClicks);
+  check('tap calibration silences a running drone', await p.evaluate(() => window.__state.drone == null && document.getElementById('drone').textContent === 'Drone'));
+  await p.click('#range-btn');
+  check('Find my range refuses to start during calibration', await p.evaluate(() => window.__state.rangeFind == null && /Measuring/.test(document.getElementById('range-status').textContent)));
   await p.evaluate(async () => {
     const ctx = window.__state.ctx, { t0, gap, n } = window.__state.tapClicks;
     for (let i = 0; i < n; i++) {

@@ -502,4 +502,30 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   const st12 = await p12.evaluate(() => ({ access: localStorage.getItem('sp_access'), refresh: localStorage.getItem('sp_refresh') }));
   check('authorization_code missing refresh_token shows error and saves nothing', /refresh token/i.test(alerted12) && st12.access === null && st12.refresh === null, JSON.stringify({ alerted12, st12 }));
   await p12.close();
+
+  // 20. throwing localStorage.getItem for offset_/key_ must not abort onTrackChange or lyrics lookup
+  const p13 = await newPage();
+  await p13.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => r.fulfill({
+    json: { is_playing: true, progress_ms: 4000, item: { id: 'trkM', name: 'Song M', artists: [{ name: 'Art' }], album: { name: 'Alb' }, duration_ms: 180000 } },
+  }));
+  await p13.route('https://lrclib.net/**', (r) => r.fulfill({ json: { syncedLyrics: '[00:01.00] Hello world' } }));
+  await p13.addInitScript(() => {
+    const orig = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (k) {
+      if (k === 'offset_trkM' || k === 'key_trkM') throw new DOMException('blocked', 'SecurityError');
+      return orig.call(this, k);
+    };
+  });
+  await p13.goto(url);
+  await p13.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+  });
+  await p13.reload();
+  await p13.waitForFunction(() => window.__state.lyrics && window.__state.lyrics.length > 0, null, { timeout: 5000 }).catch(() => {});
+  const st13 = await p13.evaluate(() => ({ shownId: window.__state.shownId, lyrics: !!(window.__state.lyrics && window.__state.lyrics.length), spStatus: document.getElementById('sp-status').textContent }));
+  check('throwing offset_/key_ storage does not break onTrackChange or lyrics', st13.shownId === 'trkM' && st13.lyrics && st13.spStatus === '', JSON.stringify(st13));
+  await p13.close();
 }, { mic: 'sing.wav', ignore: /status of (400|401|429)/ });
