@@ -229,62 +229,87 @@ function onPitch(r) {
 // Look-ahead ("Show the song N s ahead"): the tab is muted and you hear it through this page N seconds
 // late, so the pitch found now is drawn N seconds ahead of the now line, like a chart's notes.
 // The delay lives only in the audio graph's memory; nothing is recorded or saved.
+let captureGen = 0, capturing = false;
 async function captureSong(stream) {
-  const ahead = $('ahead').checked ? +$('ahead-s').value * 1000 : 0;
-  if (!stream) {
-    stream = await navigator.mediaDevices.getDisplayMedia({
-      video: true, // Chrome only offers tab audio alongside video
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: ahead > 0, channelCount: { ideal: 2 } },
-      preferCurrentTab: false, selfBrowserSurface: 'exclude', systemAudio: 'include',
-    });
-  }
-  const audio = stream.getAudioTracks()[0];
-  if (!audio) { stream.getTracks().forEach((t) => t.stop()); throw new Error('No audio shared. Pick the Spotify tab and tick "Share tab audio".'); }
-  stream.getVideoTracks().forEach((t) => t.stop()); // we only need the sound
-  let ctx;
-  try { ctx = await audioCtx(); } catch (err) { stream.getTracks().forEach((t) => t.stop()); throw err; } // don't leave the tab shared (and muted)
-  // A full mix has no single period, so instead of YIN we look for the strongest
-  // harmonic series in the spectrum (predominant melody, usually the lead vocal).
-  // Four spectra (the middle, the sides, left, right): the singer has one place in the stereo sound, the band is spread.
-  const src = ctx.createMediaStreamSource(new MediaStream([audio]));
-  const both = ctx.createGain(); both.channelCount = 2; both.channelCountMode = 'explicit'; // a mono song: the same on both
-  const split = ctx.createChannelSplitter(2);
-  src.connect(both).connect(split);
-  const spectrum = (l, r) => { // of l x left + r x right
-    const an = ctx.createAnalyser(); an.fftSize = 4096; an.smoothingTimeConstant = 0;
-    [l, r].forEach((g, ch) => { if (!g) return; const v = ctx.createGain(); v.gain.value = g; split.connect(v, ch).connect(an); });
-    return { an, db: new Float32Array(an.frequencyBinCount) };
+  if (capturing || state.refTrack) { if (stream) stream.getTracks().forEach((t) => t.stop()); return; }
+  const gen = ++captureGen;
+  capturing = true;
+  let audio = null, src = null, both = null, split = null, dl = null;
+  const parts = [];
+  const cleanup = () => {
+    try { if (split) split.disconnect(); } catch (_) { /* already */ }
+    try { if (both) both.disconnect(); } catch (_) { /* already */ }
+    try { if (src) src.disconnect(); } catch (_) { /* already */ }
+    try { if (dl) dl.disconnect(); } catch (_) { /* already */ }
+    if (stream) stream.getTracks().forEach((t) => t.stop());
   };
-  const parts = [spectrum(0.5, 0.5), spectrum(0.5, -0.5), spectrum(1, 0), spectrum(0, 1)];
-  if (ahead) {
-    if (ctx.state !== 'running') await ctx.resume();
-    const dl = ctx.createDelay(5); dl.delayTime.value = ahead / 1000;
-    src.connect(dl).connect(ctx.destination);
-    state.refDelay = dl;
+  try {
+    const ahead = $('ahead').checked ? +$('ahead-s').value * 1000 : 0;
+    if (!stream) {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true, // Chrome only offers tab audio alongside video
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: ahead > 0, channelCount: { ideal: 2 } },
+        preferCurrentTab: false, selfBrowserSurface: 'exclude', systemAudio: 'include',
+      });
+    }
+    if (gen !== captureGen) { cleanup(); return; }
+    audio = stream.getAudioTracks()[0];
+    if (!audio) { cleanup(); throw new Error('No audio shared. Pick the Spotify tab and tick "Share tab audio".'); }
+    stream.getVideoTracks().forEach((t) => t.stop()); // we only need the sound
+    if (audio.readyState === 'ended') { cleanup(); return; }
+    let ctx;
+    try { ctx = await audioCtx(); } catch (err) { cleanup(); throw err; } // don't leave the tab shared (and muted)
+    if (gen !== captureGen || audio.readyState === 'ended') { cleanup(); return; }
+    // A full mix has no single period, so instead of YIN we look for the strongest
+    // harmonic series in the spectrum (predominant melody, usually the lead vocal).
+    // Four spectra (the middle, the sides, left, right): the singer has one place in the stereo sound, the band is spread.
+    src = ctx.createMediaStreamSource(new MediaStream([audio]));
+    both = ctx.createGain(); both.channelCount = 2; both.channelCountMode = 'explicit'; // a mono song: the same on both
+    split = ctx.createChannelSplitter(2);
+    src.connect(both).connect(split);
+    const spectrum = (l, r) => { // of l x left + r x right
+      const an = ctx.createAnalyser(); an.fftSize = 4096; an.smoothingTimeConstant = 0;
+      [l, r].forEach((g, ch) => { if (!g) return; const v = ctx.createGain(); v.gain.value = g; split.connect(v, ch).connect(an); });
+      return { an, db: new Float32Array(an.frequencyBinCount) };
+    };
+    parts.push(spectrum(0.5, 0.5), spectrum(0.5, -0.5), spectrum(1, 0), spectrum(0, 1));
+    if (ahead) {
+      if (ctx.state !== 'running') await ctx.resume();
+      if (gen !== captureGen || audio.readyState === 'ended') { cleanup(); return; }
+      dl = ctx.createDelay(5); dl.delayTime.value = ahead / 1000;
+      src.connect(dl).connect(ctx.destination);
+      state.refDelay = dl;
+    }
+    state.lookAhead = ahead;
+    state.refSrc = src;
+    const binHz = ctx.sampleRate / 4096, melody = new SongMelody();
+    state.refTimer = setInterval(() => {
+      for (const p of parts) p.an.getFloatFrequencyData(p.db);
+      onRefPitch(melody.pitch(...parts.map((p) => p.db), binHz));
+    }, 20);
+    state.refNode = split;
+    audio.onended = stopCapture;
+    state.refTrack = audio;
+    $('capture').textContent = 'Stop song pitch';
+  } catch (err) {
+    if (gen === captureGen && !state.refTrack) cleanup();
+    throw err;
+  } finally {
+    if (gen === captureGen) capturing = false;
   }
-  state.lookAhead = ahead;
-  state.refSrc = src;
-  const binHz = ctx.sampleRate / 4096, melody = new SongMelody();
-  state.refTimer = setInterval(() => {
-    for (const p of parts) p.an.getFloatFrequencyData(p.db);
-    onRefPitch(melody.pitch(...parts.map((p) => p.db), binHz));
-  }, 20);
-  state.refNode = split;
-  audio.onended = stopCapture;
-  state.refTrack = audio;
-  $('capture').textContent = 'Stop song pitch';
 }
 
 function stopCapture() {
+  captureGen++; capturing = false;
   if (state.rec) finishRec('stop');
   if (state.refTrack) state.refTrack.stop();
   if (state.refNode) state.refNode.disconnect();
   if (state.refSrc) state.refSrc.disconnect();
   if (state.refDelay) state.refDelay.disconnect();
   clearInterval(state.refTimer);
-  state.refTrack = state.refNode = state.refSrc = state.refDelay = null;
+  state.refTrack = state.refNode = state.refSrc = state.refDelay = state.refTimer = null;
   state.lookAhead = 0;
-  state.ref.pitch = null; state.ref.trace = [];
+  state.ref.pitch = null; state.ref.trace = []; state.ref.recent = [];
   $('capture').textContent = 'Live song pitch';
 }
 
@@ -369,16 +394,24 @@ function recProgress() {
   const dur = r.track.durationMs || 0, mmss = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
   $('rec-status').textContent = `Writing down “${r.track.name}”: ${mmss(Math.min(heard, dur || heard))}${dur ? ' of ' + mmss(dur) : ''} heard. Let it play to the end, or press Finish.`;
 }
+let recStarting = false;
 async function startRec() {
+  if (recStarting || state.rec) return;
   if (!state.track || state.exerciseMode) { $('rec-status').textContent = 'Play the song on Spotify first (connect Spotify above), then press this.'; return; }
-  if (!state.refTrack) {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { $('rec-status').textContent = 'This needs Chrome or Edge on a computer (sharing a tab’s audio).'; return; }
-    try { await captureSong(); } catch (e) { $('rec-status').textContent = e.name === 'NotAllowedError' ? 'Not started: pick the Spotify tab and tick “Share tab audio”.' : e.message; return; }
-  }
-  state.rec = { track: Object.assign({}, state.track), frames: new Map(), lyrics: state.shownId === state.track.id ? state.lyrics : null };
-  $('rec-notes').textContent = 'Finish notes';
-  recProgress();
-  state.recTimer = setInterval(recProgress, 1000);
+  recStarting = true;
+  try {
+    if (!state.refTrack) {
+      if (capturing) { $('rec-status').textContent = 'Already waiting for tab sharing — try again once it starts.'; return; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { $('rec-status').textContent = 'This needs Chrome or Edge on a computer (sharing a tab’s audio).'; return; }
+      try { await captureSong(); } catch (e) { $('rec-status').textContent = e.name === 'NotAllowedError' ? 'Not started: pick the Spotify tab and tick “Share tab audio”.' : e.message; return; }
+    }
+    if (!state.refTrack) { $('rec-status').textContent = 'Tab sharing stopped before notes started.'; return; }
+    if (!state.track || state.exerciseMode) { $('rec-status').textContent = 'Play the song on Spotify first (connect Spotify above), then press this.'; return; }
+    state.rec = { track: Object.assign({}, state.track), frames: new Map(), lyrics: state.shownId === state.track.id ? state.lyrics : null };
+    $('rec-notes').textContent = 'Finish notes';
+    recProgress();
+    state.recTimer = setInterval(recProgress, 1000);
+  } finally { recStarting = false; }
 }
 // why: 'button' (he pressed Finish), 'end' (the song changed or ended), 'stop' (tab sharing stopped)
 function finishRec(why) {
