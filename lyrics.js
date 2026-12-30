@@ -25,7 +25,7 @@ export async function fetchSyncedLyrics({ name, firstArtist, album, durationMs }
   // a version more than 10 s longer or shorter (live, extended, another song of the same name)
   // would put every line at the wrong time, so it's better to show none
   const hit = (Array.isArray(list) ? list : [])
-    .filter((x) => x.syncedLyrics && !(Math.abs(x.duration - dur) > MAX_DURATION_DIFF_S))
+    .filter((x) => x && x.syncedLyrics && Number.isFinite(x.duration) && Math.abs(x.duration - dur) <= MAX_DURATION_DIFF_S)
     .sort((a, b) => Math.abs(a.duration - dur) - Math.abs(b.duration - dur))[0];
   const l = hit && parseLrc(hit.syncedLyrics);
   return l && l.length ? l : null;
@@ -149,7 +149,7 @@ export function parseUltraStar(text, opts = {}) {
     }
   }
   const bpm = parseFloat((head.BPM || '0').replace(',', '.'));
-  if (!bpm) throw new Error('Not a valid UltraStar file');
+  if (!(bpm > 0)) throw new Error('Not a valid UltraStar file');
   if (!notes.length) {
     if (want > 1 && want > parts) return parseUltraStar(text);         // a part that isn't there: the first one
     throw new Error('Not a valid UltraStar file');
