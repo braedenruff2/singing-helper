@@ -191,6 +191,11 @@ const np = { name: 'Song', firstArtist: 'Artist', album: 'Album', durationMs: 20
   const { result } = await withFetch(() => json({}, 404), () => fetchSyncedLyrics(np));
   check('LRCLIB: nothing found -> null', result === null);
 }
+for (const status of [503, 429]) {
+  let failed = false;
+  try { await withFetch(() => json({}, status), () => fetchSyncedLyrics(np)); } catch (_) { failed = true; }
+  check(`LRCLIB: down or busy (${status}) is a failed lookup, not "no lyrics"`, failed);
+}
 {
   const { result } = await withFetch((u) => (u.includes('/get?') ? json({ syncedLyrics: '[ar:x]\nno timed lines' }) : json([])), () => fetchSyncedLyrics(np));
   check('LRCLIB: lyrics with no timed lines -> null (not an empty list)', result === null, JSON.stringify(result));

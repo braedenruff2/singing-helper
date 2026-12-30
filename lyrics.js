@@ -19,6 +19,8 @@ export async function fetchSyncedLyrics({ name, firstArtist, album, durationMs }
     }
   } catch (_) { /* fall through to search */ }
   const s = await fetch(base + 'search?' + new URLSearchParams({ track_name: name, artist_name: firstArtist || '' }), timeout(10000));
+  // the server is busy or down: not "no lyrics" (the page then tries once more, as after a lost connection)
+  if (s.status >= 500 || s.status === 429) throw new Error('LRCLIB ' + s.status);
   if (!s.ok) return null;
   const list = await s.json();
   const dur = durationMs / 1000;

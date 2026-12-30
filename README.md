@@ -192,6 +192,10 @@ it to the TV. No screen mirroring (it adds about a second of delay).
 lost its sound: Android's WebView moves to the range's start itself, and the TV app had already done it (`TvFiles.RangeStream`,
 test: `java`). Start mic pressed before the USB receiver was plugged in: the phone changes over to it when it turns up (it
 showed as chosen while the phone's own mic was heard). Find TV also searches when the first broadcast can't be sent.
+Phone and PC page (test: `review20`): a run is in Progress as soon as he leaves the app or page (it was lost when Android or the
+app's own update ended it); the same Spotify song from the start again is a run of its own; an exercise picked during Find my
+range stops the range finder; lyrics are looked up once more when LRCLIB is down; one failed seek doesn't end Loop line; Start
+clock works after the Spotify login expired.
 
 Not yet: trying it on the real TV and phone (Wi-Fi delay, whether the Fire TV's WebView plays every audio format
 and lets you seek), scores kept anywhere but the TV, the home-lab hosting.

@@ -11,7 +11,7 @@ function timeout(ms) {
 // fetch that says something readable when it gives up
 async function fetchT(url, opts, ms) {
   try { return await fetch(url, { ...opts, signal: timeout(ms) }); } catch (e) {
-    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw new Error('Spotify is slow to answer; trying again…');
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw Object.assign(new Error('Spotify is slow to answer; trying again…'), { temporary: true });
     throw e;
   }
 }
@@ -174,5 +174,5 @@ export async function seek(ms, retried = false) {
     throw e;
   }
   if (r.status === 401 || r.status === 403) throw new Error('Spotify refused the seek: click Disconnect, then Connect Spotify again to allow playback control (Premium only).');
-  if (!r.ok) throw new Error('Spotify seek failed (' + r.status + ')');
+  if (!r.ok) throw Object.assign(new Error('Spotify seek failed (' + r.status + ')'), { temporary: r.status >= 500 });
 }
