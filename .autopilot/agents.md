@@ -7,6 +7,10 @@ breaking each other's. Both follow them. (Same idea as braedenruff2/wellness's `
 - Before starting a piece of work (an idea from braedenruff2/autopilot `ideas.md` like "S6", a priority from
   `projects/singing-helper.md`, or a bug), add `- <what> | <ISO time>` to your file, commit, push. Then read the
   other agent's file: if they claimed the same thing earlier, drop yours.
+- An agent that can't push to main (30 Dec: Gemini's pushes get HTTP 403) claims on its own branch, so S29 and S35 were both done
+  twice. Before claiming, also read the claims and the last commits on the other's branches: `git fetch origin && git branch -r
+  --sort=-committerdate | head`, then `git show origin/<branch>:.autopilot/claims-<agent>.md`. Work from an earlier claim there
+  is reviewed and merged, not redone.
 - At most ONE open claim at a time. A claim older than 8 hours is void. Remove yours when the work is pushed.
 
 ## Every push
