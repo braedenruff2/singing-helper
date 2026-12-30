@@ -55,4 +55,23 @@ test('setup-check', async ({ url, newPage, check, sleep }) => {
   await p.keyboard.press('s');
   check('shortcut s works again after closing Check my setup', await p.evaluate(() => document.body.classList.contains('stage')));
   await p.keyboard.press('s');
+  // closing Check my setup while Measure TV / room waits for the mic must not start measuring on a closed dialog
+  await p.click('#setup-btn');
+  await p.waitForFunction(() => document.getElementById('setup').open);
+  await p.evaluate(() => {
+    const st = window.__state;
+    st.node.port.postMessage({ stop: 1 }); st.micSrc.disconnect(); st.node.disconnect(); st.node = null;
+    st.micStream.getTracks().forEach((t) => t.stop());
+    document.getElementById('start').disabled = false;
+    const orig = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    window.__origGUM = orig;
+    navigator.mediaDevices.getUserMedia = (c) => new Promise((res, rej) => { window.__resGUM = () => orig(c).then(res, rej); });
+    document.getElementById('setup-copied').textContent = '';
+  });
+  await p.click('#setup-room');
+  await p.click('#setup button:not([type=button])');
+  await p.evaluate(() => { window.__resGUM(); navigator.mediaDevices.getUserMedia = window.__origGUM; });
+  await p.waitForFunction(() => !!window.__state.node);
+  await sleep(200);
+  check('closing Check my setup while Measure TV / room starts mic leaves it stopped', await p.evaluate(() => !document.getElementById('setup').open && document.getElementById('setup-copied').textContent === '' && !document.getElementById('setup-room').disabled));
 }, { mic: 'sustain-vibrato.wav' });
