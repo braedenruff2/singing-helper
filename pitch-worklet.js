@@ -155,7 +155,7 @@ class PitchProcessor extends AudioWorkletProcessor {
     if (t > 1 && t < maxLag) {
       const a = d[t - 1], b = d[t], c = d[t + 1];
       const den = a + c - 2 * b;
-      if (den !== 0) t = t + (a - c) / (2 * den);
+      if (den > 0 && b <= a && b <= c) t = t + (a - c) / (2 * den);
     }
     this.prevTau = t;
     this.misses = 0;
