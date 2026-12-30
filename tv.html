@@ -16,14 +16,16 @@
   .meta { color: var(--dim); }
   button { font: inherit; color: var(--ink); background: var(--panel); border: .12em solid transparent; border-radius: .6em; padding: .45em .9em; min-height: 2.4em; cursor: pointer; }
   button:focus { outline: none; border-color: var(--focus); background: #24305e; box-shadow: 0 0 0 .2em rgba(124, 140, 255, .45); }
+  #library { display: flex; flex-direction: column; }
   #lib-top { display: flex; align-items: baseline; gap: 1em; flex-wrap: wrap; }
   #status { flex: 1; text-align: right; color: var(--dim); min-width: 12em; }
   #status.on { color: var(--good); }
-  #controls { display: flex; gap: .6em; flex-wrap: wrap; margin: .6em 0 .8em; }
-  #songs { list-style: none; margin: 0; padding: 0; display: grid; gap: .45em; max-height: 62vh; overflow-y: auto; }
+  #controls { display: flex; gap: .6em; flex-wrap: wrap; margin: .5em 0 .6em; }
+  #songs { list-style: none; margin: 0; padding: 0; display: grid; gap: .45em; flex: 1; min-height: 0; align-content: start; overflow-y: auto; }
   #songs button { width: 100%; text-align: left; display: flex; gap: 1em; align-items: baseline; }
   #songs .t { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #songs .a, #songs .best { color: var(--dim); white-space: nowrap; }
+  #add, #help { margin: .45em 0 0; }
   #sing { padding: 3vh 4vw; display: flex; flex-direction: column; gap: 1.5vh; }
   #sing-top { display: flex; align-items: baseline; gap: 1em; }
   #now { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
