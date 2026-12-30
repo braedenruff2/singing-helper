@@ -122,4 +122,24 @@ test('tv-review12', async ({ newPage, url, check, sleep }) => {
   await p.evaluate(() => { document.getElementById('audio').dispatchEvent(new Event('ended')); });
   await sleep(lag + 450);
   check('clock song ignores stray audio ended event and keeps singing', (await p.evaluate(() => SHTV.state().screen)) === 'sing');
+  await p.keyboard.press('Escape'); await sleep(150);
+
+  // async songsChanged() finishing after the user entered singing must not steal focus back to #songs
+  let releaseIdx;
+  const idxHeld = new Promise((r) => { releaseIdx = r; });
+  let idxStartedResolve;
+  const idxStarted = new Promise((r) => { idxStartedResolve = r; });
+  await p.route('**/songs/index.json', async (r) => {
+    idxStartedResolve();
+    await idxHeld;
+    return r.fulfill({ contentType: 'application/json', body: JSON.stringify(list) });
+  });
+  await p.focus('#songs button[data-i="0"]');
+  await p.evaluate(() => window.SHTV.songsChanged());
+  await idxStarted;
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('#sing:not([hidden])');
+  releaseIdx();
+  await sleep(250);
+  check('async songsChanged finishing while singing does not steal focus to #songs', await p.evaluate(() => !(document.activeElement && document.activeElement.closest('#songs'))));
 });

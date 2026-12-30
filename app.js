@@ -753,6 +753,9 @@ async function measureWithMic() {
 
 // Headphones: tap along with clicks; your taps line up with when you hear them.
 async function measureWithTaps() {
+  // match measureWithMic: silence the drone and guide tone before the tap clicks play
+  if (droneOsc) { droneOsc.stop(); droneOsc = null; state.drone = null; $('drone').textContent = 'Drone'; }
+  if (guide) { guide.stop(); guide = null; }
   const ctx = await audioCtx();
   if (ctx.state !== 'running') await ctx.resume();
   // 0.8 s apart: a tap is matched to the click up to 0.1 s after it (tapping a little early) or 0.7 s before it
@@ -763,12 +766,12 @@ async function measureWithTaps() {
   const taps = [];
   const onTap = (e) => {
     if (e.type !== 'pointerdown' && (e.repeat || e.metaKey || e.ctrlKey || e.altKey)) return;
-    if (e.type === 'pointerdown' || e.code === 'Space' || e.key.toLowerCase() === 't') { e.preventDefault(); taps.push(ctx.currentTime); }
+    if (e.type === 'pointerdown' || e.code === 'Space' || (e.key || '').toLowerCase() === 't') { e.preventDefault(); taps.push(ctx.currentTime); }
   };
   addEventListener('keydown', onTap, true);
   const btn = $('tap-pad'); btn.hidden = false; btn.addEventListener('pointerdown', onTap);
-  await sleep((0.8 + n * gap + 0.4) * 1000);
-  removeEventListener('keydown', onTap, true); btn.removeEventListener('pointerdown', onTap); btn.hidden = true;
+  try { await sleep((0.8 + n * gap + 0.4) * 1000); }
+  finally { removeEventListener('keydown', onTap, true); btn.removeEventListener('pointerdown', onTap); btn.hidden = true; }
   // match each tap to the nearest click, skip the first 4 while you find the beat
   const d = [];
   for (const t of taps) {
@@ -822,6 +825,7 @@ async function toggleDrone() {
   droneStarting = true;
   try {
     const ctx = await audioCtx(); if (ctx.state !== 'running') await ctx.resume();
+    if (calibrating) return; // calibration began while audio was waking up
     state.drone = +$('drone-note').value;
     droneOsc = toneVoice(ctx); droneOsc.set(state.drone, true);
     $('drone').textContent = 'Stop drone';
@@ -1243,7 +1247,8 @@ async function onTrackChange(np) {
   if (state.exerciseMode) return;
   newRun();
   state.ref.hist = []; state.ref.trace = []; state.loop = null; $('loop').textContent = 'Loop line'; // trace: the last song's song times mean nothing now
-  const savedOff = localStorage.getItem('offset_' + np.id);
+  let savedOff = null, savedKey = null;
+  try { savedOff = localStorage.getItem('offset_' + np.id); savedKey = localStorage.getItem('key_' + np.id); } catch (_) { /* ignore */ }
   // offsets belong to a song's chart/lyrics; another song's offset would put this one out of sync
   setOffset(num(savedOff));
   state.lyrics = null;
@@ -1254,7 +1259,7 @@ async function onTrackChange(np) {
   }
   state.pendingChart = null;
   showParts();
-  setKey(Math.max(-12, Math.min(12, Math.round(num(localStorage.getItem('key_' + np.id))))));
+  setKey(Math.max(-12, Math.min(12, Math.round(num(savedKey)))));
   const looking = state.chart ? `Chart loaded for this song (${state.chart.notes.length} notes).` : 'No chart for this song yet. Looking up synced lyrics…';
   $('us-status').textContent = looking;
   // the lookup's answer replaces only its own "Looking up…" line, never a newer message (e.g. "Made … for <the
@@ -1561,6 +1566,7 @@ function finishRange() {
 }
 $('range-btn').onclick = () => {
   if (state.rangeFind) { finishRange(); return; }
+  if (calibrating) { $('range-status').textContent = 'Measuring the delay: start Find my range when that’s done.'; return; }
   if (!state.node) { $('range-status').textContent = 'Start the mic first, then press Find my range.'; return; }
   // the mic would hear the page's own tones as held notes (no echo cancelling here): exercise and drone off, guide quiet
   let stopped = '';
@@ -1696,6 +1702,7 @@ $('daily').onclick = async () => {
   if (calibrating) { micLine('Measuring the speakers: start the practice when that’s done.'); return; }
   if (!state.node) await startMic().catch((e) => { micLine('Mic error: ' + e.message); });
   if (!state.node || daily) return; // the line next to Start mic says why
+  if (calibrating) { micLine('Measuring the speakers: start the practice when that’s done.'); return; }
   if (state.rangeFind) cancelRange('Find my range stopped for today’s practice.');
   const day = practice.dayKey();
   daily = { day, steps: practice.steps(day, myRange), i: 0, results: [], end: null, restUntil: null, timer: setInterval(dailyTick, 100) };
