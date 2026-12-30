@@ -63,6 +63,9 @@
   dialog::backdrop { background: rgba(0,0,0,.5); }
   dialog h2 { margin-top: 0; font-size: 18px; } dialog h3 { font-size: 14px; color: var(--dim); }
   dialog .big { font-size: 24px; font-weight: 700; }
+  #setup-body table { width: 100%; border-collapse: collapse; }
+  #setup-body th { vertical-align: top; }
+  #setup-body td { overflow-wrap: anywhere; }
   body.stage aside { display: none; }
   body.stage main { grid-template-columns: 1fr; }
   aside { border-left: 1px solid var(--line); background: var(--panel); padding: 14px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
@@ -107,7 +110,7 @@
   <h1>🎤 Singing Helper</h1>
   <button id="start" class="primary">Start mic</button>
   <span class="stat" id="lat">mic off</span>
-  <button id="stage" style="margin-left:auto" title="Hide settings (S)">Stage view</button>
+  <button id="stage" aria-pressed="false" style="margin-left:auto" title="Hide settings (S)">Stage view</button>
 </header>
 <main>
   <section class="stage">

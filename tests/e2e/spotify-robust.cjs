@@ -461,4 +461,45 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   const st10 = await p10.evaluate(() => ({ ex: window.__state.exerciseMode, lyrics: window.__state.lyrics }));
   check('lyrics resolving during an exercise are discarded', st10.ex && st10.lyrics === null, JSON.stringify(st10));
   await p10.close();
+
+  // 18. logout() while nowPlaying() is in flight prevents a late 401 from writing sp_expires='0' or a late 200 from returning a track
+  const p11 = await newPage();
+  let releaseNp11, np11StartedResolve;
+  const np11Started = new Promise((res) => { np11StartedResolve = res; });
+  await p11.route('https://api.spotify.com/v1/me/player/currently-playing', async (r) => {
+    np11StartedResolve();
+    await new Promise((ok) => { releaseNp11 = ok; });
+    return r.fulfill({ status: 401, json: { error: { status: 401, message: 'expired' } } });
+  });
+  await p11.goto(url);
+  await p11.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+  });
+  await p11.reload();
+  await np11Started;
+  await p11.evaluate(async () => { const m = await import('./spotify.js'); m.logout(); });
+  releaseNp11();
+  await sleep(250);
+  const st11 = await p11.evaluate(() => ({ expires: localStorage.getItem('sp_expires'), refresh: localStorage.getItem('sp_refresh'), access: localStorage.getItem('sp_access') }));
+  check('logout during in-flight nowPlaying 401 leaves storage clean', st11.expires === null && st11.refresh === null && st11.access === null, JSON.stringify(st11));
+  await p11.close();
+
+  // 19. authorization_code exchange missing refresh_token throws a clear error instead of leaving half-saved tokens
+  const p12 = await newPage();
+  p12.removeAllListeners('dialog');
+  let alerted12 = '';
+  p12.on('dialog', (d) => { alerted12 = d.message(); d.dismiss().catch(() => {}); });
+  await p12.route('https://accounts.spotify.com/api/token', (r) => r.fulfill({
+    json: { access_token: 'only-access', expires_in: 3600 },
+  }));
+  await p12.goto(url);
+  await p12.evaluate(() => { localStorage.setItem('sp_client_id', 'x'); localStorage.setItem('sp_verifier', 'v123'); });
+  await p12.goto(url + '?code=goodcode');
+  await sleep(300);
+  const st12 = await p12.evaluate(() => ({ access: localStorage.getItem('sp_access'), refresh: localStorage.getItem('sp_refresh') }));
+  check('authorization_code missing refresh_token shows error and saves nothing', /refresh token/i.test(alerted12) && st12.access === null && st12.refresh === null, JSON.stringify({ alerted12, st12 }));
+  await p12.close();
 }, { mic: 'sing.wav', ignore: /status of (400|401|429)/ });

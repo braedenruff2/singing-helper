@@ -761,7 +761,10 @@ async function measureWithTaps() {
   for (let i = 0; i < n; i++) click(ctx, t0 + i * gap);
   state.tapClicks = { t0, gap, n }; // lets tests tap on time
   const taps = [];
-  const onTap = (e) => { if (e.type === 'pointerdown' || e.code === 'Space' || e.key === 't') { e.preventDefault(); taps.push(ctx.currentTime); } };
+  const onTap = (e) => {
+    if (e.type !== 'pointerdown' && (e.repeat || e.metaKey || e.ctrlKey || e.altKey)) return;
+    if (e.type === 'pointerdown' || e.code === 'Space' || e.key.toLowerCase() === 't') { e.preventDefault(); taps.push(ctx.currentTime); }
+  };
   addEventListener('keydown', onTap, true);
   const btn = $('tap-pad'); btn.hidden = false; btn.addEventListener('pointerdown', onTap);
   await sleep((0.8 + n * gap + 0.4) * 1000);
@@ -815,6 +818,7 @@ let droneStarting = false;
 async function toggleDrone() {
   if (droneStarting) return; // a double click while the audio starts would leave a second drone playing
   if (droneOsc) { droneOsc.stop(); droneOsc = null; state.drone = null; $('drone').textContent = 'Drone'; return; }
+  if (calibrating) return; // never play the drone into the mic during calibration
   droneStarting = true;
   try {
     const ctx = await audioCtx(); if (ctx.state !== 'running') await ctx.resume();
@@ -1777,13 +1781,14 @@ const toggleStage = (on) => {
   if (st) scrollTo({ top: 0, behavior: 'instant' });
   $('stage').textContent = st ? 'Show settings' : 'Stage view';
   $('stage').title = st ? 'Show settings (S or Esc)' : 'Hide settings (S)';
+  $('stage').setAttribute('aria-pressed', String(st));
 };
 $('stage').onclick = () => { toggleStage(); resize(); };
 // a dropdown keeps focus after a pick, and typing a letter would pick another option: let go of it
 addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') e.target.blur(); });
-// keyboard shortcuts (ignored while typing)
+// keyboard shortcuts (ignored while typing or held down)
 addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.repeat || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
   if ($('summary').open || $('setup').open || $('news').open) return; // Escape closes the dialog natively; shortcuts wait until it closes
   const k = e.key.toLowerCase();
   if (k === 's') { toggleStage(); resize(); }
@@ -1791,7 +1796,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'l') { if (!daily) toggleLoop(); }
   else if (k === 'y') showSummary();
   else if (k === 'd') toggleDrone();
-  else if (k === 'a') $('sync').click();
+  else if (k === 'a') { const row = $('sync').closest('.row'); if (!row || !row.hidden) $('sync').click(); }
   else if (k === 'm' && !state.node) $('start').click();
 });
 $('cal-mic').onclick = () => runCalibration(measureWithMic, 'Listening for clicks… keep quiet.');
