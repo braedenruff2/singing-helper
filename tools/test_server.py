@@ -47,7 +47,7 @@ def fake_separate(path, model, device):
 
 
 mc.separate_vocals = fake_separate
-mc.load_mono_16k = lambda p: np.zeros(16000 * 3, dtype=np.float32)
+mc.load_16k = lambda p: np.zeros((2, 16000 * 3), dtype=np.float32)
 mc.track_pitch = lambda a, m, d: (np.array([0.0] * 10 + [261.63] * 50 + [293.66] * 50 + [0.0] * 10),
                                   np.array([0.0] * 10 + [0.9] * 100 + [0.0] * 10),
                                   np.array([-80.0] * 10 + [-20.0] * 100 + [-80.0] * 10))
@@ -145,14 +145,14 @@ c.request("POST", "/api/chart?name=inst.wav", body=b"RIFF" + b"\0" * 2000)
 r = c.getresponse(); j = json.loads(r.read())
 check("instrumental: 422 'no singing found', no empty chart", r.status == 422 and "no singing" in j.get("error", "") and "chart" not in j, (r.status, j))
 mc.track_pitch = real_tp
-real_load = mc.load_mono_16k
+real_load = mc.load_16k
 def cannot(p): raise mc.ChartError(mc.unreadable(p))
-mc.load_mono_16k = cannot
+mc.load_16k = cannot
 c = http.client.HTTPConnection("127.0.0.1", port)
 c.request("POST", "/api/chart?name=damaged.mp3", body=b"RIFF" + b"\0" * 2000)
 r = c.getresponse(); j = json.loads(r.read())
 check("a file that can't be read: 422 with the reason", r.status == 422 and "couldn't be read" in j.get("error", ""), (r.status, j))
-mc.load_mono_16k = real_load
+mc.load_16k = real_load
 long_name = "\u6b4c" * 100 + ".wav"  # 100 CJK characters: 300 bytes, over the 255-byte file name limit
 c = http.client.HTTPConnection("127.0.0.1", port)
 c.request("POST", "/api/chart?name=" + urllib.parse.quote(long_name), body=b"RIFF" + b"\0" * 2000)

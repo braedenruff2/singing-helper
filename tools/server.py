@@ -51,12 +51,11 @@ def build_chart(audio_path, artist, title, opts, name=None):
 
 
 def _build(audio_path, vocals, artist, title, opts, name=None):
-    audio = mc.load_mono_16k(vocals)
-    f0, per, db = mc.track_pitch(audio, opts.crepe_model, opts.device)
-    notes = mc.split_repeats(mc.to_notes(f0, per, db), audio)
+    sound = mc.load_16k(vocals)
+    notes = mc.find_notes(mc.track_pitch(sound.mean(axis=0), opts.crepe_model, opts.device), sound)
     if not notes:  # a chart with no notes is "Not a valid UltraStar file" on the page: say why instead
         raise NoSinging("no singing found in this audio (an instrumental?): there are no notes to make a chart from")
-    lrc = mc.fetch_lrc(artist, title, len(audio) / 16000) if title else None
+    lrc = mc.fetch_lrc(artist, title, sound.shape[1] / 16000) if title else None
     texts, starts = mc.attach_lyrics(notes, mc.parse_lrc(lrc)) if lrc else (["~"] * len(notes), [])
     out = audio_path + ".txt"
     name = os.path.splitext(name or os.path.basename(audio_path))[0]
