@@ -41,4 +41,11 @@ test('setup-check', async ({ url, newPage, check, sleep }) => {
   await sleep(800);
   const lvl = await p.evaluate(() => { const a = window.__state; return document.getElementById('setup-body').querySelector('div > div').style.width; });
   check('after a mic restart the meter still moves', lvl !== '0%', lvl);
+  await p.click('#setup button:not([type=button])');
+  await p.evaluate(() => { document.getElementById('setup-btn').click(); document.getElementById('setup-btn').click(); });
+  await p.waitForFunction(() => document.getElementById('setup').open);
+  check('double-clicking Check my setup opens cleanly without errors', true);
+  await p.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('blocked')); });
+  await p.click('#setup-copy'); await p.click('#setup-copy');
+  check('fallback Copy report clicked twice shows only one textarea', (await p.$$('#setup-report')).length === 1);
 }, { mic: 'sustain-vibrato.wav' });

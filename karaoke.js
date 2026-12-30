@@ -163,7 +163,7 @@ export function suggestGate(roomRms, voiceRms, floor = GATE_FLOOR) {
   const gapDb = voice ? 20 * Math.log10(voice / room) : null;
   if (voice && voice < room * 1.8) return { gate: null, gapDb, ok: false, reason: 'too-loud' };
   const target = voice ? Math.min(room * 1.45, Math.sqrt(room * voice)) : room * 1.45;
-  if (!voice && target > max) return { gate: null, gapDb: null, ok: false, reason: 'too-loud' };
+  if (target > max) return { gate: null, gapDb, ok: false, reason: 'too-loud' };
   // tight: it works, but the softest singing falls under the gate (tests/real-room.mjs: TV 12 dB under him
   // -> 11% fewer points, 18 dB under -> 3%)
   return { gate: round(target), gapDb, ok: true, reason: target > floor ? 'bleed' : 'quiet', tight: target > floor && gapDb != null && gapDb < 11 };

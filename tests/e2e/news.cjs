@@ -48,5 +48,10 @@ test('news', async ({ url, newPage, check, shot, sleep }) => {
   await s.evaluate(() => document.body.classList.add('stage'));
   await s.evaluate(() => { const b = [...document.querySelectorAll('#news-body button')].find((x) => x.textContent === 'Find my range'); b.click(); });
   check('What’s new Find my range exits Stage view so status is visible', await s.evaluate(() => !document.body.classList.contains('stage') && /Start the mic/.test(document.getElementById('range-status').textContent)));
+  await s.evaluate(() => { localStorage.setItem('prefs', '{}'); localStorage.removeItem('news'); });
+  await s.reload();
+  await s.click('#start'); await s.waitForFunction(() => window.__state.node);
+  await s.click('#range-btn'); await sleep(400);
+  check('news bar hides while Find my range runs', await barHidden(s));
   await s.close();
 }, { mic: 'sing.wav' });
