@@ -383,9 +383,10 @@ function finishRec(why) {
   }
   // the song is still the one on screen (Spotify may answer "nothing" for a moment while it's paused or between devices)
   const playing = r.track.id === (state.track ? state.track.id : state.shownId);
-  useChart(res.text, 'notes from the song', playing ? undefined : r.track);
+  useChart(res.text, 'notes from the song', playing ? undefined : r.track, true);
   // the notes sit at the song's own times: an offset saved for an older chart or the lyrics would shift them
-  if (playing) setOffset(0);
+  if (playing && daily) try { localStorage.removeItem('offset_' + r.track.id); } catch (_) { /* ignore */ }
+  else if (playing) setOffset(0);
   if (!playing || !state.track) try { localStorage.removeItem('offset_' + r.track.id); } catch (_) { /* ignore */ }
   $('rec-status').textContent = `Made ${res.notes} notes for “${r.track.name}”` + (res.lyrics ? ' with the lyrics' : ' (no synced lyrics found, so notes only)') +
     (playing ? '. They show from now on; use Auto-sync or the offset slider if they sit a little early or late.' : '. They load when it plays again.');
@@ -1367,7 +1368,8 @@ function setKey(k, fitted) {
 // forTrack: the Spotify song the chart is for (default: the one playing now). A chart made for a song that has
 // since ended is saved for that song only, not shown on the next one. Loaded with nothing playing while logged in:
 // kept until Spotify reports a song, then saved for it (instead of being thrown away).
-function useChart(text, label, forTrack) {
+// byItself: a “Make notes” job that finished on its own: today's practice carries on, and the chart waits for its end.
+function useChart(text, label, forTrack, byItself = false) {
   // nothing playing for a moment (paused a while, ad, device switch) but a song still shown: the chart is for that song
   const shown = !state.track && state.shownId && !state.exerciseMode ? { id: state.shownId, name: $('np').querySelector('.t')?.textContent || 'that song' } : null;
   const tr = forTrack === undefined ? state.track || shown : forTrack;
@@ -1381,7 +1383,15 @@ function useChart(text, label, forTrack) {
         : `Made “${chart.title || label}” for “${tr.name}”, but couldn’t save it: browser storage is full.`;
       return;
     }
-    if (state.exerciseMode) leaveExercise(); // back to the song's key and offset first
+    if (byItself && daily) {
+      const id = (state.track || tr || {}).id;
+      let kept = true;
+      if (id) try { localStorage.setItem('chart_' + id, text); localStorage.removeItem('part_' + id); } catch (_) { kept = false; }
+      else { if (sp.isLoggedIn()) state.pendingChart = text; if (state.preExercise) Object.assign(state.preExercise, { chart, key: 0 }); }
+      $('us-status').textContent = kept ? `Made “${chart.title || label}”: it’s there when the practice ends.` : `Made “${chart.title || label}”, but couldn’t save it: browser storage is full.`;
+      return;
+    }
+    if (state.exerciseMode || daily) leaveExercise(); // back to the song's key and offset first
     newRun();
     state.chart = chart;
     state.loop = null; $('loop').textContent = 'Loop line'; // a loop of the old chart's line would jump to its times
@@ -1424,7 +1434,8 @@ async function startExercise(file, made = null) { // made: a chart's text made b
   state.chart = chart;
   showParts();
   setKey(exerciseKeyFor(chart), true);
-  if (made && myRange) { state.exFit = 0; setKey(0, true); } // it was made to fit his range already
+  // it was made to fit his range already: key 0, and Key +/- still counts from the shift he has saved
+  if (made && myRange) { state.exFit = -Math.max(-12, Math.min(12, num(localStorage.getItem('key_ex_adj')))); setKey(0, true); }
   state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
   state.manualClock = performance.now() - (chart.notes[0].t - 2000); // first note 2 s from now
   state.exHiddenAt = document.hidden ? performance.now() : null;
@@ -1530,7 +1541,7 @@ $('range-btn').onclick = () => {
   if (!state.node) { $('range-status').textContent = 'Start the mic first, then press Find my range.'; return; }
   // the mic would hear the page's own tones as held notes (no echo cancelling here): exercise and drone off, guide quiet
   let stopped = '';
-  if (state.exerciseMode) { leaveExercise(); stopped = 'Exercise stopped. '; }
+  if (state.exerciseMode || daily) { leaveExercise(); stopped = 'Exercise stopped. '; }
   if (droneOsc) { droneOsc.stop(); droneOsc = null; state.drone = null; $('drone').textContent = 'Drone'; stopped += 'Drone off. '; }
   state.rangeFind = new RangeFinder();
   state.rangeFind.timer = setTimeout(finishRange, RANGE_MS);
@@ -1568,8 +1579,10 @@ $('exercise').onchange = (e) => {
 // which one it is and what's next. A day counts once more than half of it was sung.
 const REST_MS = 3000; // between two steps (each then starts 2 s before its first note)
 function dailyDays() { return practice.readDays(localStorage.getItem('daily')); }
+let dailySwap = -1e9; // when the buttons last changed places
 function dailyButtons() {
   const on = !!daily;
+  if ($('daily').hidden !== on) dailySwap = performance.now();
   $('daily').hidden = on; $('daily-skip').hidden = $('daily-stop').hidden = !on; $('loop').hidden = $('summary-btn').hidden = on;
   if (!on) $('daily-bar').hidden = true;
   const today = practice.dayKey(), days = dailyDays(), n = practice.streak(days, today);
@@ -1579,16 +1592,16 @@ function dailyButtons() {
 function endDaily() { clearInterval(daily.timer); daily = null; dailyButtons(); }
 function dailyBar(text) { $('daily-bar').textContent = text; $('daily-bar').hidden = false; }
 function dailyStep() {
-  const d = daily, s = d.steps[d.i];
+  const d = daily, i = d.i, s = d.steps[i];
   d.restUntil = null; d.end = null; d.short = false;
   dailyBar(`${d.i + 1} of ${d.steps.length}: ${s.name} · ${s.tip}`);
   $('exercise').value = s.file;
   startExercise(s.file, s.text).then(() => {
-    if (daily !== d || !state.chart) return;
+    if (daily !== d || d.i !== i || d.restUntil != null || !state.chart) return; // stopped or skipped while it loaded
     const l = state.chart.notes[state.chart.notes.length - 1];
     d.end = l.t + l.dur + 700; // a moment for the last note
   }).catch((err) => {
-    if (daily !== d) return;
+    if (daily !== d || d.i !== i) return;
     leaveExercise();
     $('us-status').textContent = 'Could not load the next exercise: ' + err.message;
   });
@@ -1606,6 +1619,11 @@ function dailyNext(skipped) {
 }
 function dailyTick() {
   const d = daily;
+  if (!state.node) { // unplugged, or the phone app was in the background: nothing would be heard, so it waits
+    if (!d.noMic) { d.noMic = true; d.end = null; dailyBar('The mic stopped: tap Start mic to carry on with this step.'); }
+    return;
+  }
+  if (d.noMic) { d.noMic = false; dailyStep(); return; } // this step again from its start
   if (d.restUntil != null) {
     if (document.hidden) d.restUntil = Math.max(d.restUntil, performance.now() + 1000); // he's away: wait for him
     else if (performance.now() >= d.restUntil) dailyStep();
@@ -1643,8 +1661,12 @@ function dailyDone() {
   if (rec && low && low.pct < 0.8) add('p', `Hardest today: ${low.name}.`);
   if (!$('summary').open) $('summary').showModal();
 }
+// a double tap's second tap would land on whatever button has just taken the first one's place
+document.querySelector('.tools').addEventListener('click', (e) => { if (performance.now() - dailySwap < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !daily) dailyButtons(); }); // a new day: yesterday's tick goes
 $('daily').onclick = async () => {
   if (daily) return;
+  if (calibrating) { micLine('Measuring the speakers: start the practice when that’s done.'); return; }
   if (!state.node) await startMic().catch((e) => { micLine('Mic error: ' + e.message); });
   if (!state.node || daily) return; // the line next to Start mic says why
   if (state.rangeFind) cancelRange('Find my range stopped for today’s practice.');
@@ -1683,7 +1705,7 @@ $('genfile').onchange = async (e) => {
     const r = await fetch('api/chart?' + q, { method: 'POST', body: f });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || 'failed');
-    useChart(j.chart, f.name, tr);
+    useChart(j.chart, f.name, tr, true);
     st.textContent = `Made ${j.notes} notes` + (j.lyrics ? ' with lyrics.' : ' (no lyrics found: play the song on Spotify first so the title is known).');
   } catch (err) {
     st.textContent = 'Could not make notes: ' + err.message;
@@ -1709,7 +1731,7 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 's') { toggleStage(); resize(); }
   else if (k === 'escape' && document.body.classList.contains('stage') && !$('summary').open) { toggleStage(false); resize(); }
-  else if (k === 'l') toggleLoop();
+  else if (k === 'l') { if (!daily) toggleLoop(); }
   else if (k === 'y') showSummary();
   else if (k === 'd') toggleDrone();
   else if (k === 'a') $('sync').click();
@@ -2011,8 +2033,9 @@ function drawSetup() {
   const apply = $('setup-gate-apply');
   if (apply) {
     const sg = setup.roomDone && !setup.roomBusy ? suggestGate(setup.roomRms, setup.voiceRms) : null;
-    // a high gate only once his own voice was measured: set blind, it could shut him out too
-    const show = !!(sg && sg.ok && (setup.voiceRms > 0 || sg.gate <= 0.02) && Math.abs(sg.gate - (+$('gate').value)) >= 0.001);
+    // a high gate only once his own voice was measured: set blind, it could shut him out too (a lower one than now can't:
+    // and with a gate already over his voice, there's nothing to measure until it's lowered)
+    const show = !!(sg && sg.ok && (setup.voiceRms > 0 || sg.gate <= 0.02 || sg.gate < +$('gate').value) && Math.abs(sg.gate - (+$('gate').value)) >= 0.001);
     apply.hidden = !show;
     if (show) apply.textContent = `Use gate ${sg.gate.toFixed(3)}`;
   }
@@ -2054,7 +2077,7 @@ function setupTick() {
     if (!setup.roomBusy && setup.an && setup.roomDone && setup.level > Math.max(0.001, setup.roomRms * 1.08)) {
       setup.voiceSamples.push(setup.level);
       if (setup.voiceSamples.length > 200) setup.voiceSamples.shift();
-      setup.voiceRms = medianNum(setup.voiceSamples);
+      if (setup.voiceSamples.length >= 10) setup.voiceRms = medianNum(setup.voiceSamples); // a second of singing, not a loud moment of the TV
     }
   } else setup.run = 0;
   drawSetup();
@@ -2081,6 +2104,7 @@ $('setup-room').onclick = async () => {
   if (!state.node) { setup.gateMsg = 'Start the mic first to measure the room.'; drawSetup(); return; }
   setup.roomBusy = true; setup.roomDone = false; setup.roomRms = 0; setup.roomSamples = [];
   setup.voiceSamples = []; setup.voiceRms = 0; setup.gateMsg = '';
+  if (!setup.timer) setup.timer = setInterval(setupTick, 100); // stopped to show a report that couldn't be copied
   $('setup-copied').textContent = 'Stay quiet for 8 seconds while the TV plays a part with singing, as loud as you’ll have it…';
   drawSetup();
 };
@@ -2105,6 +2129,7 @@ $('setup-copy').onclick = async () => {
   if (ok) { $('setup-copied').textContent = 'Copied. Paste it into Notes for the autopilot.'; return; }
   // no clipboard here (plain http on the home network, some WebViews): stop updating and show the report to copy by hand
   clearInterval(setup.timer); setup.timer = null;
+  setup.roomBusy = false; $('setup-room').disabled = false;
   $('setup-copied').textContent = 'Couldn’t copy here: the report is selected below; copy it (long-press or Ctrl+C).';
   const ta = document.createElement('textarea');
   ta.id = 'setup-report'; ta.readOnly = true; ta.rows = 10; ta.style.width = '100%'; ta.value = text;
