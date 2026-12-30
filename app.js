@@ -453,11 +453,11 @@ async function jumpTo(song) {
     // would seek that song. Ask first and leave another song alone (the next poll shows it). A failed check goes ahead.
     let np;
     try { np = await sp.nowPlaying(); } catch (e) { if (e.retryAfterMs || e.loggedOut) throw e; np = undefined; } // rate limit: no seek now
-    if (np === null || (np && np.id !== tr.id) || state.track !== tr) return;
+    if (np === null || (np && np.id !== tr.id) || !state.track || state.track.id !== tr.id) return;
     const at = performance.now();
     const from = tr.isPlaying ? tr.progressMs + (at - tr.at) : tr.progressMs; // where Spotify was before the seek
     await sp.seek(raw);
-    if (state.track !== tr) return;
+    if (!state.track || state.track.id !== tr.id) return;
     state.track.progressMs = raw; state.track.at = performance.now();
     state.seekGuard = { until: state.track.at + 5000, from, fromAt: at };
   } else if (state.manualClock != null) {
@@ -486,7 +486,12 @@ function checkLoop(song) {
     .catch((e) => {
       // rate limited: keep the loop and jump when Spotify lets us (an alert and a lost loop before)
       if (e.retryAfterMs) { pollPauseUntil = performance.now() + e.retryAfterMs; $('sp-status').textContent = e.message; return; }
-      if (e.loggedOut) { onSpotifyLoggedOut(e); alert(e.message); return; }
+      if (e.loggedOut) {
+        const notify = pollTimer !== 0 || !$('sp-on').hidden;
+        onSpotifyLoggedOut(e);
+        if (notify) alert(e.message);
+        return;
+      }
       state.loop = null; $('loop').textContent = 'Loop line'; alert(e.message);
     })
     .finally(() => { lp.busy = false; });
@@ -1224,7 +1229,9 @@ function showNowPlaying(np) {
 
 const LYRICS_RETRY = 'Lyrics lookup failed; trying again in 15 s…';
 const LYRICS_RETRY_MS = 15000;
+let lyricsSeq = 0;
 async function onTrackChange(np) {
+  const seq = ++lyricsSeq;
   if (state.rec && state.rec.track.id !== np.id) finishRec('end'); // the song ended or he skipped: write its notes
   state.shownId = np.id;
   showNowPlaying(np);
@@ -1253,16 +1260,16 @@ async function onTrackChange(np) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const lyrics = await fetchSyncedLyrics(np);
-      if (state.shownId !== np.id) return; // the song changed while we waited: these lyrics are for the old one
+      if (lyricsSeq !== seq || state.shownId !== np.id) return; // the song changed while we waited: these lyrics are for the old one
       state.lyrics = lyrics;
       if (!state.chart && (attempt ? $('us-status').textContent === LYRICS_RETRY : stillOurs())) $('us-status').textContent = state.lyrics ? 'Synced lyrics found (LRCLIB). Load an UltraStar chart to see the notes ahead.' : 'No synced lyrics found for this song.';
       return;
     } catch (_) {
-      if (state.shownId !== np.id) return;
+      if (lyricsSeq !== seq || state.shownId !== np.id) return;
       if (attempt) { if (!state.chart && $('us-status').textContent === LYRICS_RETRY) $('us-status').textContent = 'Lyrics lookup failed.'; return; }
       if (!state.chart && stillOurs()) $('us-status').textContent = LYRICS_RETRY;
       await new Promise((r) => setTimeout(r, LYRICS_RETRY_MS));
-      if (state.shownId !== np.id || state.lyrics) return;
+      if (lyricsSeq !== seq || state.shownId !== np.id || state.lyrics) return;
     }
   }
 }
