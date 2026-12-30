@@ -313,6 +313,8 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   check('suggestGate: room-only measurement suggests 1.45x room', roomOnly.ok && roomOnly.gate === 0.036 && roomOnly.gapDb === null, JSON.stringify(roomOnly));
   const roomHuge = suggestGate(0.12, 0);
   check('suggestGate: room louder than slider range warns too-loud', !roomHuge.ok && roomHuge.gate === null && roomHuge.reason === 'too-loud', JSON.stringify(roomHuge));
+  const roomHugeVoice = suggestGate(0.12, 0.30);
+  check('suggestGate: room needing gate above slider max refuses to clamp even with voice measured', !roomHugeVoice.ok && roomHugeVoice.gate === null && roomHugeVoice.reason === 'too-loud' && roomHugeVoice.gapDb > 7, JSON.stringify(roomHugeVoice));
   const cough = roomRmsOf([...new Array(77).fill(0.02), 0.3, 0.3, 0.3]);
   check('roomRmsOf: a cough during the 8 s is left out; nothing measured is 0', cough === 0.02 && roomRmsOf([]) === 0 && roomRmsOf([NaN, 0.01]) === 0.01, String(cough));
   check('suggestGate: warns about soft singing only when the TV is close behind the voice', suggestGate(0.03, 0.08).tight === true && !suggestGate(0.012, 0.08).tight && !suggestGate(0.002, 0.005).tight, JSON.stringify(suggestGate(0.03, 0.08)));

@@ -1692,7 +1692,7 @@ dailyButtons();
 // gone for good once he has looked or closed it. "What's new" at the bottom of the settings shows the list any time.
 let news = unseen(localStorage), newsTimer = 0;
 if (!news.length) markSeen(localStorage);
-function newsBar() { $('news-bar').hidden = !news.length || !!state.chart || !!daily; }
+function newsBar() { $('news-bar').hidden = !news.length || !!state.chart || !!daily || !!state.rangeFind; }
 function newsSeen() { news = []; clearInterval(newsTimer); newsTimer = 0; markSeen(localStorage); newsBar(); }
 function showNews(list) {
   const ul = document.createElement('ul');
@@ -1761,6 +1761,7 @@ const toggleStage = (on) => {
   const st = document.body.classList.toggle('stage', on);
   if (st) scrollTo({ top: 0, behavior: 'instant' });
   $('stage').textContent = st ? 'Show settings' : 'Stage view';
+  $('stage').title = st ? 'Show settings (S or Esc)' : 'Hide settings (S)';
 };
 $('stage').onclick = () => { toggleStage(); resize(); };
 // a dropdown keeps focus after a pick, and typing a letter would pick another option: let go of it
@@ -2135,7 +2136,7 @@ $('setup-btn').onclick = async () => {
   $('setup-copied').textContent = '';
   if (!state.node) await startMic().catch(() => {});
   drawSetup();
-  $('setup').showModal();
+  if (!$('setup').open) $('setup').showModal();
   clearInterval(setup.timer);
   setup.timer = setInterval(setupTick, 100);
 };
@@ -2171,6 +2172,7 @@ $('setup-copy').onclick = async () => {
   clearInterval(setup.timer); setup.timer = null;
   setup.roomBusy = false; $('setup-room').disabled = false;
   $('setup-copied').textContent = 'Couldn’t copy here: the report is selected below; copy it (long-press or Ctrl+C).';
+  const old = $('setup-report'); if (old) old.remove();
   const ta = document.createElement('textarea');
   ta.id = 'setup-report'; ta.readOnly = true; ta.rows = 10; ta.style.width = '100%'; ta.value = text;
   $('setup-body').append(ta);

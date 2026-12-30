@@ -97,6 +97,7 @@
   #np .t { font-weight: 600; } #np .a { color: var(--dim); font-size: 13px; }
   .hint { color: var(--dim); font-size: 12px; }
   #score { font-size: 22px; font-weight: 700; }
+  #sp-status:empty { display: none; }
   input[type=range] { width: 100%; }
   select { background: #0b0d11; color: var(--text); border: 1px solid #343b4b; border-radius: 8px; padding: 6px 8px; font: inherit; }
 </style>
@@ -148,8 +149,9 @@
       </div>
       <div id="sp-on" hidden>
         <div id="np"><span class="hint">Nothing playing</span></div>
-        <div class="row" style="margin-top:8px"><button id="sp-logout">Disconnect</button><span class="stat" id="sp-status"></span></div>
+        <div class="row" style="margin-top:8px"><button id="sp-logout">Disconnect</button></div>
       </div>
+      <div class="stat" id="sp-status" style="margin-top:6px"></div>
     </div>
     <div>
       <h2>Song pitch (notes ahead)</h2>
