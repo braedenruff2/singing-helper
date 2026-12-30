@@ -263,7 +263,14 @@ public class TvActivity extends Activity {
         /** For the page: where the phone and the PC find this TV, and the code for adding songs. */
         @JavascriptInterface public String info() {
             String ip = ip();
-            return "{\"ip\":" + Assets.quote(ip) + ",\"port\":" + TvFiles.PITCH_PORT + ",\"upload\":" + Assets.quote(ip.isEmpty() ? "" : "http://" + ip + ":" + TvFiles.UPLOAD_PORT + "/") + ",\"code\":" + Assets.quote(code) + ",\"name\":" + Assets.quote(Build.MODEL) + "}";
+            return "{\"ip\":" + Assets.quote(ip) + ",\"port\":" + TvFiles.PITCH_PORT + ",\"upload\":" + Assets.quote(ip.isEmpty() ? "" : "http://" + ip + ":" + TvFiles.UPLOAD_PORT + "/") + ",\"code\":" + Assets.quote(code) + ",\"name\":" + Assets.quote(Build.MODEL) + ",\"app\":" + version() + "}";
+        }
+        /** This app's version code: the page compares it with GitHub's (dist/tv-version.json), as nothing updates this app by itself. */
+        private long version() {
+            try {
+                android.content.pm.PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
+                return Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode;
+            } catch (Exception e) { return 0; }
         }
             /** The page's best scores, timing per song and settings (each time they change), for the backup page. */
         @JavascriptInterface public void keep(String json) {

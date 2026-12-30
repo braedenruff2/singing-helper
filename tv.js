@@ -120,7 +120,27 @@ function status() {
 const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 function noteName(midi) { const m = Math.round(midi); return NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); }
 function safeJson(s) { try { return JSON.parse(s); } catch (_) { return null; } }
-setInterval(() => { if (S.screen === 'library') status(); }, 2000);
+// The phone app updates itself; this one can't, so the song list says when GitHub has a newer one. Asked at most every
+// 6 hours, again after 10 minutes when there was no answer (the TV's Wi-Fi is often not up yet at the start). An older app doesn't
+// give its version: nothing is asked.
+const NEWEST = 'https://raw.githubusercontent.com/braedenruff2/singing-helper/main/dist/tv-version.json';
+let askAt = 0;
+async function newerApp() {
+  if (performance.now() < askAt) return;
+  const info = NATIVE && NATIVE.info ? safeJson(NATIVE.info()) : null, mine = info && info.app;
+  askAt = performance.now() + (mine > 0 ? 600e3 : 6 * 3600e3);
+  if (!(mine > 0)) return;
+  try {
+    const r = await fetch(NEWEST, { cache: 'no-store' });
+    if (!r.ok) return;
+    const v = await r.json();
+    if (!v || !Number.isInteger(v.code)) return;
+    askAt = performance.now() + 6 * 3600e3;
+    $('newer').hidden = v.code <= mine;
+    $('newer').textContent = v.code > mine ? 'A newer version of this app is out: in Downloader, get SingingHelperTV.apk from the same address again and install it over this one. Songs and scores stay.' : '';
+  } catch (_) { /* no internet: singing doesn't need it */ }
+}
+setInterval(() => { if (S.screen === 'library') { status(); newerApp(); } }, 2000);
 
 // ---------------------------------------------------------------- the song list
 // Charts are often saved as Windows-1252 (ANSI) or their #ENCODING code page, not UTF-8: decodeText (as the PC page).

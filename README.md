@@ -154,7 +154,8 @@ it to the TV. No screen mirroring (it adds about a second of delay).
   A duet without its audio runs until the last line of either singer; a song with audio waits Mic delay + 0.3 s after
   the audio ends before the score, so the last note still counts.
 - **Updating the TV app**: it doesn't update itself (only the phone app does). After a new `dist/SingingHelperTV.apk`, open
-  the same address in Downloader on the Fire TV and install it over the old one: scores, songs and settings stay.
+  the same address in Downloader on the Fire TV and install it over the old one: scores, songs and settings stay. The song
+  list says when a newer one is out (it compares its version with GitHub's `dist/tv-version.json`; test: `tv-update`).
   `tests/e2e/upgrade.cjs` goes from the last shipped apps to today's files on the same storage, and pairs an old phone
   app with a new TV app and the reverse.
 - **Adding songs**: the TV shows an address and a 4-digit code: on a PC on the same Wi-Fi, open
