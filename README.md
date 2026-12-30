@@ -297,6 +297,12 @@ From how the project was built:
 
 ## Changes by the autopilot
 
+- **29 Dec 2026 (TV sound in the mic / room-bleed gate; tests `karaoke`, e2e `room-bleed`)**: at the default `0.008`
+  gate, living-room TV bleed of the original singer (`-15` to `-25 dB` below a voice, with 20–80 ms delay and echo)
+  scored 6,000+ points with nobody singing. Check my setup now has **Measure TV / room (2 s)** and a one-tap
+  **Use gate** button (`suggestGate` in karaoke.js): it measures the room level while the TV plays, compares it with
+  your singing level, warns if the TV is under 5 dB quieter than your voice, and saves the gate. The mic sensitivity
+  gate slider now goes up to `0.15` (was `0.05`, which clamped `-15 dB` room gates) and shows its number.
 - **29 Dec 2026 (pitch dots between notes; tests e2e `voice-octave`, `karaoke`)**: a note held a little past its end, or
   begun a little early, is drawn by its own bar on the TV and on the page (`foldNear` in karaoke.js). Before, with no
   note due, the pitch was moved to the octave nearest the middle of the screen, so the dot could jump an octave at the
