@@ -25,7 +25,7 @@ export function backupName(now = new Date()) {
 export function readBackup(text) {
   let o;
   try { o = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch (_) { throw new Error('That file isn’t a Singing Helper backup (it can’t be read).'); }
-  if (!o || o.app !== 'singing-helper' || !o.data || typeof o.data !== 'object') throw new Error('That file isn’t a Singing Helper backup.');
+  if (!o || o.app !== 'singing-helper' || !o.data || typeof o.data !== 'object' || Array.isArray(o.data)) throw new Error('That file isn’t a Singing Helper backup.');
   if (o.format !== 1) throw new Error('That backup was made by a newer version. Update the app, then restore it.');
   const data = {};
   for (const [k, v] of Object.entries(o.data)) if (wanted(k) && typeof v === 'string') data[k] = v;

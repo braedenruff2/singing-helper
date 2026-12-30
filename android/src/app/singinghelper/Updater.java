@@ -72,7 +72,8 @@ final class Updater {
     /** Looks for a newer version on GitHub and downloads it. Off the main thread; quiet on failure. */
     static void check(final Context app, boolean force, final Listener l) {
         final SharedPreferences p = prefs(app);
-        if (busy || (!force && System.currentTimeMillis() - p.getLong("checked", 0) < CHECK_EVERY_MS)) { if (l != null && !busy) l.onUpdateState(); return; }
+        long dt = System.currentTimeMillis() - p.getLong("checked", 0);
+        if (busy || (!force && dt >= 0 && dt < CHECK_EVERY_MS)) { if (l != null && !busy) l.onUpdateState(); return; }
         busy = true;
         new Thread(() -> {
             String err = "";

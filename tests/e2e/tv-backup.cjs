@@ -115,6 +115,21 @@ test('tv-backup', async ({ url, newPage, check, sleep }) => {
     const up2 = await get(`upload?name=Two.txt&${q}`, { method: 'PUT', body: twoV2 });
     check('re-uploading an existing chart replaces it cleanly', up2.s === 200 && fs.readFileSync(path.join(songs, 'Two.txt'), 'utf8') === twoV2, up2.t);
 
+    // ---- empty send and wrong 4-digit code feedback in the upload page
+    await p.evaluate(() => { document.getElementById('log').innerHTML = ''; });
+    await p.click('#send');
+    await p.waitForSelector('#log li');
+    check('sending with no files picked says so', /Pick a chart or audio file/.test(await p.textContent('#log')), await p.textContent('#log'));
+    const badScore = JSON.stringify({ app: 'singing-helper-tv', format: 1, progress: { 'best_songs/Two.txt': 7100, best_bad: -5, best_huge: 99999 }, charts: {}, files: [] });
+    await p.setInputFiles('#bfile', { name: 'odd-score.json', mimeType: 'application/json', buffer: Buffer.from(badScore) });
+    await p.waitForFunction(() => !document.getElementById('load').disabled && /Restored|not take/.test(document.getElementById('blog').textContent), null, { timeout: 10000 });
+    check('restore ignores invalid best_ entries without false failure', /Restored 1 best score/.test(await p.textContent('#blog')), await p.textContent('#blog'));
+    await p.fill('#code', '1111');
+    await p.waitForFunction(() => /Wrong code/.test(document.getElementById('list').textContent), null, { timeout: 5000 }).catch(() => {});
+    check('wrong 4-digit code shows an error in the list', /Wrong code/.test(await p.textContent('#list')), await p.textContent('#list'));
+    // wrong code resets on the right one (so the lockout test below starts from 0)
+    await get('files?' + q);
+
     // ---- wrong codes lock the server for a while, the backup too
     for (let i = 0; i < 5; i++) await get('files?code=9999');
     const locked = await get('progress?' + q);

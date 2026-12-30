@@ -54,23 +54,55 @@ final class Assets {
         }
         return b.append('"').toString();
     }
+    private static boolean isJsonWs(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+    /** Index where the value of top-level/matching "key": starts (after whitespace), or -1 if absent. */
+    private static int valueStart(String json, String key) {
+        if (json == null || key == null) return -1;
+        String needle = "\"" + key + "\"";
+        for (int from = 0; ; ) {
+            int i = json.indexOf(needle, from); if (i < 0) return -1;
+            from = i + needle.length();
+            if (i > 0) {
+                char prev = json.charAt(i - 1);
+                if (prev != '{' && prev != ',' && !isJsonWs(prev)) continue;
+            }
+            int c = from;
+            while (c < json.length() && isJsonWs(json.charAt(c))) c++;
+            if (c >= json.length() || json.charAt(c) != ':') continue;
+            int j = c + 1;
+            while (j < json.length() && isJsonWs(json.charAt(j))) j++;
+            return j < json.length() ? j : -1;
+        }
+    }
     /** The number after "key": in a small flat JSON object, or "" */
     static String num(String json, String key) {
-        if (json == null) return "";
-        int i = json.indexOf("\"" + key + "\""); if (i < 0) return "";
-        i = json.indexOf(':', i); if (i < 0) return "";
-        int j = i + 1; while (j < json.length() && json.charAt(j) == ' ') j++;
-        int k = j; while (k < json.length() && (Character.isDigit(json.charAt(k)) || json.charAt(k) == '-')) k++;
+        int j = valueStart(json, key); if (j < 0) return "";
+        int k = j; while (k < json.length() && (Character.isDigit(json.charAt(k)) || (k == j && json.charAt(k) == '-'))) k++;
         return json.substring(j, k);
     }
-    /** The string after "key": (no escapes needed for version names), or null */
+    /** The string after "key": (decoded escapes; null if absent, null, truncated, or not a string) */
     static String str(String json, String key) {
-        if (json == null) return null;
-        int i = json.indexOf("\"" + key + "\""); if (i < 0) return null;
-        i = json.indexOf(':', i); if (i < 0) return null;
-        int a = json.indexOf('"', i + 1); if (a < 0) return null;
-        int b = json.indexOf('"', a + 1); if (b < 0) return null;
-        return json.substring(a + 1, b);
+        int j = valueStart(json, key); if (j < 0 || json.charAt(j) != '"') return null;
+        StringBuilder b = new StringBuilder();
+        for (int i = j + 1; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '"') return b.toString();
+            if (c == '\\') {
+                if (++i >= json.length()) return null;
+                char e = json.charAt(i);
+                if (e == '"' || e == '\\' || e == '/') b.append(e);
+                else if (e == 'b') b.append('\b');
+                else if (e == 'f') b.append('\f');
+                else if (e == 'n') b.append('\n');
+                else if (e == 'r') b.append('\r');
+                else if (e == 't') b.append('\t');
+                else if (e == 'u' && i + 4 < json.length()) {
+                    try { b.append((char) Integer.parseInt(json.substring(i + 1, i + 5), 16)); i += 4; }
+                    catch (NumberFormatException ex) { return null; }
+                } else return null;
+            } else b.append(c);
+        }
+        return null;
     }
     /** version.json's code, or -1 if it isn't one. */
     static long code(String json) {
