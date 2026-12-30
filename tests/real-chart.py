@@ -3,7 +3,8 @@
 
 Vocadito (CC BY 4.0, see real-voice.cjs) has the notes a listener wrote down for each of 40 singers. Each singer is
 charted from the voice alone, then mixed under chords, bass, drums and (where nobody sings) a lead line, with 6 s of band
-before and after, separated by Demucs and charted again. Optional: not in run-all (about 3 minutes a singer on 2 cores).
+before and after, separated by Demucs and charted again. Then once more with backing vocals (S34): the same voice a third
+higher, 3 dB softer and 18 ms late, in every other pair of phrases. Optional: not in run-all (about 5 minutes a singer).
 
     pip install -r tools/requirements.txt          (CPU only: --extra-index-url https://download.pytorch.org/whl/cpu)
     VOCADITO=/path/to/vocadito python tests/real-chart.py [singer numbers, default 1 5 9 13]
@@ -80,6 +81,22 @@ def band(notes, tune, length, sr, seed):
     return x
 
 
+def with_harmony(x, sr, ref):  # the "chorus": every other pair of phrases (split at rests over 0.35 s)
+    import librosa  # comes with torchcrepe
+    y = np.concatenate([np.zeros(int(.018 * sr)), librosa.effects.pitch_shift(x.astype("f4"), sr=sr, n_steps=4)])[:len(x)]
+    ph, cur = [], []
+    for t, d, _ in sorted(ref):
+        if cur and t - cur[1] > .35:
+            ph.append(cur)
+            cur = []
+        cur = [cur[0] if cur else t, t + d]
+    ph.append(cur)
+    g = np.zeros(len(x))
+    for a, b in [q for k, q in enumerate(ph) if k // 2 % 2] or ph[-1:]:
+        g[int(max(0, a - .05) * sr):int((b + .05) * sr)] = 10 ** (-3 / 20)
+    return x + y * g
+
+
 def chart(path):
     audio = mc.load_mono_16k(path)
     return mc.split_repeats(mc.to_notes(*mc.track_pitch(audio, "full", None)), audio), len(audio) // 160 + 1
@@ -107,31 +124,32 @@ def main():
     if not os.path.isdir(os.path.join(DIR, "Annotations", "Notes")):
         print(f"real-chart: skipped (no Vocadito data at {DIR})")
         return 0
-    rows, tmp = {"voice alone": [], "with a band": []}, tempfile.mkdtemp(prefix="realchart_")
+    rows, tmp = {"voice alone": [], "with a band": [], "band + harmony": []}, tempfile.mkdtemp(prefix="realchart_")
     try:
         for i in sys.argv[1:] or ["1", "5", "9", "13"]:
             src, ref = os.path.join(DIR, "Audio", f"vocadito_{i}.wav"), labels(i)
             rows["voice alone"].append(measure(*chart(src), ref, 0))
             x, sr = sf.read(src, always_2d=True)
             x = x.mean(axis=1)
-            x *= .8 / np.abs(x).max()
-            quiet = np.zeros(int(INTRO * sr))
-            y = np.concatenate([quiet, x, quiet])
-            b = band(ref, tuning(ref), len(y), sr, int(i))
-            b *= .9 * np.sqrt((x[np.abs(x) > .016] ** 2).mean() / (b ** 2).mean())  # about as loud as the singer
-            mix = os.path.join(tmp, f"mix{i}.wav")
-            sf.write(mix, (y + b) / np.abs(y + b).max() / 1.02, sr)
-            voc = mc.separate_vocals(mix, "htdemucs", None)
-            try:
-                rows["with a band"].append(measure(*chart(voc), ref, INTRO))
-            finally:
-                shutil.rmtree(os.path.dirname(os.path.dirname(os.path.dirname(voc))), ignore_errors=True)
+            for key, voice in (("with a band", x), ("band + harmony", with_harmony(x, sr, ref))):
+                voice = voice * .8 / np.abs(voice).max()
+                quiet = np.zeros(int(INTRO * sr))
+                y = np.concatenate([quiet, voice, quiet])
+                b = band(ref, tuning(ref), len(y), sr, int(i))
+                b *= .9 * np.sqrt((voice[np.abs(voice) > .016] ** 2).mean() / (b ** 2).mean())  # about as loud as the singer
+                mix = os.path.join(tmp, f"mix{i}.wav")
+                sf.write(mix, (y + b) / np.abs(y + b).max() / 1.02, sr)
+                voc = mc.separate_vocals(mix, "htdemucs", None)
+                try:
+                    rows[key].append(measure(*chart(voc), ref, INTRO))
+                finally:
+                    shutil.rmtree(os.path.dirname(os.path.dirname(os.path.dirname(voc))), ignore_errors=True)
             for k, r in rows.items():
-                print(f"  singer {i:>2} {k:12}", " ".join(f"{a} {v:.1f}" for a, v in r[-1].items()), flush=True)
+                print(f"  singer {i:>2} {k:14}", " ".join(f"{a} {v:.1f}" for a, v in r[-1].items()), flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     fails = 0
-    for k, right, found in (("voice alone", 78, 68), ("with a band", 76, 66)):
+    for k, right, found in (("voice alone", 78, 68), ("with a band", 76, 66), ("band + harmony", 76, 66)):
         m = {a: float(np.mean([r[a] for r in rows[k]])) for a in rows[k][0]}
         ok = m["right"] >= right and m["found"] >= found and m["true"] >= 78 and m["extra"] <= 1
         fails += not ok
