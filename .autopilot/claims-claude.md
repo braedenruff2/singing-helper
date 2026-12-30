@@ -1,2 +1,2 @@
 # Claude claims (see agents.md)
-- review and merge PR 12, then hunt for bugs in the code it touches | 2026-12-30T08:44:00Z
+- chart maker: backing singers charted while the lead rests (stereo width / level of each note, tools/make_chart.py) | 2026-12-30T09:14:27Z
