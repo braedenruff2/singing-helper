@@ -222,6 +222,7 @@ public class MainActivity extends Activity {
         ownScreenOnTop = false;
         Updater.cancelReadyNotice(this); // he's in the app: "Update now" is right here
         if (web != null) web.onResume();
+        Updater.listener = updateListener;
         Updater.check(getApplicationContext(), false, updateListener);
     }
 
@@ -249,6 +250,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (Updater.listener == updateListener) Updater.listener = null;
         java.net.DatagramSocket s;
         synchronized (tvLock) { tvClosed = true; s = tvSocket; tvSocket = null; } // a send racing this can't open a new one
         if (s != null) try { s.close(); } catch (Exception e) { /* already; its acks thread ends when it's closed */ }
@@ -395,7 +397,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void updateInstall() {
             if (!Assets.ownPage(pageHost)) return;
             final Context app = getApplicationContext();
-            new Thread(() -> Updater.install(app), "sh-update-install").start();
+            new Thread(() -> Updater.install(app, updateListener), "sh-update-install").start();
         }
     }
 }
