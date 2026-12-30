@@ -9,11 +9,12 @@ const { test, fakeSpotifyLogin, trackJson, EXAMPLES } = require('./lib.cjs');
 test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   const p = await newPage({ viewport: { width: 1280, height: 800 } });
   // a scripted Spotify: mode decides what /currently-playing answers
-  const sp = { mode: 'play', id: 'trkA', name: 'Song A', base: Date.now(), startPos: 2000, calls: 0, seeks: [], stale: 0, tokens: 0, after429: 0 };
+  const sp = { mode: 'play', id: 'trkA', name: 'Song A', base: Date.now(), startPos: 2000, calls: 0, seeks: [], stale: 0, tokens: 0, after429: 0, seek401Once: false, omitExpires: false };
   const pos = () => sp.startPos + (Date.now() - sp.base);
   await p.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => {
     sp.calls++;
     if (sp.mode === 'gap') return r.fulfill({ status: 204, body: '' });
+    if (sp.mode === 'episode') return r.fulfill({ json: { is_playing: true, progress_ms: 5000, item: { type: 'episode', id: 'ep1', name: 'Episode 1', show: { name: 'Pod' } } } });
     if (sp.mode === '401once') { sp.mode = 'play'; return r.fulfill({ status: 401, json: { error: { status: 401 } } }); }
     if (sp.mode === '429') { sp.after429++; return r.fulfill({ status: 429, headers: { 'Retry-After': '4' }, json: {} }); }
     // right after a seek, report the position from before it for a while (Spotify's lag)
@@ -21,6 +22,7 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
     r.fulfill({ json: trackJson(sp.id, sp.name, pos(), sp.uri ? { item: { id: null, uri: sp.uri, name: sp.name, duration_ms: 200000, artists: [{ name: 'A' }], album: { name: 'B', images: [] } } } : {}) });
   });
   await p.route('https://api.spotify.com/v1/me/player/seek**', (r) => {
+    if (sp.seek401Once) { sp.seek401Once = false; return r.fulfill({ status: 401, json: { error: { status: 401 } } }); }
     const ms = +new URL(r.request().url()).searchParams.get('position_ms');
     sp.seeks.push(ms);
     sp.preSeek = pos(); sp.preSeekAt = Date.now(); sp.stale = 2;
@@ -30,6 +32,7 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   await p.route('https://accounts.spotify.com/api/token', (r) => {
     sp.tokens++;
     if (sp.tokenMode === 'revoked') return r.fulfill({ status: 400, json: { error: 'invalid_grant', error_description: 'Refresh token revoked' } });
+    if (sp.omitExpires) { sp.omitExpires = false; return r.fulfill({ json: { access_token: 'a3' } }); }
     r.fulfill({ json: { access_token: 'a2', expires_in: 3600 } });
   });
   // LRCLIB: Song A's lyrics arrive slowly, Song B's at once
@@ -124,6 +127,24 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   check('a second local file is a new song (own id, offset 0)', lt.shown && /Local\+Two/.test(lt.shown) && lt.off === 0 && lt.nul === null, JSON.stringify(lt));
   sp.id = 'trkB'; sp.uri = null; sp.name = 'Song B';
   await p.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkB', null, { timeout: 5000 });
+
+  // 7b. podcast episode (no item.artists): treated as nothing playing instead of crashing
+  sp.mode = 'episode';
+  await p.waitForFunction(() => !window.__state.track, null, { timeout: 5000 });
+  check('podcast episode shows Nothing playing without crashing', /Nothing playing/.test(await p.textContent('#np')));
+  sp.mode = 'play';
+  await p.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkB', null, { timeout: 5000 });
+
+  // 7c. seek 401 once + missing expires_in: refreshes token, retries seek cleanly, and stores a valid expiry
+  sp.seek401Once = true; sp.omitExpires = true; sp.seeks = [];
+  const tokBeforeSeek = sp.tokens;
+  await p.evaluate(async () => {
+    const m = await import('/spotify.js');
+    await m.seek(4500);
+  });
+  const expVal = Number(await p.evaluate(() => localStorage.getItem('sp_expires')));
+  check('seek 401 refreshes token and retries once', sp.tokens === tokBeforeSeek + 1 && sp.seeks.length === 1 && sp.seeks[0] === 4500, `tokens +${sp.tokens - tokBeforeSeek}, seeks ${JSON.stringify(sp.seeks)}`);
+  check('missing expires_in falls back to a valid future expiry (not NaN)', Number.isFinite(expVal) && expVal > Date.now() + 3000e3, String(expVal));
 
   // 8. the refresh token was revoked: log out with a clear message instead of asking Spotify every 1.5 s forever
   sp.tokenMode = 'revoked'; sp.tokens = 0;
