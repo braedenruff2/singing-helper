@@ -110,4 +110,12 @@ test('tv-review12', async ({ newPage, url, check, sleep }) => {
   await p.waitForFunction(() => !/With audio/.test(document.querySelector('#songs').textContent));
   await sleep(150);
   check('the selected song removed: another one is selected, the remote still works', !!(await lit()), await lit());
+  // starting a new song clears #line2, #dots and #progress immediately (no flash from the song before)
+  const cleanStart = await p.evaluate(() => {
+    const l2 = document.getElementById('line2'), dots = document.getElementById('dots'), pr = document.getElementById('progress').firstElementChild;
+    l2.hidden = false; l2.textContent = 'old duet line'; dots.textContent = '•••'; pr.style.width = '88%';
+    document.querySelector('#songs button').click();
+    return l2.hidden && l2.textContent === '' && dots.textContent === '' && pr.style.width === '0px';
+  });
+  check('starting a song clears old second line, countdown dots and progress immediately', cleanStart);
 });

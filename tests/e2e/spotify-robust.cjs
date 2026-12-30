@@ -32,6 +32,7 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   });
   await p.route('https://accounts.spotify.com/api/token', (r) => {
     sp.tokens++;
+    if (sp.tokenMode === '429') return r.fulfill({ status: 429, headers: { 'Retry-After': '4' }, json: { error: 'rate_limit' } });
     if (sp.tokenMode === 'revoked') return r.fulfill({ status: 400, json: { error: 'invalid_grant', error_description: 'Refresh token revoked' } });
     if (sp.omitExpires) { sp.omitExpires = false; return r.fulfill({ json: { access_token: 'a3' } }); }
     if (sp.noAccessToken) { sp.noAccessToken = false; return r.fulfill({ json: { expires_in: 3600 } }); }
@@ -158,11 +159,34 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   });
   check('200 token response without access_token rejects without storing "undefined"', /no access token/i.test(badTokErr) && await p.evaluate(() => localStorage.getItem('sp_access') !== 'undefined'), badTokErr);
 
-  // 8. the refresh token was revoked: log out with a clear message instead of asking Spotify every 1.5 s forever
+  // 7d. 429 on token refresh pauses polling instead of hammering /api/token every 1.5 s
+  sp.tokenMode = '429'; sp.tokens = 0;
+  await p.evaluate(() => localStorage.setItem('sp_expires', '0'));
+  await sleep(3600);
+  check('token 429 pauses refresh polling', sp.tokens === 1 && /slow down/.test(await p.textContent('#sp-status')), `${sp.tokens} token requests in 3.6 s`);
+  sp.tokenMode = null;
+
+  // 8. the refresh token was revoked: log out with a clear visible message instead of asking Spotify every 1.5 s forever
   sp.tokenMode = 'revoked'; sp.tokens = 0;
   await p.evaluate(() => localStorage.setItem('sp_expires', '0'));
   await sleep(5000);
-  const st = await p.evaluate(() => ({ refresh: localStorage.getItem('sp_refresh'), msg: document.getElementById('sp-status').textContent, setup: !document.getElementById('sp-setup').hidden }));
-  check('revoked login: logged out, reconnect message, setup shown', st.refresh === null && /Connect Spotify again/.test(st.msg) && st.setup, JSON.stringify(st));
+  const st = await p.evaluate(() => {
+    const el = document.getElementById('sp-status');
+    return { refresh: localStorage.getItem('sp_refresh'), msg: el.textContent, visible: !el.closest('[hidden]') && el.offsetParent !== null, setup: !document.getElementById('sp-setup').hidden };
+  });
+  check('revoked login: logged out, visible reconnect message, setup shown', st.refresh === null && /Connect Spotify again/.test(st.msg) && st.visible && st.setup, JSON.stringify(st));
   check('revoked login: token endpoint not hammered', sp.tokens === 1, sp.tokens + ' token requests in 5 s');
+
+  // 9. redirect callback without sp_verifier fails cleanly without sending an empty code_verifier
+  sp.tokens = 0;
+  const p2 = await newPage();
+  p2.removeAllListeners('dialog');
+  const msgs = [];
+  p2.on('dialog', (d) => { msgs.push(d.message()); d.dismiss().catch(() => {}); });
+  await p2.goto(url);
+  await p2.evaluate(() => { localStorage.setItem('sp_client_id', 'x'); localStorage.removeItem('sp_verifier'); });
+  await p2.goto(url + '?code=abc123');
+  await p2.waitForTimeout(800);
+  check('missing PKCE verifier: fails cleanly with no token request', sp.tokens === 0 && msgs.some((m) => /session was lost/i.test(m)), JSON.stringify({ tokens: sp.tokens, msgs }));
+  await p2.close();
 }, { mic: 'sing.wav', ignore: /status of (400|401|429)/ });

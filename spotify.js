@@ -57,6 +57,11 @@ async function tokenRequest(params) {
       if (LS.getItem('sp_refresh') && LS.getItem('sp_refresh') !== params.refresh_token) return;
       logout(); throw loggedOutError();
     }
+    if (r.status === 429) {
+      const e = new Error('Spotify asked us to slow down; trying again shortly.');
+      e.retryAfterMs = Math.min(60, Math.max(2, +r.headers.get('Retry-After') || 5)) * 1000;
+      throw e;
+    }
     throw new Error(j.error_description || j.error || 'token error');
   }
   if (!j || typeof j.access_token !== 'string' || !j.access_token) throw new Error('Spotify returned no access token');
@@ -76,6 +81,7 @@ export async function handleRedirect() {
   LS.removeItem('sp_verifier'); // one use only
   // Cancel on Spotify's consent page comes back as ?error=access_denied: say so (it used to show nothing)
   if (!code) throw new Error(err === 'access_denied' ? 'you pressed Cancel on Spotify\'s page. Click Connect Spotify to try again.' : err);
+  if (!verifier) throw new Error('Spotify login session was lost; click Connect Spotify again.');
   await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(), code_verifier: verifier });
   return true;
 }

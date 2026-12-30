@@ -215,7 +215,7 @@ function start(song) {
   S.trail = []; S.raw = []; S.paused = false; S.ended = false; $('paused').hidden = true;
   $('now').textContent = song.title + (song.artist ? ' · ' + song.artist : '');
   $('score').textContent = '0';
-  $('line').dataset.cur = ''; $('line').textContent = ''; $('next').textContent = ''; // another song's words must not stay
+  $('line').dataset.cur = ''; $('line').textContent = ''; $('line2').hidden = true; $('line2').textContent = ''; $('next').textContent = ''; $('dots').textContent = ''; $('progress').firstElementChild.style.width = '0'; // another song's words must not stay
   show('sing');
   resize();
   if (song.audio) {
