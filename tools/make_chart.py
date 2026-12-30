@@ -125,7 +125,10 @@ def track_pitch(audio16k, model, device):
     return f0, per, db
 
 
-def to_notes(f0, per, db, per_th=0.45, db_floor=None, min_ms=90, split_semitones=0.7):
+# per_th 0.35 (was 0.45, 30 Dec): with backing vocals CREPE is less sure of the lead, and notes went missing (it never followed
+# a harmony a third or a fifth away instead). tests/real-chart.py, 4 singers over a band: +1.1 points on the right note, +1.6 of
+# the notes found, no more notes where nobody sings; lower than 0.35 starts to let the band in.
+def to_notes(f0, per, db, per_th=0.35, db_floor=None, min_ms=90, split_semitones=0.7):
     """Cut a 10 ms pitch track into notes: [(start_ms, dur_ms, midi)]."""
     if db_floor is None:
         db_floor = np.percentile(db, 95) - 35
