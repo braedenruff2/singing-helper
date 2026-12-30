@@ -1,7 +1,8 @@
 // "Today's practice": the steps of a day, what counts as a day, streaks and week-to-week (practice.js), and its days in
 // the backup (backup.js).   node tests/practice.mjs
 import fs from 'node:fs';
-import { steps, dayKey, dayOf, dayResult, readDays, addDays, streak, weekChange, upWithin, SONGS } from '../practice.js';
+import { steps, dayKey, dayOf, dayResult, readDays, addDays, streak, weekChange, slideChart, SONGS } from '../practice.js';
+import { parseUltraStar } from '../lyrics.js';
 import { makeBackup, readBackup, restoreBackup } from '../backup.js';
 let fails = 0;
 const check = (l, ok, d) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${l}${d !== undefined ? '  (' + d + ')' : ''}`); if (!ok) fails++; };
@@ -9,13 +10,17 @@ const add = (day, n) => new Date((dayOf(day) + n) * 864e5).toISOString().slice(0
 const D = '2026-12-30';
 
 const week = Array.from({ length: 8 }, (_, i) => steps(add(D, i)));
-check('every step has a file that exists', week.flat().every((s) => fs.existsSync(new URL('../' + s.file, import.meta.url))));
-check('offline copy has every step and this file', (() => { const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'); return week.flat().every((s) => sw.includes(`'${s.file}'`)) && sw.includes("'practice.js'"); })());
+check('every step has a file that exists, or its own chart', week.flat().every((s) => s.text || fs.existsSync(new URL('../' + s.file, import.meta.url))));
+check('offline copy has every step and this file', (() => { const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'); return week.flat().every((s) => s.text || sw.includes(`'${s.file}'`)) && sw.includes("'practice.js'"); })());
 check('the phone app gets this file', /WEB=.*\bpractice\.js\b/.test(fs.readFileSync(new URL('../tools/build-apk.sh', import.meta.url), 'utf8')));
 check('the song changes every day, all of them in turn', new Set(week.slice(0, SONGS.length).map((s) => s[5].file)).size === SONGS.length);
 check('one-note and two-note matching take turns', week[0][4].file !== week[1][4].file && week[0][4].file === week[2][4].file);
 check('his own calendar day, not UTC', dayKey(new Date(2026, 0, 5, 23, 59)) === '2026-01-05' && dayKey(new Date(2026, 0, 5, 0, 1)) === '2026-01-05');
-check('the higher warm-up stays inside his range', upWithin(2, 60, null) === 2 && upWithin(2, 60, 61) === 1 && upWithin(2, 60, 59) === 0 && upWithin(2, 60, 72) === 2);
+for (const [lo, hi] of [[45, 69], [40, 47], [60, 84], [57, 62], [30, 90]]) {
+  const c = parseUltraStar(slideChart({ lo, hi })), m = c.notes.map((n) => n.midi), jump = Math.max(...m.slice(1).map((x, i) => Math.abs(x - m[i])));
+  check(`range slide for ${lo}-${hi}: inside it, up and down by semitones, an octave at most`, Math.min(...m) >= lo && Math.max(...m) <= hi && jump <= 1 && Math.max(...m) - Math.min(...m) <= 12 && m[0] === m[m.length - 1] && m.length > 5, `${Math.min(...m)}-${Math.max(...m)}, ${m.length} notes`);
+}
+check('range slide without a measured range: C3 to C4', (() => { const m = parseUltraStar(slideChart(null)).notes.map((n) => n.midi); return Math.min(...m) === 48 && Math.max(...m) === 60; })());
 
 const r = (pct, notes = 20) => ({ pct, notes });
 check('a day: the average of what was sung', JSON.stringify(dayResult(D, [r(1), r(0.5), r(0.6), r(0.7), null, r(0.7)])) === JSON.stringify({ day: D, pct: 0.7, sung: 5, of: 6 }));

@@ -1412,9 +1412,9 @@ let exerciseLoad = 0;
   for (const gr of groups) [...gr.children].sort((a, b) => at(a) - at(b)).forEach((o) => gr.append(o));
   groups.sort((a, b) => at(a.children[0]) - at(b.children[0])).forEach((gr) => sel.append(gr));
 }
-async function startExercise(file, up = 0) {
+async function startExercise(file, made = null) { // made: a chart's text made by the page (file is '' then)
   const ticket = ++exerciseLoad;
-  const text = await (await fetch(file)).text();
+  const text = made || await (await fetch(file)).text();
   if (ticket !== exerciseLoad || $('exercise').value !== file) return; // changed your mind while it loaded
   const chart = parseUltraStar(text);
   // remember what to go back to when there's no Spotify song to reload it from
@@ -1424,7 +1424,7 @@ async function startExercise(file, up = 0) {
   state.chart = chart;
   showParts();
   setKey(exerciseKeyFor(chart), true);
-  if (up) setKey(state.key + practice.upWithin(up, Math.max(...chart.notes.filter((n) => !n.free).map((n) => n.midi)), myRange && myRange.hi), true);
+  if (made && myRange) { state.exFit = 0; setKey(0, true); } // it was made to fit his range already
   state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
   state.manualClock = performance.now() - (chart.notes[0].t - 2000); // first note 2 s from now
   state.exHiddenAt = document.hidden ? performance.now() : null;
@@ -1583,7 +1583,7 @@ function dailyStep() {
   d.restUntil = null; d.end = null; d.short = false;
   dailyBar(`${d.i + 1} of ${d.steps.length}: ${s.name} · ${s.tip}`);
   $('exercise').value = s.file;
-  startExercise(s.file, s.up).then(() => {
+  startExercise(s.file, s.text).then(() => {
     if (daily !== d || !state.chart) return;
     const l = state.chart.notes[state.chart.notes.length - 1];
     d.end = l.t + l.dur + 700; // a moment for the last note
@@ -1616,7 +1616,7 @@ function dailyTick() {
   if (d.end != null && state.exerciseMode && !songPaused() && !state.loop && songPos() > d.end) dailyNext(false);
 }
 function dailyDone() {
-  const { day, results } = daily, rec = practice.dayResult(day, results);
+  const { day, results, steps } = daily, rec = practice.dayResult(day, results);
   leaveExercise(); // ends the routine too, and brings his song back
   let days = dailyDays();
   if (rec) {
@@ -1636,21 +1636,20 @@ function dailyDone() {
   const ul = add('ul', '');
   results.forEach((r, i) => {
     const li = document.createElement('li');
-    li.textContent = `${dailyName(day, i)}: ` + (!r ? 'skipped' : r.notes < practice.MIN_NOTES ? 'not heard' : Math.round(r.pct * 100) + '%');
+    li.textContent = `${steps[i].name}: ` + (!r ? 'skipped' : r.notes < practice.MIN_NOTES ? 'not heard' : Math.round(r.pct * 100) + '%');
     ul.append(li);
   });
   const sung = results.filter((r) => r && r.notes >= practice.MIN_NOTES), low = sung.slice().sort((a, b) => a.pct - b.pct)[0];
-  if (rec && low && low.pct < 0.8) add('p', `Hardest today: ${low.name}. It’s in the Exercise list if you want another go.`);
+  if (rec && low && low.pct < 0.8) add('p', `Hardest today: ${low.name}.`);
   if (!$('summary').open) $('summary').showModal();
 }
-const dailyName = (day, i) => practice.steps(day)[i].name;
 $('daily').onclick = async () => {
   if (daily) return;
   if (!state.node) await startMic().catch((e) => { micLine('Mic error: ' + e.message); });
   if (!state.node || daily) return; // the line next to Start mic says why
   if (state.rangeFind) cancelRange('Find my range stopped for today’s practice.');
   const day = practice.dayKey();
-  daily = { day, steps: practice.steps(day), i: 0, results: [], end: null, restUntil: null, timer: setInterval(dailyTick, 100) };
+  daily = { day, steps: practice.steps(day, myRange), i: 0, results: [], end: null, restUntil: null, timer: setInterval(dailyTick, 100) };
   dailyButtons();
   dailyStep();
 };
