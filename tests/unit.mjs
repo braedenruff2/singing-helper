@@ -277,6 +277,12 @@ for (const status of [503, 429]) {
   check('parseLrc: word times clamped to 0, the rest kept', ow[0].t === 0 && ow[0].words[0].t === 0 && ow[0].words[1].t === 500, JSON.stringify(ow[0]));
   const rep = parseLrc('[offset:+1000]\n[00:00.50][00:10.00]<00:00.50>la <00:01.00>la\n');
   check('parseLrc: a repeated line keeps its word times with a positive offset', rep.length === 2 && rep[1].t === 9000 && rep[1].words[1].t === 9500, JSON.stringify(rep.map((l) => [l.t, l.words.map((w) => w.t)])));
+  const heart = parseLrc('[00:10.00]<00:10.00>I <00:10.50><3 <00:11.00>you');
+  check('parseLrc: literal < inside enhanced LRC is kept', heart.length === 1 && heart[0].text === 'I <3 you' && heart[0].words.length === 3, JSON.stringify(heart[0]));
+  const adlib = parseLrc('[00:10.00]<00:10.00>Hey [yeah] <00:11.00>now');
+  check('parseLrc: literal [word] inside enhanced LRC is kept', adlib.length === 1 && adlib[0].text === 'Hey [yeah] now' && adlib[0].words.length === 2, JSON.stringify(adlib[0]));
+  const ratio = parseLrc('[00:10.00]Score [2:1] win');
+  check('parseLrc: [2:1] is not treated as a word timestamp', ratio.length === 1 && ratio[0].text === 'Score [2:1] win' && ratio[0].words === undefined, JSON.stringify(ratio[0]));
 }
 
 console.log(fails ? `unit: ${fails} FAILED` : 'unit: passed');

@@ -339,5 +339,11 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   const r = new Readout(); r.next({ midi: 60 }, 90000); // the mic restarted: its clock starts again
   check('Readout: a new audio clock starts afresh', r.next({ midi: 72 }, 5).midi === 72 && r.next(null, 60) === null);
 }
+check('decodeMessage: rejects null, boolean, and string numeric fields',
+  decodeMessage(JSON.stringify({ v: 1, type: 'pitch', seq: null, hz: null, conf: null })) === null
+  && decodeMessage(JSON.stringify({ v: 1, type: 'pitch', seq: true, hz: 220, conf: true })) === null
+  && decodeMessage(JSON.stringify({ v: 1, type: 'pitch', seq: 1, hz: '220', conf: 0.9 })) === null
+  && decodeMessage(JSON.stringify({ v: 1, type: 'pitch', seq: 1, hz: 220, conf: 0.9, ms: '' })) === null
+  && decodeMessage(JSON.stringify({ v: 1, type: 'pitch', seq: 1, hz: 220, conf: 0.9, ms: 1200 }))?.ms === 1200);
 console.log(fails ? `${fails} karaoke unit test(s) FAILED` : 'karaoke unit tests passed');
 process.exitCode = fails ? 1 : 0;
