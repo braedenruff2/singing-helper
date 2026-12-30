@@ -10,6 +10,12 @@ test('news', async ({ url, newPage, check, shot, sleep }) => {
     await p.evaluate(() => { localStorage.clear(); localStorage.setItem('prefs', '{}'); }); // the November version, used
     await p.reload();
     check(`${name}: after the update the bar shows, on the screen`, await p.evaluate(() => { const r = document.getElementById('news-bar').getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth; }));
+    // a wider font or a larger text size on the phone: the words wrap, both buttons stay on the screen
+    check(`${name}: the bar fits with larger text too`, await p.evaluate(() => {
+      const bar = document.getElementById('news-bar'); bar.style.zoom = 1.4;
+      const ok = [bar, ...bar.children].every((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth + 0.5; }) && document.documentElement.scrollWidth <= innerWidth;
+      bar.style.zoom = ''; return ok;
+    }));
     if (process.env.SHOTS) await shot(p, `news-bar-${width}.png`);
     await p.selectOption('#exercise', 'examples/sustain.txt'); await p.waitForFunction(() => window.__state.chart); await sleep(400);
     check(`${name}: it makes way for an exercise`, await barHidden(p));
