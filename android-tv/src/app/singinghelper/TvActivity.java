@@ -216,11 +216,9 @@ public class TvActivity extends Activity {
                             h.put("Content-Length", String.valueOf(size));
                             return new WebResourceResponse(mime, Assets.isText(mime) ? "UTF-8" : null, 200, "OK", h, in);
                         }
-                        long skip = rg[0];
-                        while (skip > 0) { long n = in.skip(skip); if (n <= 0) break; skip -= n; }
                         h.put("Content-Range", "bytes " + rg[0] + "-" + rg[1] + "/" + size);
                         h.put("Content-Length", String.valueOf(rg[1] - rg[0] + 1));
-                        return new WebResourceResponse(mime, Assets.isText(mime) ? "UTF-8" : null, 206, "Partial Content", h, new Limited(in, rg[1] - rg[0] + 1));
+                        return new WebResourceResponse(mime, Assets.isText(mime) ? "UTF-8" : null, 206, "Partial Content", h, new TvFiles.RangeStream(in, rg[0], rg[1]));
                     }
                 } catch (Exception ignored) { }
             }
@@ -258,19 +256,6 @@ public class TvActivity extends Activity {
         } catch (Exception ignored) {
         } finally {
             try { if (ss != null) ss.close(); } catch (Exception ignored) { } // never left listening on 47322 after its start ended
-        }
-    }
-
-    /** A song file from a point on, cut off after `left` bytes (for Range requests). */
-    static final class Limited extends java.io.FilterInputStream {
-        private long left;
-        Limited(InputStream in, long left) { super(in); this.left = left; }
-        @Override public int read() throws java.io.IOException { if (left <= 0) return -1; int c = super.read(); if (c >= 0) left--; return c; }
-        @Override public int read(byte[] b, int off, int len) throws java.io.IOException {
-            if (left <= 0) return -1;
-            int n = super.read(b, off, (int) Math.min(len, left));
-            if (n > 0) left -= n;
-            return n;
         }
     }
 

@@ -122,7 +122,7 @@ function micConstraints() {
 
 async function openMic() {
   // Every browser DSP stage adds buffering, so turn them all off.
-  let stream, note = '';
+  let stream, note = '', missing = false;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() });
   } catch (e) {
@@ -145,7 +145,7 @@ async function openMic() {
       }
       const found = again || late;
       if (found) saveMic({ id: found.deviceId, label: found.label });
-      else note = (m.label || 'Your mic') + ' isn’t connected: using the default mic · ';
+      else { missing = true; note = (m.label || 'Your mic') + ' isn’t connected: using the default mic · '; }
     }
   }
   let ctx;
@@ -161,7 +161,7 @@ async function openMic() {
     micLine('Mic stopped while the app was in the background. Tap Start mic.');
     return;
   }
-  state.micStream = stream;
+  state.micStream = stream; state.micMissing = missing;
   state.micSrc = ctx.createMediaStreamSource(stream);
   state.micLatency = (stream.getAudioTracks()[0].getSettings().latency || 0.01) * 1000;
   state.node = pitchNode(ctx, state.micSrc, { minF: 70, maxF: 1400, hop: 128, gate: +$('gate').value }, onPitch);
@@ -1384,9 +1384,18 @@ $('mic-pick').onchange = async (e) => {
   sel.blur(); // keys go back to the app
   if (state.node) { stopMic('Switching mic…'); await startMic().catch((err) => { micLine('Mic error: ' + err.message); }); }
 };
-$('mic-refresh').onclick = () => fillMics();
-window.SHMicsChanged = () => fillMics(); // the phone app: "Nearby devices" was just allowed, so the headset may be listed now
-if (navigator.mediaDevices && 'ondevicechange' in navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', () => fillMics());
+// Start mic was pressed before his mic was plugged in, so the default one is on: when it turns up, change over to it (the
+// list showed it as chosen while the phone's own mic was still the one heard, and "Mic on" can't be pressed again).
+async function micsChanged() {
+  await fillMics();
+  if (!state.node || !state.micMissing || micStarting || !findMic(await listMics(), savedMic())) return;
+  if (!state.node || !state.micMissing || micStarting) return; // a second event meanwhile
+  stopMic('Switching mic…');
+  await startMic().catch((err) => { micLine('Mic error: ' + err.message); });
+}
+$('mic-refresh').onclick = micsChanged;
+window.SHMicsChanged = micsChanged; // the phone app: "Nearby devices" was just allowed, so the headset may be listed now
+if (navigator.mediaDevices && 'ondevicechange' in navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', micsChanged);
 fillMics();
 $('gate').oninput = (e) => {
   put('gate-v', (+e.target.value).toFixed(3));
@@ -1978,8 +1987,8 @@ function tvPanel() {
     else if (!state.node) st.textContent = 'Start mic to send your pitch.';
     else {
       const now = Date.now(), heard = now - tvLink.ack < 3500, waited = tvLink.sent > 0 && now - tvLink.since > 4000;
-      st.textContent = 'Sending to ' + tvLink.ip + (tvLink.failed > tvLink.sent ? ': the TV isn’t taking it (same Wi-Fi? Singing Helper TV open?)'
-        : heard ? ': the TV hears it.' : waited ? ', but the TV isn’t answering. Is Singing Helper TV open (and updated), on the same Wi-Fi? Find TV again if its address changed.' : '.');
+      st.textContent = 'Sending to ' + tvLink.ip + (heard ? ': the TV hears it.' : tvLink.failed > tvLink.sent ? ': the TV isn’t taking it (same Wi-Fi? Singing Helper TV open?)'
+        : waited ? ', but the TV isn’t answering. Is Singing Helper TV open (and updated), on the same Wi-Fi? Find TV again if its address changed.' : '.');
     }
   };
   ip.onchange = () => {

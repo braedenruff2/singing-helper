@@ -4,6 +4,17 @@ package app.singinghelper;
 public class TvFilesTest {
     static int fails = 0;
     static void check(String label, boolean ok) { System.out.println((ok ? "ok   " : "FAIL ") + label); if (!ok) fails++; }
+    static byte[] readRange(java.io.InputStream in, long start, boolean webView, int step) throws java.io.IOException {
+        if (webView) {
+            int size = in.available();
+            if (size > 0 && start >= size) throw new java.io.IOException("range not satisfiable");
+            for (long left = start; left > 0; ) { long n = in.skip(left); if (n <= 0) throw new java.io.IOException("range not satisfiable"); left -= n; }
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        if (step == 1) { for (int c; (c = in.read()) >= 0; ) out.write(c); }
+        else { byte[] b = new byte[step]; for (int n; (n = in.read(b, 0, step)) >= 0; ) out.write(b, 0, n); }
+        return out.toByteArray();
+    }
     public static void main(String[] a) {
         check("song files keep their names", "My Song (Live).txt".equals(TvFiles.safeName("My Song (Live).txt")) && "Beyoncé - Halo.mp3".equals(TvFiles.safeName("Beyoncé - Halo.mp3")));
         check("a decomposed accent (e + U+0301) is the same name as \"é\"", "Beyoncé - Halo.mp3".equals(TvFiles.safeName("Beyonce\u0301 - Halo.mp3")));
@@ -41,6 +52,20 @@ public class TvFilesTest {
         check("ranges outside the file or odd ones: the whole file", TvFiles.range("bytes=1000-", 1000) == null && TvFiles.range("bytes=5-2", 1000) == null
             && TvFiles.range("bytes=0-1,5-6", 1000) == null && TvFiles.range("items=0-1", 1000) == null && TvFiles.range(null, 1000) == null && TvFiles.range("bytes=x-", 1000) == null
             && TvFiles.range("bytes=-0", 1000) == null && TvFiles.range("bytes=0-", 0) == null);
+        // song audio from a point on, read as Android's WebView does (it checks the range against available() and skips there
+        // itself), and by a reader that doesn't skip: the same bytes, no more than asked for
+        byte[] song = new byte[1000]; for (int i = 0; i < song.length; i++) song[i] = (byte) (i * 7 + i / 256);
+        String wrong = "";
+        for (long[] q : new long[][]{{0, 999}, {100, 199}, {700, 999}, {999, 999}, {0, 0}}) for (boolean webView : new boolean[]{true, false}) for (int step : new int[]{1, 64, 5000}) {
+            try {
+                byte[] want = java.util.Arrays.copyOfRange(song, (int) q[0], (int) q[1] + 1);
+                byte[] got = readRange(new TvFiles.RangeStream(new java.io.ByteArrayInputStream(song) {
+                    @Override public synchronized long skip(long n) { return super.skip(Math.min(n, 300)); } // may move less than asked
+                }, q[0], q[1]), q[0], webView, step);
+                if (!java.util.Arrays.equals(want, got)) wrong += q[0] + "-" + q[1] + (webView ? " WebView" : " plain") + " by " + step + ": " + got.length + " bytes; ";
+            } catch (Exception e) { wrong += q[0] + "-" + q[1] + (webView ? " WebView" : " plain") + ": " + e.getMessage() + "; "; }
+        }
+        check("a song asked for again part way in comes from the right place" + (wrong.isEmpty() ? "" : " (" + wrong + ")"), wrong.isEmpty());
         check("wrong codes: a growing wait after 5", TvFiles.lockoutMs(4) == 0 && TvFiles.lockoutMs(5) == 30_000 && TvFiles.lockoutMs(6) == 60_000 && TvFiles.lockoutMs(100) == 3_600_000);
         java.util.List<String[]> nets = new java.util.ArrayList<>();
         nets.add(new String[]{"p2p-wlan0-0", "192.168.49.1"}); nets.add(new String[]{"wlan0", "192.168.1.23"}); nets.add(new String[]{"tun0", "10.8.0.2"});

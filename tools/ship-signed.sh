@@ -58,3 +58,4 @@ cp "$TMP"/dist/{SingingHelper.apk,SingingHelperTV.apk,version.txt,version.json,t
 echo; echo "In these apps since $(git log -1 --format=%cs "$LAST"):"
 git log --format='  %s' "$LAST"..HEAD -- '*.js' '*.html' android android-tv examples | grep -vi ' claim ' | cut -c1-160
 echo; echo "dist/ is ready: git add dist && git commit -m \"[claude] APKs $SH_NAME (real key)\" && git push. Then delete the copy of the key."
+echo "The phone updates itself. The TV app does NOT: tell him to install SingingHelperTV.apk over the old one (Downloader, README: Updating the TV app)."
