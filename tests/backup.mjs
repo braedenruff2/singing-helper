@@ -36,7 +36,8 @@ let msg = ''; try { restoreBackup(big, readBackup(b.text)); } catch (e) { msg = 
 check('no room: nothing changed, and it says so', /Nothing was changed/.test(msg) && big.dump() === was, msg);
 
 const refused = (t) => { try { readBackup(t); return ''; } catch (e) { return e.message; } };
-check('other files refused in plain words', /isn’t a Singing Helper backup/.test(refused('#TITLE:x')) && /isn’t/.test(refused('{"a":1}')) && /isn’t/.test(refused('null')) && /isn’t/.test(refused('[]')));
+check('other files refused in plain words', /isn’t a Singing Helper backup/.test(refused('#TITLE:x')) && /isn’t/.test(refused('{"a":1}')) && /isn’t/.test(refused('null')) && /isn’t/.test(refused('[]'))
+  && /isn’t/.test(refused('{"app":"singing-helper","format":1,"data":[]}')));
 check('a newer format asks for an update', /newer version/.test(refused('{"app":"singing-helper","format":2,"data":{}}')));
 const odd = readBackup('\uFEFF' + JSON.stringify({ app: 'singing-helper', format: 1, data: { history: '[1,null,{"pct":"x"},{"pct":0.5,"at":5,"song":"s"}]', sp_refresh: 'stolen', key_a: 3, evil: 'x' } }));
 check('damaged or foreign entries are dropped', JSON.stringify(odd.data) === JSON.stringify({ history: '[{"pct":0.5,"at":5,"song":"s"}]' }), JSON.stringify(odd.data));

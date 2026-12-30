@@ -118,4 +118,8 @@ test('tv-review12', async ({ newPage, url, check, sleep }) => {
     return l2.hidden && l2.textContent === '' && dots.textContent === '' && pr.style.width === '0px';
   });
   check('starting a song clears old second line, countdown dots and progress immediately', cleanStart);
+  // a clock song ignores any stray audio ended event (doesn't jump to the score early)
+  await p.evaluate(() => { document.getElementById('audio').dispatchEvent(new Event('ended')); });
+  await sleep(lag + 450);
+  check('clock song ignores stray audio ended event and keeps singing', (await p.evaluate(() => SHTV.state().screen)) === 'sing');
 });
