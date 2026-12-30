@@ -29,4 +29,28 @@ test('live-song-pitch', async ({ url, newPage, check, shot }) => {
   await shot(p, 'live-song-pitch.png');
   await p.click('#capture');
   check('Stop song pitch turns it off', (await p.evaluate(() => window.__state.ref.pitch)) == null && /Live song pitch/.test(await p.textContent('#capture')));
+
+  // a stereo mix: the singer in the middle, a louder synth on the left and another on the right; then a one-channel sound
+  const more = await p.evaluate(async () => {
+    const listen = async (channels) => {
+      const ac = new AudioContext(), dest = ac.createMediaStreamDestination(); dest.channelCount = channels;
+      const merge = ac.createChannelMerger(2); merge.connect(dest);
+      const saw = (f, g, chans) => { const o = ac.createOscillator(), v = ac.createGain(), lp = ac.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.value = f; lp.frequency.value = 2500; v.gain.value = g; o.connect(lp).connect(v); chans.forEach((c) => v.connect(merge, 0, c)); o.start(); return o; };
+      saw(330, 0.15, [0, 1]);
+      if (channels === 2) { // the two beside him play tunes of their own, sometimes the loudest thing in the mono sum
+        const tune = (o, fs) => { for (let i = 0; i < 40; i++) o.frequency.setValueAtTime(fs[i % fs.length], ac.currentTime + i * 0.24); };
+        tune(saw(233, 0.28, [0]), [233, 415, 208, 466]); tune(saw(415, 0.28, [1]), [277, 196, 494, 233]);
+      }
+      await window.__captureSong(dest.stream);
+      await new Promise((r) => setTimeout(r, 800));
+      const got = [];
+      for (let k = 0; k < 40; k++) { await new Promise((r) => setTimeout(r, 60)); const rp = window.__state.ref.pitch; got.push(rp ? Math.round(rp.midi) : null); }
+      document.getElementById('capture').click();
+      await ac.close();
+      return got;
+    };
+    return { stereo: await listen(2), mono: await listen(1) };
+  });
+  check('stereo mix: the singer in the middle (E4 = 64)', more.stereo.filter((m) => m === 64).length >= 36, more.stereo.join(','));
+  check('one-channel sound works too', more.mono.filter((m) => m === 64).length >= 36, more.mono.join(','));
 }, { mic: 'sing.wav' });

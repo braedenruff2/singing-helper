@@ -7,6 +7,8 @@ Optional: not in run-all (about 7 minutes a song on 2 cores; the pitch tracks ar
 
     SONGS=/path/outside/the/repo python tests/real-song.py [upload numbers]
 
+It leaves the 90 s of each mix and the lead's pitch in that folder for tests/melody-songs.mjs (Live song pitch).
+
 right = share of the lead's sung time with a chart note within 0.75 semitone; octave = the same note an octave off (the app
 scores any octave); none = no note there; backing = seconds of notes while the lead rests (backing singers, mostly).
 30 Dec 2026, CREPE's limit 0.45 -> 0.35 -> 0.25 (0.35 is used), right: 83.5 84.3 85.0 | 87.6 88.0 88.7 | 42.3 45.6 47.8 |
@@ -24,6 +26,7 @@ drop_backing (find_notes) took the backing singers beside the lead out; held() (
 Tried and dropped: turning down what's beside the lead before CREPE (Stay 80 -> 76% right, the others no better).
 (Goodbye has three backing voices and a double under the lead, one of them an octave lower.)
 """
+import json
 import os
 import pickle
 import shutil
@@ -83,10 +86,14 @@ def tracks(i):
     return out
 
 
-def measure(track, sound, lead):
+def sung_pitch(lead):  # MIDI every 10 ms where the lead surely sings, else NaN
     f0, sure, db = lead
-    n = min(len(track[0]), len(f0))
-    ref = np.where((sure > .6) & (db > np.percentile(db, 95) - 30) & (f0 > 0), 69 + 12 * np.log2(np.maximum(f0, 1e-6) / 440), np.nan)[:n]
+    return np.where((sure > .6) & (db > np.percentile(db, 95) - 30) & (f0 > 0), 69 + 12 * np.log2(np.maximum(f0, 1e-6) / 440), np.nan)
+
+
+def measure(track, sound, lead):
+    n = min(len(track[0]), len(lead[0]))
+    ref = sung_pitch(lead)[:n]
     sung, got = ~np.isnan(ref), np.full(n, np.nan)
     rest = np.convolve(sung, np.ones(61), "same") == 0
     for s, d, m in mc.find_notes(track, sound):
@@ -101,6 +108,8 @@ def main():
     fails = 0
     for i in sys.argv[1:] or SONGS:
         track, sound, lead, _ = tracks(i)
+        with open(os.path.join(DIR, i + "_lead.json"), "w") as f:  # for tests/melody-songs.mjs
+            json.dump([None if np.isnan(x) else round(float(x), 3) for x in sung_pitch(lead)], f)
         m = measure(track, sound, lead)
         ok = m["right"] + m["octave"] >= SONGS[i][3]
         fails += not ok

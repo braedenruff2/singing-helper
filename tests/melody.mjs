@@ -3,7 +3,7 @@
 // (Blackman window, 4096-point FFT, dB) every 20 ms, plus the app's 5-frame median.
 //   node tests/melody.mjs            pass/fail
 //   node tests/melody.mjs --verbose  per-mix numbers
-import { melodyPitch, resetMelody } from '../melody.js';
+import { melodyPitch, resetMelody, SongMelody } from '../melody.js';
 
 const SR = 48000, N = 4096, HOP = SR * 0.02;
 const verbose = process.argv.includes('--verbose');
@@ -154,6 +154,34 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1].endsWith(
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(26)} right ${(r.right * 100).toFixed(0).padStart(3)}%  missing ${(r.missing * 100).toFixed(0).padStart(3)}%  wrong ${(r.wrong * 100).toFixed(0).padStart(3)}% (octave ${(r.octave * 100).toFixed(0)}%)  flicker ${r.flicker}`);
     if (verbose) console.log('     ' + r.rows.filter((_, i) => i % 4 === 0).map((q) => q.want + ':' + (q.got == null ? '-' : q.got)).join(' '));
   }
+  // ---- in stereo: a singer in one place, a louder one on the left and another on the right, each with a tune of their own
+  const check = (l, ok, d) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${l}  (${d})`); if (!ok) fails++; };
+  const stereo = (gl, gr, wide) => { // the share of frames right, in mono and with the stereo sound
+    const none = { pads: 0, bass: 0, drums: 0 };
+    seed = 1; const a = synth({}), b = synth({ ...none, melody: MELODY.map((m, i) => m + (i % 2 ? 9 : 5)) }), c = synth({ ...none, melody: MELODY.map((m, i) => m + (i % 3 ? -4 : 7)) });
+    const L = a.x.map((v, i) => gl * v + wide * b.x[i]), R = a.x.map((v, i) => gr * v + wide * c.x[i]);
+    const mid = L.map((v, i) => (v + R[i]) / 2), side = L.map((v, i) => (v - R[i]) / 2), song = new SongMelody();
+    resetMelody(); const plain = evaluate({ x: mid, melody: a.melody });
+    let e = N; // evaluate() walks through x in the same steps
+    const both = evaluate({ x: mid, melody: a.melody }, (m, bin) => {
+      const at = (x) => fftMagDb(x.subarray(e - N, e)), r = song.pitch(m, at(side), at(L), at(R), bin);
+      e += HOP; return r;
+    });
+    return { plain, both, d: `mono ${(plain.right * 100).toFixed(0)}%, stereo ${(both.right * 100).toFixed(0)}%` };
+  };
+  let r = stereo(1, 1, 1.3);
+  check('stereo: the singer in the middle, not the ones beside', r.both.right >= 0.9 && r.both.right > r.plain.right + 0.1, r.d);
+  r = stereo(1, 0.5, 1);
+  check('stereo: a singer mixed to the left is found', r.both.right >= 0.85 && r.both.right > r.plain.right, r.d);
+  r = stereo(0.5, 1, 1);
+  check('stereo: and to the right', r.both.right >= 0.85 && r.both.right > r.plain.right, r.d);
+  { // mono sound: exactly the plain answer, also with silence and an analyser that has nothing yet (-Infinity)
+    const x = synth({}).x, song = new SongMelody(), dead = new Float32Array(N / 2).fill(-Infinity);
+    resetMelody();
+    let same = song.pitch(dead, dead, dead, dead, SR / N) === null, n = 0;
+    for (let e = N; e <= x.length; e += 5 * HOP) { const m = fftMagDb(x.subarray(e - N, e)); n++; if (melodyPitch(m, SR / N) !== song.pitch(m, dead, m, m, SR / N)) same = false; }
+    check('stereo: a mono song gives the same as before', same, n + ' frames');
+  }
   console.log(fails ? `melody: ${fails} FAILED` : 'melody: passed');
   process.exitCode = fails ? 1 : 0;
 }
@@ -168,4 +196,4 @@ export function fftFrames(x, pitchFn = melodyPitch) {
   }
   return out;
 }
-export { synth };
+export { synth, fftMagDb };
