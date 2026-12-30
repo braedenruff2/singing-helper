@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from 'fs';
 import {
   readUltraStar, writeUltraStar, headValue, setHead, chartToUltraStar, parseUltraStar, shiftChart, nextOffset,
-  Scorer, LEVELS, foldTo, foldNear, hzToMidi, suggestGate, rating, lyricView, duetLines, estimateLag, encodePitch, decodeMessage, newer, PORT, uploadName, tvProgress, restoreTvProgress,
+  Scorer, LEVELS, foldTo, foldNear, hzToMidi, suggestGate, roomRmsOf, Readout, rating, lyricView, duetLines, estimateLag, encodePitch, decodeMessage, newer, PORT, uploadName, tvProgress, restoreTvProgress,
 } from '../karaoke.js';
 
 let fails = 0;
@@ -313,8 +313,27 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   check('suggestGate: room-only measurement suggests 1.45x room', roomOnly.ok && roomOnly.gate === 0.036 && roomOnly.gapDb === null, JSON.stringify(roomOnly));
   const roomHuge = suggestGate(0.12, 0);
   check('suggestGate: room louder than slider range warns too-loud', !roomHuge.ok && roomHuge.gate === null && roomHuge.reason === 'too-loud', JSON.stringify(roomHuge));
+  const cough = roomRmsOf([...new Array(77).fill(0.02), 0.3, 0.3, 0.3]);
+  check('roomRmsOf: a cough during the 8 s is left out; nothing measured is 0', cough === 0.02 && roomRmsOf([]) === 0 && roomRmsOf([NaN, 0.01]) === 0.01, String(cough));
+  check('suggestGate: warns about soft singing only when the TV is close behind the voice', suggestGate(0.03, 0.08).tight === true && !suggestGate(0.012, 0.08).tight && !suggestGate(0.002, 0.005).tight, JSON.stringify(suggestGate(0.03, 0.08)));
   const bad = suggestGate(NaN, -1);
   check('suggestGate: bad inputs fall back safely to floor', bad.ok && bad.gate === 0.008 && bad.reason === 'quiet', JSON.stringify(bad));
+}
+{ // the big letter: no flicker inside a note, no delay for new notes
+  const run = (seq) => { const r = new Readout(); return seq.map((m, i) => { const s = r.next(m == null ? null : { midi: m }, 1000 + i * 2.7); return s && s.midi; }); };
+  const rep = (m, n) => new Array(n).fill(m);
+  const gap = run([...rep(60, 20), ...rep(null, 10), ...rep(60, 20)]);
+  check('Readout: a loss of 27 ms inside a note never shows', gap.every((m) => m === 60));
+  const rest = run([...rep(60, 20), ...rep(null, 40)]);
+  check('Readout: a real rest clears the letter within 45 ms', rest[20 + 16] === null && rest[59] === null && rest[20] === 60, rest.lastIndexOf(60) - 19);
+  const slip = run([...rep(60, 20), ...rep(48, 8), ...rep(60, 20)]);
+  check('Readout: an octave slip of 22 ms never shows', slip.every((m) => m === 60));
+  const leap = run([...rep(60, 20), ...rep(72, 40)]);
+  check('Readout: a real octave leap shows within 35 ms', leap[20 + 12] === 72 && leap[59] === 72, leap.indexOf(72) - 20);
+  check('Readout: any other new note shows at once', [61, 62, 65, 67, 70, 74, 53].every((m) => run([...rep(60, 20), m])[20] === m));
+  check('Readout: the first note after a rest shows at once, an octave away too', run([...rep(60, 20), ...rep(null, 30), 72])[50] === 72);
+  const r = new Readout(); r.next({ midi: 60 }, 90000); // the mic restarted: its clock starts again
+  check('Readout: a new audio clock starts afresh', r.next({ midi: 72 }, 5).midi === 72 && r.next(null, 60) === null);
 }
 console.log(fails ? `${fails} karaoke unit test(s) FAILED` : 'karaoke unit tests passed');
 process.exitCode = fails ? 1 : 0;

@@ -1,7 +1,7 @@
 // S35: the TV's own sound leaking into the wireless mic (original singer + backing band, 20-80 ms late, with room echo).
-// Part 1 runs the real pitch worklet and Scorer across -15..-30 dB bleed (plus optional VOCADITO real singers if set).
+// Part 1 runs the real pitch worklet and Scorer across -15..-30 dB bleed.
 // Part 2 verifies the TV page (SHTV.message) scores 0 with 0 dots on gated bleed alone and scores high when singing.
-// Part 3 drives "Check my setup" -> Measure TV / room (2 s) -> sing -> Use gate -> reload, plus the too-loud warning
+// Part 3 drives "Check my setup" -> Measure TV / room (8 s) -> sing -> Use gate -> reload, plus the too-loud warning
 // and a 360 px narrow phone check.
 //   node tests/e2e/room-bleed.cjs
 const fs = require('node:fs');
@@ -100,21 +100,6 @@ function makeRoomBleed(clean, sr, dbRel, delayMs) {
   return x;
 }
 
-function readWav(file) {
-  const b = fs.readFileSync(file);
-  let p = 12, sr = 0, x = null;
-  while (p + 8 <= b.length) {
-    const id = b.toString('ascii', p, p + 4), len = b.readUInt32LE(p + 4);
-    if (id === 'fmt ') sr = b.readUInt32LE(p + 12);
-    if (id === 'data') {
-      x = new Float32Array(len >> 1);
-      for (let i = 0; i < x.length; i++) x[i] = b.readInt16LE(p + 8 + i * 2) / 32768;
-    }
-    p += 8 + len + (len & 1);
-  }
-  return { sr, x };
-}
-
 function fakeRoomMic() {
   const make = AudioContext.prototype.createMediaStreamSource;
   AudioContext.prototype.createMediaStreamSource = function (stream) {
@@ -204,31 +189,7 @@ test('room-bleed', async ({ url, newPage, check }) => {
   check('suggested gate: singer score barely changes (<= 500 pt drop, incl. quiet voice)', gatedMixWorstDrop <= 500, gatedMixWorstDrop);
   check('suggested gate: off-pitch singer gets no free points from TV bleed', gatedOffWorst === 0, gatedOffWorst);
 
-  // Optional: real Vocadito singers if VOCADITO is configured
-  const vdir = process.env.VOCADITO || '/home/claude/data';
-  if (fs.existsSync(path.join(vdir, 'Annotations', 'Notes'))) {
-    const ids = fs.readdirSync(path.join(vdir, 'Audio')).map((f) => (/^vocadito_(\d+)\.wav$/.exec(f) || [])[1]).filter(Boolean).sort((a, b) => a - b);
-    let worstDrop = 0, worstBleed = 0;
-    for (const id of ids) {
-      const { sr: vsr, x: vx } = readWav(path.join(vdir, 'Audio', `vocadito_${id}.wav`));
-      const raw = fs.readFileSync(path.join(vdir, 'Annotations', 'Notes', `vocadito_${id}_notesA1.csv`), 'utf8').trim().split(/\r?\n/).map((l) => l.split(',').map(Number)).filter((r) => r[1] > 0 && r[2] > 0);
-      const ms = raw.map((r) => hzToMidi(r[1]));
-      let tune = 0, best = Infinity;
-      for (let o = -0.5; o < 0.5; o += 0.02) { const e = ms.reduce((a, m, i) => { const d = m - o - Math.round(m - o); return a + d * d * raw[i][2]; }, 0); if (e < best) { best = e; tune = o; } }
-      const vnotes = raw.map((r, i) => ({ t: r[0] * 1000, dur: r[2] * 1000, midi: Math.round(ms[i] - tune) }));
-      const vscore = (fr) => { const s = new Scorer({ notes: vnotes }, { tolerance: LEVELS.normal }); for (const f of fr) s.frame(f.t * 1000, f.hz > 0 ? hzToMidi(f.hz) - tune : null); return s.points; };
-      const clean = vscore(runWorklet(vx, vsr, 0.008));
-      const bleed = makeRoomBleed(vx, vsr, -18, 50);
-      const voiceRms = Math.max(0.01, Math.sqrt(vx.reduce((a, v) => a + v * v, 0) / vx.length));
-      const sg = suggestGate(broadbandMaxRms(bleed), voiceRms);
-      if (!sg.ok) continue;
-      worstBleed = Math.max(worstBleed, vscore(runWorklet(bleed, vsr, sg.gate)));
-      const mix = new Float32Array(vx.length);
-      for (let i = 0; i < vx.length; i++) mix[i] = vx[i] + bleed[i];
-      worstDrop = Math.max(worstDrop, clean - vscore(runWorklet(mix, vsr, sg.gate)));
-    }
-    check(`Vocadito (${ids.length} singers): gated -18 dB bleed scores 0, drop <= 800`, worstBleed === 0 && worstDrop <= 800, `bleed=${worstBleed}, drop=${worstDrop}`);
-  }
+  // (Real singers, and how the 8 s measurement does at different places in a song: tests/real-room.mjs.)
 
   // ---- Part 2: TV page scorer (tv.html) with gated phone messages
   // #BPM:300 -> 50 ms beats, #GAP:500 -> matches chart notes exactly (500/600, 1150/600, 1800/600, 2500/800, 3400/700 ms)
@@ -269,9 +230,12 @@ test('room-bleed', async ({ url, newPage, check }) => {
   await p.click('#setup-btn');
   await p.waitForFunction(() => document.getElementById('setup').open && window.__state.node && window.__roomMic);
   await p.click('#setup-room');
-  await p.waitForFunction(() => /Room measured/.test(document.getElementById('setup-copied').textContent), null, { timeout: 6000 });
+  await p.waitForFunction(() => /Room measured/.test(document.getElementById('setup-copied').textContent), null, { timeout: 15000 });
+  await p.waitForTimeout(300);
+  check('a high gate is not offered before his own voice was measured', await p.evaluate(() => document.getElementById('setup-gate-apply').hidden));
   await p.evaluate(() => window.__roomMic.setRms(0.15));
   await p.waitForFunction(() => !document.getElementById('setup-gate-apply').hidden && /dB above TV/.test(document.getElementById('setup-body').textContent), null, { timeout: 4000 });
+  check('10 dB apart: says soft singing may be missed', /Soft singing may be missed/.test(await p.textContent('#setup-body')));
   const sideways = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   check('360 px phone: Check my setup with room gate buttons does not scroll sideways', sideways <= 0, sideways);
   await p.click('#setup-gate-apply');
@@ -288,7 +252,7 @@ test('room-bleed', async ({ url, newPage, check }) => {
   await p.waitForFunction(() => document.getElementById('setup').open && window.__state.node && window.__roomMic);
   await p.evaluate(() => window.__roomMic.setRms(0.08));
   await p.click('#setup-room');
-  await p.waitForFunction(() => /Room measured/.test(document.getElementById('setup-copied').textContent), null, { timeout: 6000 });
+  await p.waitForFunction(() => /Room measured/.test(document.getElementById('setup-copied').textContent), null, { timeout: 15000 });
   await p.evaluate(() => window.__roomMic.setRms(0.10));
   await p.waitForFunction(() => /TV is too close/.test(document.getElementById('setup-body').textContent), null, { timeout: 4000 });
   check('TV nearly as loud as voice: warns and hides apply button', await p.evaluate(() => document.getElementById('setup-gate-apply').hidden));

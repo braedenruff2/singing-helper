@@ -116,10 +116,45 @@ export function foldNear(midi, t, notes, within = 4000) {
   return Math.abs(ea - eb) < 0.01 ? (da <= db ? pa : pb) : ea < eb ? pa : pb;
 }
 export function hzToMidi(hz) { return 69 + 12 * Math.log2(hz / 440); }
+// The big letter without flicker (S33, tests/real-flicker.mjs: real singers over 13 minutes). In the middle of a sung note
+// the detector sometimes loses the pitch, or reads it an octave (or an octave and a fifth) off, for a few hundredths of a
+// second, and one drawing in ~150 showed "–" or that other octave. So: the last note stays up through a loss of up to 40 ms,
+// and a jump of exactly that size shows once it has lasted 30 ms. Every other new note shows at once, as before.
+// next(pitch, t): each reading ({midi, ...} or null) with its time in ms -> the reading to show. Scoring, the trace and
+// the TV don't use this.
+export class Readout {
+  constructor() { this.reset(); }
+  reset() { this.last = null; this.seen = 0; this.since = null; }
+  next(p, t) {
+    const l = this.last;
+    if (l && t < this.seen) { this.reset(); return this.next(p, t); } // another audio clock (the mic was restarted)
+    if (!p) {
+      if (l && t - this.seen < 40) return l;
+      this.reset();
+      return null;
+    }
+    const d = l ? Math.abs(p.midi - l.midi) : 0;
+    if (l && [12, 19, 24].some((k) => Math.abs(d - k) < 0.8)) {
+      if (this.since == null) this.since = t;
+      if (t - this.since < 30) { this.seen = t; return l; }
+    }
+    this.since = null; this.last = p; this.seen = t;
+    return p;
+  }
+}
+// The room's level from the mic levels measured every 100 ms while the song plays and nobody sings: the loudest twentieth
+// left out (a cough, a clap). ROOM_TICKS = 8 s: on real singers over a band (tests/real-room.mjs) the loudest moment of 2 s
+// depended on where in the song he pressed the button by 11 dB (half the time up to 1,500 points for nobody singing, once
+// 4,900); 8 s by under 3 dB.
+export const ROOM_TICKS = 80, GATE_FLOOR = 0.008; // GATE_FLOOR: the usual gate
+export function roomRmsOf(levels) {
+  const l = (levels || []).filter((v) => Number.isFinite(v) && v >= 0).sort((a, b) => a - b);
+  return l.length ? l[Math.floor(0.95 * (l.length - 1))] : 0;
+}
 // Suggest a mic sensitivity gate from the RMS levels "Check my setup" measures (TV/room between lines vs. singing).
 // Returns { gate, gapDb, ok, reason }: gate in [floor, 0.15] (step 0.001) when the voice clears the room by >= 5 dB
 // (1.8x), or ok: false / gate: null when the TV is too close to the voice (or too loud for the slider range).
-export function suggestGate(roomRms, voiceRms, floor = 0.008) {
+export function suggestGate(roomRms, voiceRms, floor = GATE_FLOOR) {
   const max = 0.15;
   const room = Number.isFinite(roomRms) && roomRms > 0 ? roomRms : 0;
   const voice = Number.isFinite(voiceRms) && voiceRms > 0 ? voiceRms : 0;
@@ -129,7 +164,9 @@ export function suggestGate(roomRms, voiceRms, floor = 0.008) {
   if (voice && voice < room * 1.8) return { gate: null, gapDb, ok: false, reason: 'too-loud' };
   const target = voice ? Math.min(room * 1.45, Math.sqrt(room * voice)) : room * 1.45;
   if (!voice && target > max) return { gate: null, gapDb: null, ok: false, reason: 'too-loud' };
-  return { gate: round(target), gapDb, ok: true, reason: target > floor ? 'bleed' : 'quiet' };
+  // tight: it works, but the softest singing falls under the gate (tests/real-room.mjs: TV 12 dB under him
+  // -> 11% fewer points, 18 dB under -> 3%)
+  return { gate: round(target), gapDb, ok: true, reason: target > floor ? 'bleed' : 'quiet', tight: target > floor && gapDb != null && gapDb < 11 };
 }
 export class Scorer {
   constructor(chart, opts = {}) {
