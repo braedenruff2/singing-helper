@@ -110,6 +110,11 @@ test('tv-backup', async ({ url, newPage, check, sleep }) => {
     await wrong('photo.json', 'ÿØÿà', /not a backup/);
     await wrong('newer.json', '{"app":"singing-helper-tv","format":2,"progress":{}}', /newer version/);
 
+    // ---- overwriting an existing chart replaces it cleanly
+    const twoV2 = chart('Two', 're');
+    const up2 = await get(`upload?name=Two.txt&${q}`, { method: 'PUT', body: twoV2 });
+    check('re-uploading an existing chart replaces it cleanly', up2.s === 200 && fs.readFileSync(path.join(songs, 'Two.txt'), 'utf8') === twoV2, up2.t);
+
     // ---- wrong codes lock the server for a while, the backup too
     for (let i = 0; i < 5; i++) await get('files?code=9999');
     const locked = await get('progress?' + q);
