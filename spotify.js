@@ -137,9 +137,12 @@ export async function nowPlaying(retried = false) {
     throw e;
   }
   if (!r.ok) throw new Error('Spotify ' + r.status);
-  const j = await r.json();
+  let j;
+  try { j = await r.json(); } catch (_) {
+    throw Object.assign(new Error('Spotify returned an unreadable answer; trying again…'), { temporary: true });
+  }
   if (gen !== authGen) throw loggedOutError();
-  if (!j || !j.item || (j.item.type && j.item.type !== 'track')) return null; // a podcast episode has no lyrics or notes
+  if (!j || !j.item || (j.item.type && j.item.type !== 'track') || !Number.isFinite(j.progress_ms)) return null; // a podcast episode or missing position has no usable timeline
   const artists = Array.isArray(j.item.artists) ? j.item.artists : [];
   return {
     // local files have no id (null): use their uri, so two local songs aren't "the same song"
@@ -149,7 +152,7 @@ export async function nowPlaying(retried = false) {
     firstArtist: artists[0] && artists[0].name,
     album: j.item.album && j.item.album.name,
     art: j.item.album && j.item.album.images && j.item.album.images[0] && j.item.album.images[0].url,
-    durationMs: j.item.duration_ms,
+    durationMs: Number.isFinite(j.item.duration_ms) ? j.item.duration_ms : 0,
     isPlaying: j.is_playing,
     progressMs: j.progress_ms,
     at: (t0 + t1) / 2,

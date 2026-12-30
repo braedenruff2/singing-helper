@@ -59,4 +59,13 @@ test('bad-storage', async ({ url, newPage, check }) => {
   check('summary opens with damaged history', await p.evaluate(() => document.getElementById('summary').open));
   await p.click('#summary button');
 
+  // corrupt prefs (null object, unknown select option, non-numeric gate) must keep safe defaults
+  await p.evaluate(() => localStorage.setItem('prefs', 'null'));
+  await p.reload();
+  const np = await p.evaluate(() => ({ gateV: document.getElementById('gate-v').textContent, gate: document.getElementById('gate').value, drone: document.getElementById('drone-note').value, ahead: document.getElementById('ahead-s').value }));
+  check('prefs="null" leaves defaults intact', np.gateV === '0.008' && np.drone === '57' && np.ahead === '2', JSON.stringify(np));
+  await p.evaluate(() => localStorage.setItem('prefs', JSON.stringify({ gate: 'bad', 'drone-note': '999', 'ahead-s': '99' })));
+  await p.reload();
+  const bp = await p.evaluate(() => ({ gateV: document.getElementById('gate-v').textContent, gate: document.getElementById('gate').value, drone: document.getElementById('drone-note').value, ahead: document.getElementById('ahead-s').value }));
+  check('invalid saved select/range prefs keep defaults instead of blanking to 0 or midpoint', bp.gateV === '0.008' && bp.gate === '0.008' && bp.drone === '57' && bp.ahead === '2', JSON.stringify(bp));
 }, { mic: 'sing.wav', ignore: /pitch-worklet|ERR_FAILED|AbortError|Unable to load a worklet/ });

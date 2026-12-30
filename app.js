@@ -1260,7 +1260,7 @@ async function pollSpotify() {
     }
     // the same song from the start again (repeat-one, "previous"): a run of its own, not mixed into the first one's score
     const was = state.lastAt;
-    const again = !changed && !state.exerciseMode && !state.loop && was && was.id === np.id && np.progressMs < 5000 && was.ms > np.progressMs + 15000
+    const again = !changed && !state.exerciseMode && !state.loop && was && was.id === np.id && Number.isFinite(np.progressMs) && Number.isFinite(was.ms) && np.progressMs < 5000 && was.ms > np.progressMs + 15000
       && !(state.seekGuard && np.at < state.seekGuard.until);
     state.lastAt = { id: np.id, ms: np.progressMs };
     state.track = np;
@@ -1280,6 +1280,12 @@ function onSpotifyLoggedOut(e) { // spotify.js logged out: stop polling, show Co
   $('sp-status').textContent = e.message;
   clearInterval(pollTimer); pollTimer = 0;
   if (state.loop) { state.loop = null; $('loop').textContent = 'Loop line'; }
+  if (state.track && state.track.isPlaying) {
+    const now = performance.now();
+    state.track.progressMs += now - state.track.at;
+    state.track.isPlaying = false;
+    state.track.at = now;
+  }
   $('sp-setup').hidden = false; $('sp-on').hidden = true; $('clock-row').hidden = false;
 }
 
@@ -1899,10 +1905,18 @@ function savePrefs() {
 }
 try {
   const p = JSON.parse(localStorage.getItem('prefs') || '{}');
-  for (const id of PREF_IDS) {
-    if (!(id in p)) continue;
-    const el = $(id);
-    if (el.type === 'checkbox') el.checked = !!p[id]; else el.value = p[id];
+  if (p && typeof p === 'object') {
+    for (const id of PREF_IDS) {
+      if (!(id in p)) continue;
+      const el = $(id);
+      if (el.type === 'checkbox') el.checked = !!p[id];
+      else if (el.tagName === 'SELECT') {
+        const v = String(p[id]);
+        if ([...el.options].some((o) => o.value === v)) el.value = v;
+      } else if (el.type === 'range') {
+        if (p[id] != null && p[id] !== '' && Number.isFinite(+p[id])) el.value = String(+p[id]);
+      } else el.value = p[id];
+    }
   }
   foldOn = $('fold').checked;
   if ($('gate-v')) put('gate-v', (+$('gate').value).toFixed(3));
@@ -2046,9 +2060,10 @@ function tvPanel() {
   window.SHTVFound = (list) => {
     clearTimeout(findTimer);
     $('tv-find').disabled = false;
-    if (!Array.isArray(list) || !list.length) { st.textContent = 'No TV answered. Is Singing Helper TV open, on the same Wi-Fi? You can type its address.'; return; }
-    tvLink.ip = list[0].ip; tvLink.ack = 0; tvLink.since = Date.now(); ip.value = tvLink.ip; try { localStorage.setItem('tv_ip', tvLink.ip); } catch (_) { /* fine */ }
-    st.textContent = 'Found ' + list[0].name + ' (' + list[0].ip + ').' + (list.length > 1 ? ' ' + (list.length - 1) + ' more answered; type another address to use it.' : '');
+    const valid = Array.isArray(list) ? list.filter((x) => x && ok(x.ip)) : [];
+    if (!valid.length) { st.textContent = 'No TV answered. Is Singing Helper TV open, on the same Wi-Fi? You can type its address.'; return; }
+    tvLink.ip = tvAddr(valid[0].ip); tvLink.ack = 0; tvLink.since = Date.now(); ip.value = tvLink.ip; try { localStorage.setItem('tv_ip', tvLink.ip); } catch (_) { /* fine */ }
+    st.textContent = 'Found ' + valid[0].name + ' (' + tvLink.ip + ').' + (valid.length > 1 ? ' ' + (valid.length - 1) + ' more answered; type another address to use it.' : '');
   };
   setInterval(() => { if (tvLink.on) show(); }, 2000);
   show();
@@ -2105,8 +2120,8 @@ if (NATIVE) {
 } else if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 $('ruri').textContent = location.origin + location.pathname;
 $('cid').value = sp.getClientId();
-$('sp-login').onclick = () => { sp.setClientId($('cid').value); sp.login().catch((e) => alert(e.message)); };
-$('sp-logout').onclick = () => { sp.logout(); location.reload(); };
+$('sp-login').onclick = () => { try { sp.setClientId($('cid').value); sp.login().catch((e) => alert(e.message)); } catch (e) { alert(e.message); } };
+$('sp-logout').onclick = () => { keepRun(); sp.logout(); location.reload(); };
 const savedOffset = localStorage.getItem('offset');
 if (savedOffset && Number.isFinite(+savedOffset)) { $('offset').value = savedOffset; state.offset = +savedOffset; $('offset-v').textContent = savedOffset; }
 
