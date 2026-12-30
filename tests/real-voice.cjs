@@ -5,7 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const DIR = process.env.VOCADITO || '/home/claude/data';
-if (!fs.existsSync(path.join(DIR, 'Annotations', 'F0'))) { console.log('real-voice: skipped (no Vocadito data at ' + DIR + ')'); process.exit(0); }
+const HAVE = fs.existsSync(path.join(DIR, 'Annotations', 'F0'));
+if (!HAVE && require.main === module) { console.log('real-voice: skipped (no Vocadito data at ' + DIR + ')'); process.exit(0); }
 
 function loadProcessor(sampleRate) {
   const src = fs.readFileSync(path.join(__dirname, '..', 'pitch-worklet.js'), 'utf8');
@@ -38,51 +39,65 @@ function readF0(file) {
   return fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).map((l) => l.split(',').map(Number));
 }
 
-const opts = JSON.parse(process.argv[2] || "{}");
 const OFFSET = +(process.env.RV_OFFSET || 0.01);
 const MINCONF = +(process.env.RV_MINCONF || 0); // experiment: treat less confident readings as "no pitch"
-const files = fs.readdirSync(path.join(DIR, 'Audio')).filter((f) => /^vocadito_\d+\.wav$/.test(f))
-  .sort((a, b) => parseInt(a.match(/\d+/)[0]) - parseInt(b.match(/\d+/)[0]));
-let T = { voiced: 0, good: 0, octave: 0, up: 0, missed: 0, unvoiced: 0, falseAlarm: 0, farSilence: 0, farAlarm: 0 };
-const worst = [];
-for (const f of files) {
-  const id = f.match(/\d+/)[0];
-  const { sr, x } = readWav(path.join(DIR, 'Audio', f));
-  const truth = readF0(path.join(DIR, 'Annotations', 'F0', 'vocadito_' + id + '_f0.csv'));
-  const hop = truth[1][0] - truth[0][0];
-  const { make, out, env } = loadProcessor(sr);
-  const p = make(opts);
-  for (let i = 0; i + 128 <= x.length; i += 128) { env.currentTime = (i + 128) / sr; p.process([[x.subarray(i, i + 128)]]); }
-  const t = { voiced: 0, good: 0, octave: 0, up: 0, missed: 0, unvoiced: 0, falseAlarm: 0, farSilence: 0, farAlarm: 0 };
-  // frames more than FAR s from any sung label: real breaths/silence, not the fuzzy edges of a note's label
-  const FAR = 0.12, farK = Math.round(FAR / hop), far = new Uint8Array(truth.length);
-  for (let i = 0, last = -1e9; i < truth.length; i++) { if (truth[i][1] > 0) last = i; far[i] = i - last > farK ? 1 : 0; }
-  for (let i = truth.length - 1, next = 1e9; i >= 0; i--) { if (truth[i][1] > 0) next = i; if (next - i <= farK) far[i] = 0; }
-  for (const m0 of out) {
-    const m = MINCONF && m0.f && m0.conf < MINCONF ? { t: m0.t, f: 0 } : m0;
-    // the detector's estimate describes the window ending at m.t; compare with the label ~half a window earlier
-    const k = Math.round((m.t - OFFSET) / hop);
-    if (k < 2 || k >= truth.length - 2) continue;
-    const f0 = truth[k][1], near = [truth[k - 2][1], truth[k + 2][1]];
-    if (f0 > 0 && near.every((v) => v > 0)) {
-      t.voiced++;
-      if (!m.f) t.missed++;
-      else {
-        const c = Math.abs(1200 * Math.log2(m.f / f0));
-        if (c < 50) t.good++; else if (Math.abs(c - 1200) < 100 || Math.abs(c - 1902) < 100) { t.octave++; if (m.f > f0) t.up++; }
-      }
-    } else if (f0 === 0 && near.every((v) => v === 0)) {
-      t.unvoiced++;
-      if (m.f) t.falseAlarm++;
-      if (far[k]) { t.farSilence++; if (m.f) t.farAlarm++; }
+/* Every singer through the detector -> { T: totals, worst: per singer }. `change(x, sr, id, sung)` may alter the recording
+   first (tests/real-chain.cjs: hum, hiss, ...); sung[i] = 1 where the label at sample i says somebody sings. */
+function measure(opts, change) {
+  const files = fs.readdirSync(path.join(DIR, 'Audio')).filter((f) => /^vocadito_\d+\.wav$/.test(f))
+    .sort((a, b) => parseInt(a.match(/\d+/)[0]) - parseInt(b.match(/\d+/)[0]));
+  let T = { voiced: 0, good: 0, octave: 0, up: 0, missed: 0, unvoiced: 0, falseAlarm: 0, farSilence: 0, farAlarm: 0 };
+  const worst = [];
+  for (const f of files) {
+    const id = f.match(/\d+/)[0];
+    let { sr, x } = readWav(path.join(DIR, 'Audio', f));
+    const truth = readF0(path.join(DIR, 'Annotations', 'F0', 'vocadito_' + id + '_f0.csv'));
+    const hop = truth[1][0] - truth[0][0];
+    if (change) {
+      const sung = new Uint8Array(x.length);
+      for (let i = 0; i < x.length; i++) { const l = truth[Math.min(truth.length - 1, Math.round(i / sr / hop))]; sung[i] = l[1] > 0 ? 1 : 0; }
+      x = change(x, sr, +id, sung);
     }
+    const { make, out, env } = loadProcessor(sr);
+    const p = make(opts);
+    for (let i = 0; i + 128 <= x.length; i += 128) { env.currentTime = (i + 128) / sr; p.process([[x.subarray(i, i + 128)]]); }
+    const t = { voiced: 0, good: 0, octave: 0, up: 0, missed: 0, unvoiced: 0, falseAlarm: 0, farSilence: 0, farAlarm: 0 };
+    // frames more than FAR s from any sung label: real breaths/silence, not the fuzzy edges of a note's label
+    const FAR = 0.12, farK = Math.round(FAR / hop), far = new Uint8Array(truth.length);
+    for (let i = 0, last = -1e9; i < truth.length; i++) { if (truth[i][1] > 0) last = i; far[i] = i - last > farK ? 1 : 0; }
+    for (let i = truth.length - 1, next = 1e9; i >= 0; i--) { if (truth[i][1] > 0) next = i; if (next - i <= farK) far[i] = 0; }
+    for (const m0 of out) {
+      const m = MINCONF && m0.f && m0.conf < MINCONF ? { t: m0.t, f: 0 } : m0;
+      // the detector's estimate describes the window ending at m.t; compare with the label ~half a window earlier
+      const k = Math.round((m.t - OFFSET) / hop);
+      if (k < 2 || k >= truth.length - 2) continue;
+      const f0 = truth[k][1], near = [truth[k - 2][1], truth[k + 2][1]];
+      if (f0 > 0 && near.every((v) => v > 0)) {
+        t.voiced++;
+        if (!m.f) t.missed++;
+        else {
+          const c = Math.abs(1200 * Math.log2(m.f / f0));
+          if (c < 50) t.good++; else if (Math.abs(c - 1200) < 100 || Math.abs(c - 1902) < 100) { t.octave++; if (m.f > f0) t.up++; }
+        }
+      } else if (f0 === 0 && near.every((v) => v === 0)) {
+        t.unvoiced++;
+        if (m.f) t.falseAlarm++;
+        if (far[k]) { t.farSilence++; if (m.f) t.farAlarm++; }
+      }
+    }
+    for (const k in T) T[k] += t[k];
+    worst.push({ id, acc: t.good / Math.max(1, t.voiced - t.missed), miss: t.missed / Math.max(1, t.voiced), oct: t.octave / Math.max(1, t.voiced) });
   }
-  for (const k in T) T[k] += t[k];
-  worst.push({ id, acc: t.good / Math.max(1, t.voiced - t.missed), miss: t.missed / Math.max(1, t.voiced), oct: t.octave / Math.max(1, t.voiced) });
+  return { T, worst, tracks: files.length };
 }
+module.exports = { measure, HAVE };
+if (require.main !== module) return; // (CommonJS: tests/real-chain.cjs only wants measure())
+
+const opts = JSON.parse(process.argv[2] || '{}');
+const { T, worst, tracks } = measure(opts);
 const pct = (a, b) => (100 * a / Math.max(1, b)).toFixed(1) + '%';
 const sung = T.voiced - T.missed;
-console.log(`tracks ${files.length}  voiced frames ${T.voiced}`);
+console.log(`tracks ${tracks}  voiced frames ${T.voiced}`);
 console.log(`  right note (within 50 cents) when it shows a pitch: ${pct(T.good, sung)}`);
 console.log(`  octave/fifth errors: ${pct(T.octave, sung)} (${pct(T.up, T.octave)} of them too high)`);
 console.log(`  singing shown as "no pitch": ${pct(T.missed, T.voiced)}`);

@@ -15,6 +15,7 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
     sp.calls++;
     if (sp.mode === 'gap') return r.fulfill({ status: 204, body: '' });
     if (sp.mode === 'episode') return r.fulfill({ json: { is_playing: true, progress_ms: 5000, item: { type: 'episode', id: 'ep1', name: 'Episode 1', show: { name: 'Pod' } } } });
+    if (sp.mode === 'noartists') return r.fulfill({ json: { is_playing: true, progress_ms: 2000, item: { type: 'track', id: 'trkNoArt', name: 'No Artists Track', duration_ms: 120000 } } });
     if (sp.mode === '401once') { sp.mode = 'play'; return r.fulfill({ status: 401, json: { error: { status: 401 } } }); }
     if (sp.mode === '429') { sp.after429++; return r.fulfill({ status: 429, headers: { 'Retry-After': '4' }, json: {} }); }
     // right after a seek, report the position from before it for a while (Spotify's lag)
@@ -132,6 +133,9 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   sp.mode = 'episode';
   await p.waitForFunction(() => !window.__state.track, null, { timeout: 5000 });
   check('podcast episode shows Nothing playing without crashing', /Nothing playing/.test(await p.textContent('#np')));
+  sp.mode = 'noartists'; // a song without an artists list is still a song
+  await p.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkNoArt', null, { timeout: 5000 });
+  check('a track without artists is shown by its name', (await p.evaluate(() => window.__state.track.artist)) === '' && /No Artists Track/.test(await p.textContent('#np')));
   sp.mode = 'play';
   await p.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkB', null, { timeout: 5000 });
 

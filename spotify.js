@@ -123,13 +123,14 @@ export async function nowPlaying(retried = false) {
   }
   if (!r.ok) throw new Error('Spotify ' + r.status);
   const j = await r.json();
-  if (!j || !j.item || !Array.isArray(j.item.artists)) return null;
+  if (!j || !j.item || (j.item.type && j.item.type !== 'track')) return null; // a podcast episode has no lyrics or notes
+  const artists = Array.isArray(j.item.artists) ? j.item.artists : [];
   return {
     // local files have no id (null): use their uri, so two local songs aren't "the same song"
-    id: j.item.id || j.item.uri || ('local:' + j.item.name + '|' + j.item.artists.map((a) => a.name).join(', ')),
+    id: j.item.id || j.item.uri || ('local:' + j.item.name + '|' + artists.map((a) => a.name).join(', ')),
     name: j.item.name,
-    artist: j.item.artists.map((a) => a.name).join(', '),
-    firstArtist: j.item.artists[0] && j.item.artists[0].name,
+    artist: artists.map((a) => a.name).join(', '),
+    firstArtist: artists[0] && artists[0].name,
     album: j.item.album && j.item.album.name,
     art: j.item.album && j.item.album.images && j.item.album.images[0] && j.item.album.images[0].url,
     durationMs: j.item.duration_ms,
