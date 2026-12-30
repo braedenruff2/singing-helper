@@ -34,6 +34,7 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
     sp.tokens++;
     if (sp.tokenMode === 'revoked') return r.fulfill({ status: 400, json: { error: 'invalid_grant', error_description: 'Refresh token revoked' } });
     if (sp.omitExpires) { sp.omitExpires = false; return r.fulfill({ json: { access_token: 'a3' } }); }
+    if (sp.noAccessToken) { sp.noAccessToken = false; return r.fulfill({ json: { expires_in: 3600 } }); }
     r.fulfill({ json: { access_token: 'a2', expires_in: 3600 } });
   });
   // LRCLIB: Song A's lyrics arrive slowly, Song B's at once
@@ -149,6 +150,13 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   const expVal = Number(await p.evaluate(() => localStorage.getItem('sp_expires')));
   check('seek 401 refreshes token and retries once', sp.tokens === tokBeforeSeek + 1 && sp.seeks.length === 1 && sp.seeks[0] === 4500, `tokens +${sp.tokens - tokBeforeSeek}, seeks ${JSON.stringify(sp.seeks)}`);
   check('missing expires_in falls back to a valid future expiry (not NaN)', Number.isFinite(expVal) && expVal > Date.now() + 3000e3, String(expVal));
+  sp.noAccessToken = true;
+  const badTokErr = await p.evaluate(async () => {
+    localStorage.setItem('sp_expires', '0');
+    const m = await import('/spotify.js');
+    try { await m.nowPlaying(); return ''; } catch (e) { return e.message; }
+  });
+  check('200 token response without access_token rejects without storing "undefined"', /no access token/i.test(badTokErr) && await p.evaluate(() => localStorage.getItem('sp_access') !== 'undefined'), badTokErr);
 
   // 8. the refresh token was revoked: log out with a clear message instead of asking Spotify every 1.5 s forever
   sp.tokenMode = 'revoked'; sp.tokens = 0;

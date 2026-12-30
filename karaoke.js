@@ -124,7 +124,7 @@ export function hzToMidi(hz) { return 69 + 12 * Math.log2(hz / 440); }
 // the TV don't use this.
 export class Readout {
   constructor() { this.reset(); }
-  reset() { this.last = null; this.seen = 0; this.since = null; }
+  reset() { this.last = null; this.seen = 0; this.since = null; this.cand = null; }
   next(p, t) {
     const l = this.last;
     if (l && t < this.seen) { this.reset(); return this.next(p, t); } // another audio clock (the mic was restarted)
@@ -135,10 +135,10 @@ export class Readout {
     }
     const d = l ? Math.abs(p.midi - l.midi) : 0;
     if (l && [12, 19, 24].some((k) => Math.abs(d - k) < 0.8)) {
-      if (this.since == null) this.since = t;
+      if (this.since == null || this.cand == null || Math.abs(p.midi - this.cand) >= 0.8) { this.since = t; this.cand = p.midi; }
       if (t - this.since < 30) { this.seen = t; return l; }
     }
-    this.since = null; this.last = p; this.seen = t;
+    this.since = null; this.cand = null; this.last = p; this.seen = t;
     return p;
   }
 }

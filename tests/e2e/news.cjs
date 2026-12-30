@@ -35,4 +35,18 @@ test('news', async ({ url, newPage, check, shot, sleep }) => {
     check(`${name}: still there in the settings`, (await p.$$eval('#news-body li', (l) => l.length)) >= n);
     await p.close();
   }
+  const s = await newPage({ viewport: { width: 1280, height: 800 } });
+  await s.goto(url);
+  await s.evaluate(() => { localStorage.clear(); localStorage.setItem('prefs', '{}'); });
+  await s.reload();
+  await s.click('#stage');
+  await s.click('#news-open');
+  await s.keyboard.press('Escape');
+  check('Escape closes What’s new without leaving Stage view', await s.evaluate(() => !document.getElementById('news').open && document.body.classList.contains('stage')));
+  await s.click('#stage');
+  await s.click('#news-again');
+  await s.evaluate(() => document.body.classList.add('stage'));
+  await s.evaluate(() => { const b = [...document.querySelectorAll('#news-body button')].find((x) => x.textContent === 'Find my range'); b.click(); });
+  check('What’s new Find my range exits Stage view so status is visible', await s.evaluate(() => !document.body.classList.contains('stage') && /Start the mic/.test(document.getElementById('range-status').textContent)));
+  await s.close();
 }, { mic: 'sing.wav' });
