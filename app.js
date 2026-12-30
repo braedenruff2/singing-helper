@@ -1388,7 +1388,11 @@ function useChart(text, label, forTrack, byItself = false) {
       const id = (state.track || tr || {}).id;
       let kept = true;
       if (id) try { localStorage.setItem('chart_' + id, text); localStorage.removeItem('part_' + id); } catch (_) { kept = false; }
-      else { if (sp.isLoggedIn()) state.pendingChart = text; if (state.preExercise) Object.assign(state.preExercise, { chart, key: 0 }); }
+      else {
+        if (sp.isLoggedIn()) state.pendingChart = text;
+        if (state.preExercise) Object.assign(state.preExercise, { chart, key: 0, offset: 0 });
+        else if (!state.exerciseMode) { state.chart = chart; setKey(0); setOffset(0); }
+      }
       $('us-status').textContent = kept ? `Made “${chart.title || label}”: it’s there when the practice ends.` : `Made “${chart.title || label}”, but couldn’t save it: browser storage is full.`;
       return;
     }
@@ -1436,7 +1440,7 @@ async function startExercise(file, made = null) { // made: a chart's text made b
   showParts();
   setKey(exerciseKeyFor(chart), true);
   // it was made to fit his range already: key 0, and Key +/- still counts from the shift he has saved
-  if (made && myRange) { state.exFit = -Math.max(-12, Math.min(12, num(localStorage.getItem('key_ex_adj')))); setKey(0, true); }
+  if (made && myRange) { let adj = 0; try { adj = num(localStorage.getItem('key_ex_adj')); } catch (_) { /* ignore */ } state.exFit = -Math.max(-12, Math.min(12, adj)); setKey(0, true); }
   state.loop = null; $('loop').textContent = 'Loop line'; state.ref.hist = [];
   state.manualClock = performance.now() - (chart.notes[0].t - 2000); // first note 2 s from now
   state.exHiddenAt = document.hidden ? performance.now() : null;
@@ -1579,7 +1583,7 @@ $('exercise').onchange = (e) => {
 // The steps start one after another by themselves, each on the exercise list's own machinery; a banner over the notes says
 // which one it is and what's next. A day counts once more than half of it was sung.
 const REST_MS = 3000; // between two steps (each then starts 2 s before its first note)
-function dailyDays() { return practice.readDays(localStorage.getItem('daily')); }
+function dailyDays() { try { return practice.readDays(localStorage.getItem('daily')); } catch (_) { return []; } }
 let dailySwap = -1e9; // when the buttons last changed places
 function dailyButtons() {
   const on = !!daily;
@@ -1598,7 +1602,7 @@ function dailyStep() {
   dailyBar(`${d.i + 1} of ${d.steps.length}: ${s.name} · ${s.tip}`);
   $('exercise').value = s.file;
   startExercise(s.file, s.text).then(() => {
-    if (daily !== d || d.i !== i || d.restUntil != null || !state.chart) return; // stopped or skipped while it loaded
+    if (daily !== d || d.i !== i || d.restUntil != null || d.noMic || !state.node || !state.chart) return; // stopped, skipped or mic lost while it loaded
     const l = state.chart.notes[state.chart.notes.length - 1];
     d.end = l.t + l.dur + 700; // a moment for the last note
   }).catch((err) => {
@@ -1614,7 +1618,10 @@ function dailyNext(skipped) {
   d.i++; d.end = null;
   if (d.i >= d.steps.length) { dailyDone(); return; }
   const s = d.steps[d.i];
-  if (skipped) { dailyStep(); return; }
+  if (skipped) {
+    if (d.noMic || !state.node) { d.noMic = true; d.restUntil = null; dailyBar(`Skipped. The mic stopped: tap Start mic to carry on with ${s.name}.`); return; }
+    dailyStep(); return;
+  }
   d.restUntil = performance.now() + REST_MS;
   dailyBar((r.tot >= practice.MIN_NOTES ? `${Math.round(r.pct * 100)}% on pitch. ` : '') + `Next: ${s.name}`);
 }
@@ -1683,17 +1690,22 @@ dailyButtons();
 // ---------------------------------------------------------------- what's new (news.js)
 // After an update a small bar over the empty notes says there's something new; it never covers a song or exercise, and is
 // gone for good once he has looked or closed it. "What's new" at the bottom of the settings shows the list any time.
-let news = unseen(localStorage);
+let news = unseen(localStorage), newsTimer = 0;
 if (!news.length) markSeen(localStorage);
 function newsBar() { $('news-bar').hidden = !news.length || !!state.chart || !!daily; }
-function newsSeen() { news = []; markSeen(localStorage); newsBar(); }
+function newsSeen() { news = []; clearInterval(newsTimer); newsTimer = 0; markSeen(localStorage); newsBar(); }
 function showNews(list) {
   const ul = document.createElement('ul');
   for (const n of list) {
     const li = document.createElement('li'); li.textContent = n.text;
     if (n.btn) {
       const b = document.createElement('button'); b.type = 'button'; b.textContent = n.label;
-      b.onclick = () => { $('news').close(); $(n.btn).scrollIntoView({ block: 'center' }); $(n.btn).click(); }; // (what it says is next to it)
+      b.onclick = () => {
+        $('news').close();
+        const t = $(n.btn);
+        if (document.body.classList.contains('stage') && t.closest('aside')) { toggleStage(false); resize(); }
+        t.scrollIntoView({ block: 'center' }); t.click(); // (what it says is next to it)
+      };
       li.append(b);
     }
     ul.append(li);
@@ -1705,7 +1717,7 @@ $('news-open').onclick = () => { showNews(news); newsSeen(); };
 $('news-later').onclick = newsSeen;
 $('news-again').onclick = () => { showNews(NEWS); newsSeen(); };
 newsBar();
-setInterval(() => { if (news.length) newsBar(); }, 300);
+if (news.length) newsTimer = setInterval(newsBar, 300);
 
 $('usfile').onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return;
@@ -1755,10 +1767,10 @@ $('stage').onclick = () => { toggleStage(); resize(); };
 addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') e.target.blur(); });
 // keyboard shortcuts (ignored while typing)
 addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === 's') { toggleStage(); resize(); }
-  else if (k === 'escape' && document.body.classList.contains('stage') && !$('summary').open) { toggleStage(false); resize(); }
+  else if (k === 'escape' && document.body.classList.contains('stage') && !$('summary').open && !$('setup').open && !$('news').open) { toggleStage(false); resize(); }
   else if (k === 'l') { if (!daily) toggleLoop(); }
   else if (k === 'y') showSummary();
   else if (k === 'd') toggleDrone();

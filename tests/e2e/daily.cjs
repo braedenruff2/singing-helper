@@ -85,10 +85,17 @@ test('daily', async ({ url, newPage, check, shot, sleep }) => {
   await p.click('#start');
   await nthStep(1);
   check('mic back: the same step from its start', true, await bar());
+  // Skip while mic is stopped: keep the mic-stopped banner and carry on at the next step once the mic returns
+  await p.evaluate(() => { window.__state.micStream.getAudioTracks()[0].onended(); });
+  await sleep(300);
+  await p.click('#daily-skip'); await sleep(300);
+  check('Skip while mic is off keeps the mic-stopped banner and names the next step', /Skipped\. The mic stopped: tap Start mic to carry on with Range slide/.test(await bar()), await bar());
+  await p.click('#start');
+  await nthStep(2);
+  check('mic back: carries on with the next step after Skip', true, await bar());
   // Skip while a slow step is still loading: its late answer must not end the next step
   let slow = null;
   await p.route('**/examples/arpeggios.txt', async (r) => { await new Promise((ok) => { slow = ok; }); await r.continue(); });
-  await p.click('#daily-skip'); await nthStep(2);
   await p.evaluate(() => { window.__state.manualClock -= 60000; }); // the slide is long over
   await p.waitForFunction(() => /^3 of 6/.test(document.getElementById('daily-bar').textContent), null, { timeout: 8000 });
   await sleep(300); await p.click('#daily-skip');

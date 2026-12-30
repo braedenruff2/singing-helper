@@ -59,6 +59,7 @@ async function tokenRequest(params) {
     }
     throw new Error(j.error_description || j.error || 'token error');
   }
+  if (!j || typeof j.access_token !== 'string' || !j.access_token) throw new Error('Spotify returned no access token');
   LS.setItem('sp_access', j.access_token);
   const ttl = Number(j.expires_in);
   LS.setItem('sp_expires', String(Date.now() + Math.max(0, (Number.isFinite(ttl) && ttl > 0 ? ttl : 3600) - 60) * 1000));

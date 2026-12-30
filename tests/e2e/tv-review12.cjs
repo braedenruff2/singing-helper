@@ -14,7 +14,9 @@ const path = require('path');
 const { FIXTURES } = require('./lib.cjs');
 test('tv-review12', async ({ newPage, url, check, sleep }) => {
   const p = await newPage({ viewport: { width: 960, height: 540 } });
-  await p.route('**/songs/index.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ txt: 'songs/duet.txt' }, { txt: 'songs/audio.txt' }]) }));
+  let list = [{ txt: 'songs/duet.txt' }, { txt: 'songs/audio.txt' }];
+  await p.route('**/songs/index.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(list) }));
+  await p.route('**/songs/added.txt', (r) => r.fulfill({ contentType: 'text/plain', body: DUET.replace('Late duet', 'Just added') }));
   await p.route('**/songs/duet.txt', (r) => r.fulfill({ contentType: 'text/plain', body: DUET }));
   await p.route('**/songs/audio.txt', (r) => r.fulfill({ contentType: 'text/plain', body: WITH_AUDIO }));
   await p.route('**/songs/tones.wav', (r) => r.fulfill({ contentType: 'audio/wav', body: fs.readFileSync(path.join(FIXTURES, 'tones.wav')) }));
@@ -92,4 +94,20 @@ test('tv-review12', async ({ newPage, url, check, sleep }) => {
   await p.waitForFunction(() => window.__melody != null, null, { timeout: 6000 }).catch(() => {});
   check('melody on again: the tone is back', await p.evaluate(() => window.__melody != null));
   await p.keyboard.press('Escape');
+  await p.focus('#songs button[data-i="1"]');
+  await p.evaluate(() => window.SHTV.songsChanged());
+  await sleep(250);
+  check('songsChanged reload preserves focus on the selected song', await p.evaluate(() => document.activeElement && document.activeElement.dataset.i === '1'), await p.evaluate(() => document.activeElement && document.activeElement.dataset.i));
+  // a song added above it: the highlight stays on the song, not on its old place in the list
+  const lit = () => p.evaluate(() => (document.activeElement.querySelector && document.activeElement.querySelector('.t') || {}).textContent);
+  list = [{ txt: 'songs/added.txt' }, ...list];
+  await p.evaluate(() => window.SHTV.songsChanged());
+  await p.waitForFunction(() => /Just added/.test(document.querySelector('#songs').textContent));
+  await sleep(150);
+  check('a song added above the selected one: the same song stays selected', (await lit()) === 'With audio', await lit());
+  list = list.filter((x) => x.txt !== 'songs/audio.txt');
+  await p.evaluate(() => window.SHTV.songsChanged());
+  await p.waitForFunction(() => !/With audio/.test(document.querySelector('#songs').textContent));
+  await sleep(150);
+  check('the selected song removed: another one is selected, the remote still works', !!(await lit()), await lit());
 });
