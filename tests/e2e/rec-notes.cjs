@@ -63,4 +63,28 @@ test('rec-notes', async ({ url, newPage, check, sleep }) => {
   await p.click('#capture'); // "Stop song pitch"
   const st3 = await p.textContent('#rec-status');
   check('stopped at once: too little heard, nothing saved', /Too little singing heard in “Next Song”/.test(st3) && !(await p.evaluate(() => localStorage.getItem('chart_trkS'))), st3);
+
+  // if Spotify stops while the browser tab picker is open, Make notes must not start recording an undefined track
+  const race = await p.evaluate(async () => {
+    const orig = navigator.mediaDevices.getDisplayMedia;
+    const ac = new AudioContext(), dest = ac.createMediaStreamDestination();
+    const o = ac.createOscillator(); o.frequency.value = 330; o.connect(dest); o.start();
+    const savedTrack = window.__state.track;
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      window.__state.track = null;
+      return dest.stream;
+    };
+    document.getElementById('rec-notes').click();
+    await new Promise((r) => setTimeout(r, 200));
+    navigator.mediaDevices.getDisplayMedia = orig;
+    const rec = window.__state.rec;
+    const btn = document.getElementById('rec-notes').textContent;
+    const msg = document.getElementById('rec-status').textContent;
+    if (window.__state.refTrack) document.getElementById('capture').click();
+    window.__state.track = savedTrack;
+    await ac.close();
+    return { rec: !!rec, btn, msg };
+  });
+  check('song stops while picking tab: recording does not start with undefined title', !race.rec && /Make notes from this song/.test(race.btn) && !/undefined/.test(race.msg), JSON.stringify(race));
 }, { mic: 'sing.wav' });
+
