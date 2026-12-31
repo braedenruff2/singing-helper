@@ -174,6 +174,11 @@ Charts are read and can be written back exactly (`karaoke.js`: `readUltraStar` /
 tempo changes (`B beat bpm`) are kept and followed. A sung line stays up 1 s after its last word; a song with audio waits Mic
 delay + 0.3 s after its end before the score, so the last note counts.
 
+**Audio files without a chart** (say, karaoke versions he bought, without the original singer) are on the list too, by the file's name
+(`Artist - Title.mp3`): big timed words from an `.lrc` file of the same name beside it, else looked up on LRCLIB by name and length
+(more than 10 s longer or shorter than the known recording: none, they'd be at the wrong time). No bars or score. A chart's own folder
+doesn't list its extra audio (vocals-only, instrumental). Test: e2e `laptop-audio`.
+
 **Sing with Spotify** (button on the song list; or open the karaoke screen from the practice page while Spotify plays): the screen
 follows whatever Spotify plays, on this laptop or another of his devices, from song to song: its timed words (LRCLIB) big, with the
 wipe. When the practice page has a chart for that song (loaded, or made with "Make notes from this song"), also the bars and a score;
@@ -313,11 +318,11 @@ From how the project was built:
 
 ## Changes by the autopilot
 
-- **31 Dec 2026, evening (karaoke: review and Sing with Spotify; tests `mic`, `songs`, `update`, e2e `laptop-first`, `tv-spotify`)**: "Sing with
+- **31 Dec 2026, evening (karaoke: review and Sing with Spotify; tests `mic`, `songs`, `update`, `karaoke`, e2e `laptop-first`, `laptop-audio`, `tv-spotify`)**: "Sing with
   Spotify" (above). Fixed: the Mic button's first press from the default mic chose the same mic again, and never got past two mics with
   the same name; dropped folders were refused, and songs whose chart is always called `notes.txt` would have replaced each other;
   a download cut off half way stopped the start file instead of running last time's copy, and a new version Windows wouldn't let
-  into place (virus scanner) lost that copy; the first song ran on while the browser was still asking for the mic.
+  into place (virus scanner) lost that copy; audio files without a chart weren't on the list; the first song ran on while the browser was still asking for the mic.
 - **31 Dec 2026 (karaoke on a laptop; his request)**: the Fire TV app, its server, the phone's "Karaoke on TV" panel and the UDP link are
   removed (still in git history). Entries below that mention them are history. New: `mic.js`, the songs
   folder in `tools/server.py`, `Start Karaoke on TV.bat`, updates without git. Tests: `mic`, `songs`, `update`, e2e `laptop`; the workflow

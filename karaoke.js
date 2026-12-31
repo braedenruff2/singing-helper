@@ -94,6 +94,15 @@ export function builtinSongs(d = new Date()) {
   const all = season ? [...CAROLS, ...SONGS] : [...SONGS, ...CAROLS];
   return (m === 12 && day >= 27) || (m === 1 && day <= 2) ? [auld, ...all.filter((f) => f !== auld)] : all;
 }
+// A song file without a chart, by its name: "03 - Queen - Somebody to Love (Karaoke Version).mp3" -> its artist and title
+// (no " - " in it: a title only).
+export function songFromFile(file) {
+  let n = String(file).replace(/^.*[\\/]/, '').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/_/g, ' ');
+  n = n.replace(/\s*[([][^)\]]*\b(karaoke|instrumental|official|lyrics?|audio|video|backing track|hq|hd)\b[^)\]]*[)\]]/gi, '').replace(/\s+/g, ' ').trim();
+  n = n.replace(/^\d{1,3}(\s*[.)-]\s*|\s+-\s+)(?=\S)/, '');
+  const i = n.search(/\s[-–—]\s/);
+  return i > 0 ? { artist: n.slice(0, i).trim(), title: n.slice(i + 3).trim() || n } : { artist: '', title: n };
+}
 export const isCarol = (file) => /(^|\/)carol-[^/]*$/.test(file || '');
 export const LEVELS = { easy: 1.5, normal: 0.75, hard: 0.5 };
 export function foldTo(midi, target) { return midi - 12 * Math.round((midi - target) / 12); }

@@ -6,7 +6,7 @@
 Same as `python -m http.server`, plus:
 - POST /api/chart runs make_chart.py on the uploaded audio and returns the UltraStar text.
 - /songs/ is his karaoke songs folder (Music/Singing Helper, or SH_SONGS_DIR): UltraStar .txt files with their audio,
-  in subfolders if he likes. /songs/index.json lists them for tv.html; PUT /api/songs?name=x adds a file
+  in subfolders if he likes; audio without a chart too (words from a .lrc beside it, else looked up by the page). /songs/index.json lists them for tv.html; PUT /api/songs?name=x adds a file
   (&folder=Song pack: in that subfolder);
   POST /api/songs/open opens the folder on this computer. Nothing in it is ever deleted.
 Listens on 127.0.0.1 only.
@@ -46,6 +46,7 @@ LOCK = threading.Lock()  # one separation at a time; they're memory hungry
 
 
 AUDIO = (".mp3", ".m4a", ".ogg", ".opus", ".wav", ".flac", ".webm")
+TEXT = (".txt", ".lrc")
 LOCAL = ("127.0.0.1", "localhost")
 
 
@@ -92,7 +93,8 @@ def find_audio(folder, chart, files, root):
 
 
 def list_songs(top):
-    """[{"txt": "songs/...", "audio": "songs/..."}] for every .txt under the folder, in name order."""
+    """[{"txt": "songs/...", "audio": "songs/..."}] for every .txt under the folder, in name order; then its audio that has no
+    chart ({"audio": ..., "lrc": ...}), but not in a chart's own folder (there it's an instrumental or vocals-only extra)."""
     out = []
     for folder, dirs, files in os.walk(top):
         dirs[:] = sorted((d for d in dirs if not d.startswith(".")), key=same)
@@ -101,10 +103,20 @@ def list_songs(top):
         if len(parts) > 5:
             dirs[:] = []
         url = lambda f: "songs/" + "/".join(urllib.parse.quote(p) for p in parts + [f])  # noqa: E731
-        for f in sorted(files, key=same):
-            if f.lower().endswith(".txt") and not f.startswith("."):
+        files = sorted((f for f in files if not f.startswith(".")), key=same)
+        used = set()
+        for f in files:
+            if f.lower().endswith(".txt"):
                 a = find_audio(folder, f, files, not parts)
+                used.add(a)
                 out.append({"txt": url(f), **({"audio": url(a)} if a else {})})
+        if parts and used:
+            continue
+        lrc = {same(os.path.splitext(f)[0]): f for f in files if f.lower().endswith(".lrc")}
+        for f in files:
+            if f.lower().endswith(AUDIO) and f not in used:
+                words = lrc.get(same(os.path.splitext(f)[0]))
+                out.append({"audio": url(f), **({"lrc": url(words)} if words else {})})
     return out
 
 
@@ -115,7 +127,7 @@ def safe_name(name):
     if re.match(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\.|$)", name):
         name = "_" + name
     stem, ext = os.path.splitext(name)
-    return stem[:120] + ext if stem and ext.lower() in AUDIO + (".txt",) else None
+    return stem[:120] + ext if stem and ext.lower() in AUDIO + TEXT else None
 
 
 def safe_folder(rel):
@@ -194,7 +206,7 @@ class Handler(SimpleHTTPRequestHandler):
         """One file of the songs folder, whole or the part asked for (the browser asks for parts of long audio)."""
         top = os.path.realpath(songs_dir())
         full = os.path.realpath(os.path.join(top, *rel.split("/")))
-        if not full.startswith(top + os.sep) or not full.lower().endswith(AUDIO + (".txt",)) or not os.path.isfile(full):
+        if not full.startswith(top + os.sep) or not full.lower().endswith(AUDIO + TEXT) or not os.path.isfile(full):
             return self.reply(404, {"error": "no such song"})
         size = os.path.getsize(full)
         start, end, part = 0, size - 1, False
@@ -247,7 +259,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not name:
             if given.lower().endswith((".zip", ".rar", ".7z")):
                 return self.refuse(n, 400, "unpack it first (right-click, Extract all), then add the folder")
-            return self.refuse(n, 400, "only UltraStar .txt and audio files (" + " ".join(AUDIO) + ")")
+            return self.refuse(n, 400, "only UltraStar .txt, .lrc and audio files (" + " ".join(AUDIO) + ")")
         if n < 0 or n > MAX_UPLOAD:
             return self.refuse(n, 400, "too big (200 MB at most)")
         top = os.path.join(songs_dir(), *safe_folder(q.get("folder", [""])[0]))

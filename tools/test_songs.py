@@ -88,13 +88,21 @@ try:
     write("Ansi/Niño.mp3", b"x")
     write("Ansi/other.mp3", b"x")
     write(".hidden/x.txt", b"#TITLE:X\n")
-    by = {urllib.parse.unquote(x["txt"]): urllib.parse.unquote(x.get("audio", "-")) for x in index()}
+    by = {urllib.parse.unquote(x["txt"]): urllib.parse.unquote(x.get("audio", "-")) for x in index() if "txt" in x}
     check("subfolders: the only audio beside a chart is its audio", by.get("songs/Queen - Song/notes.txt") == "songs/Queen - Song/track.ogg", by)
     check("... or the one with the chart's own name", by.get("songs/Two/a.txt") == "songs/Two/a.m4a")
     check("... an older (ANSI) chart's accents are understood", by.get("songs/Ansi/n.txt") == "songs/Ansi/Niño.mp3")
     check("hidden folders are left out", not any(".hidden" in k for k in by))
     write("lonely.txt", b"#TITLE:L\n")
-    check("a chart with no audio of its own isn't given another song's", "audio" not in next(x for x in index() if x["txt"] == "songs/lonely.txt"))
+    check("a chart with no audio of its own isn't given another song's", "audio" not in next(x for x in index() if x.get("txt") == "songs/lonely.txt"))
+    # audio without a chart: on the list by itself, with the .lrc of the same name; a chart's own folder keeps its extras to itself
+    write("Karaoke/Queen - One.mp3", b"x")
+    write("Karaoke/queen - one.LRC", b"[00:01.00] la\n")
+    write("Karaoke/Two.m4a", b"x")
+    write("plain.ogg", b"x")
+    free = {urllib.parse.unquote(x["audio"]): urllib.parse.unquote(x.get("lrc", "-")) for x in index() if "txt" not in x}
+    check("audio without a chart is listed, with its .lrc", free == {"songs/plain.ogg": "-", "songs/Karaoke/Queen - One.mp3": "songs/Karaoke/queen - one.LRC", "songs/Karaoke/Two.m4a": "-"}, free)
+    check("... the .lrc is served", ask("GET", "/songs/Karaoke/queen%20-%20one.LRC")[1].startswith(b"[00:01"))
     # only charts and audio, only inside the folder, only from this page
     secret = os.path.join(tmp, "secret.txt")
     open(secret, "w").write("private")
@@ -106,7 +114,7 @@ try:
     check("a program isn't taken", put("x.exe", b"MZ")[0] == 400 and put("", b"x")[0] == 400 and put(".txt", b"x")[0] == 400)
     check("a path in the name is dropped", put("..\\..\\up.txt", b"#TITLE:U\n")[0] == 200 and os.path.isfile(os.path.join(top, "up.txt")) and not os.path.exists(os.path.join(tmp, "up.txt")))
     check("a song pack keeps its folder: two charts called notes.txt stay two songs", all(ask("PUT", "/api/songs?name=notes.txt&folder=" + urllib.parse.quote(f), b"#TITLE:P\n")[0] == 200 for f in ("Pack/One", "Pack/Two."))
-          and all(os.path.isfile(os.path.join(top, "Pack", f, "notes.txt")) for f in ("One", "Two")) and {"songs/Pack/One/notes.txt", "songs/Pack/Two/notes.txt"} <= {x["txt"] for x in index()})
+          and all(os.path.isfile(os.path.join(top, "Pack", f, "notes.txt")) for f in ("One", "Two")) and {"songs/Pack/One/notes.txt", "songs/Pack/Two/notes.txt"} <= {x.get("txt") for x in index()})
     check("... never outside the songs folder", ask("PUT", "/api/songs?name=q.txt&folder=" + urllib.parse.quote("../..\\/C:/.x/aux"), b"x")[0] == 200 and os.path.isfile(os.path.join(top, "C_", "x", "_aux", "q.txt")))
     check("a .zip: told to unpack it", b"unpack" in put("Song.zip", b"PK")[1])
     check("a name Windows can't store is made storable", json.loads(put('a:b?"c".txt', b"x")[1])["name"] == "a_b__c_.txt" and json.loads(put("con.txt", b"x")[1])["name"] == "_con.txt")

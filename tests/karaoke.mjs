@@ -298,5 +298,15 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   const r = new Readout(); r.next({ midi: 60 }, 90000); // the mic restarted: its clock starts again
   check('Readout: a new audio clock starts afresh', r.next({ midi: 72 }, 5).midi === 72 && r.next(null, 60) === null);
 }
+{ // song files without a chart: artist and title from the file's name
+  const { songFromFile: f } = await import('../karaoke.js');
+  const is = (file, artist, title) => { const r = f(file); check(`"${file}"`, r.artist === artist && r.title === title, JSON.stringify(r)); };
+  is('03 - Queen - Somebody to Love (Karaoke Version).mp3', 'Queen', 'Somebody to Love');
+  is("songs/x/Bon Jovi - Livin' On A Prayer [Official Video].m4a", 'Bon Jovi', "Livin' On A Prayer");
+  is('Eraserheads – Ang Huling El Bimbo.ogg', 'Eraserheads', 'Ang Huling El Bimbo');
+  is('99 Luftballons.mp3', '', '99 Luftballons');
+  is('AC-DC - T.N.T.mp3', 'AC-DC', 'T.N.T');
+  is('22.mp3', '', '22');
+}
 console.log(fails ? `${fails} karaoke unit test(s) FAILED` : 'karaoke unit tests passed');
 process.exitCode = fails ? 1 : 0;

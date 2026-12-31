@@ -2,12 +2,13 @@
 // shows the lyrics, big, with a wipe; with pitch bars on, the song's notes scroll past and the singer's pitch is drawn over
 // them and scored. The mic is the laptop's own (mic.js), so nothing travels over Wi-Fi. Only one singer: a karaoke
 // receiver mixes every mic into one signal, so for duets or groups turn pitch bars off and just sing.
-// Songs: songs/index.json (tools/server.py makes it from his songs folder: [{"txt": "songs/x.txt", "audio": "songs/x.mp3"}];
+// Songs: songs/index.json (tools/server.py makes it from his songs folder: [{"txt": "songs/x.txt", "audio": "songs/x.mp3"}],
+// or only "audio", with its words from "lrc" or looked up by the file's name;
 // "audio" defaults to the chart's #MP3 next to it), then the built-in songs and carols (karaoke.js builtinSongs: no audio, their
 // melody is played) and three warm-ups from examples/ (no audio; they run on a clock). And whatever Spotify is playing
 // ("Sing with Spotify"): its words from LRCLIB, and bars and a score when the practice page has a chart for it.
-import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, estimateLag, shiftChart, nextOffset, OFFSET_MAX, builtinSongs, isCarol } from './karaoke.js';
-import { decodeText, fetchSyncedLyrics, lineWords } from './lyrics.js';
+import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, estimateLag, shiftChart, nextOffset, OFFSET_MAX, builtinSongs, isCarol, songFromFile } from './karaoke.js';
+import { decodeText, fetchSyncedLyrics, lineWords, parseLrc } from './lyrics.js';
 import * as sp from './spotify.js';
 import { LocalMic } from './mic.js';
 
@@ -101,14 +102,16 @@ async function loadLibrary() {
   try {
     const list = JSON.parse(await getText('songs/index.json'));
     if (Array.isArray(list)) for (const e of list) if (e && typeof e.txt === 'string') entries.push({ txt: e.txt, audio: typeof e.audio === 'string' ? e.audio : null });
+      else if (e && typeof e.audio === 'string') entries.push({ audio: e.audio, lrc: typeof e.lrc === 'string' ? e.lrc : null });
   } catch (_) { /* no songs folder yet: warm-ups only */ }
   for (const c of builtinSongs(window.__today || new Date())) entries.push({ txt: c, audio: null, builtin: true });
   for (const w of WARMUPS) entries.push({ txt: w, audio: null, warmup: true, builtin: true });
   const songs = [];
   const texts = []; let at0 = 0; // 8 at a time: a big folder one by one takes long
-  await Promise.all(Array.from({ length: 8 }, async () => { while (at0 < entries.length && ticket === libTicket) { const i = at0++; texts[i] = await getText(entries[i].txt).catch(() => null); } }));
+  await Promise.all(Array.from({ length: 8 }, async () => { while (at0 < entries.length && ticket === libTicket) { const i = at0++; if (entries[i].txt) texts[i] = await getText(entries[i].txt).catch(() => null); } }));
   for (const [i, e] of entries.entries()) {
     try {
+      if (!e.txt) { songs.push({ txt: e.audio, audio: e.audio, lrc: e.lrc, words: true, parts: 1, ...songFromFile(decodeURIComponent(e.audio)) }); continue; }
       const text = texts[i]; if (text == null) continue;
       const c = parseUltraStar(text);
       const mp3 = (/^#AUDIO:(.*)$/mi.exec(text) || /^#MP3:(.*)$/mi.exec(text) || [])[1]; // #AUDIO: UltraStar format 1.x
@@ -176,15 +179,39 @@ function show(screen) {
   const first = screen === 'library' ? (document.querySelector('#songs button[data-i="' + Math.max(0, at) + '"]') || $('pitch')) : screen === 'done' ? $('again') : null;
   if (first) first.focus();
 }
+const noNotes = () => ({ notes: [], lines: [], parts: 1, part: 1, partNames: ['Singer 1'] });
+const lrcLines = (l) => l.filter((x) => x.text).map((x) => ({ t: x.t, end: x.end, text: x.text, words: lineWords(x).map((w) => ({ ...w })) }));
+// A song file without a chart: its timed words, from the .lrc beside it or looked up by its name and length. The song plays
+// meanwhile (and without words if there are none).
+async function findWords(song) {
+  const still = () => S.song === song && S.screen === 'sing' && !S.ended && !S.lines.length;
+  S.msg = 'Looking up the words…';
+  try {
+    if (!song.found && song.lrc) song.found = parseLrc(await getText(song.lrc));
+    if (!song.found || !song.found.some((l) => l.text)) {
+      if (!(audio.duration > 0)) await new Promise((r) => { for (const e of ['loadedmetadata', 'error']) audio.addEventListener(e, r, { once: true }); });
+      if (!still()) return;
+      const durationMs = audio.duration * 1000, ask = (name, firstArtist) => fetchSyncedLyrics({ name, firstArtist, durationMs });
+      if (!Number.isFinite(durationMs)) throw new Error('no length');
+      song.found = await ask(song.title, song.artist) || (song.artist && await ask(song.artist, song.title)) || []; // "Title - Artist" too
+    }
+  } catch (_) { if (still() && !S.clock) S.msg = 'Couldn’t look up the words (no internet?)'; return; }
+  if (!still()) return;
+  const lines = lrcLines(song.found);
+  if (!lines.length) { S.msg = 'No timed words found for this song. It goes by the file’s name: Artist - Title'; return; }
+  S.msg = ''; S.lines = lines; S.chart.lines = lines;
+  shiftChart(S.chart, S.lines, S.offset); S.endT = songEnd();
+}
 function start(song) {
-  S.song = song;
-  S.chart = parseUltraStar(song.text);
-  S.lines = duetLines(song.text, S.chart); // a duet shows both singers' words
+  S.song = song; S.msg = '';
+  S.chart = song.words ? noNotes() : parseUltraStar(song.text);
+  S.lines = song.words ? [] : duetLines(song.text, S.chart); // a duet shows both singers' words
   // words early or late against this song's audio: the shift he chose last time (left / right while singing)
   S.offset = offsOr(store.get('offs_' + song.txt, 0));
   shiftChart(S.chart, S.lines, S.offset);
   S.endT = songEnd();
-  S.scorer = new Scorer(S.chart, { tolerance: LEVELS[S.level] || LEVELS.normal });
+  S.scorer = song.words ? null : new Scorer(S.chart, { tolerance: LEVELS[S.level] || LEVELS.normal });
+  document.body.classList.toggle('no-notes', !!song.words);
   $('offs').hidden = true;
   S.trail = []; S.raw = []; S.voiced = false; S.due = 0; S.dueAt = null; S.paused = false; S.ended = false; S.holding = false; $('paused').hidden = true;
   $('now').textContent = song.title + (song.artist ? ' · ' + song.artist : '');
@@ -202,7 +229,8 @@ function start(song) {
     S.clock = { base: 0, at: performance.now() };
   }
   if (song.melody && S.melOn) melodyStart(); // a key or click: the audio may start now (Melody Off: no stream at all)
-  if (S.pitchOn && !mic.on && !mic.starting) {
+  if (song.words) findWords(song);
+  if ((song.words ? S.hear : S.pitchOn) && !mic.on && !mic.starting) {
     const opening = mic.open();
     // the first time the browser asks for the mic: the song waits for the answer (or Enter), its start isn't missed
     if (micPerm && micPerm.state === 'prompt') {
@@ -275,6 +303,7 @@ function noAudio(song) {
   const from = Math.max(0, (audio.currentTime || 0) * 1000) || 0;
   S.clock = { base: from, at: performance.now() };
   if (S.paused) S.clock = { base: from, at: 0 };
+  if (song.words && !S.lines.length) { S.endT = Infinity; S.msg = 'This browser can’t play this file (Escape: back to the songs)'; return; } // nothing to show without it
   $('now').textContent = song.title + ' · (no sound: the audio file didn’t play)';
 }
 audio.onerror = () => { if (S.song && S.song.audio && S.screen === 'sing') noAudio(S.song); };
@@ -287,7 +316,7 @@ function togglePause(hold = false) {
   $('paused').hidden = !S.paused;
   if (S.clock) { if (S.paused) S.clock = { base: S.clock.base + (performance.now() - S.clock.at), at: 0 }; else S.clock.at = performance.now(); }
   else if (S.paused) audio.pause(); else audio.play().catch(() => {});
-  S.scorer.last = null; // no credit for the paused time
+  if (S.scorer) S.scorer.last = null; // no credit for the paused time
   micNote();
   if (S.paused) melodyAt(0, true); // now: a page hidden by Home draws no more frames to quiet it
 }
@@ -318,12 +347,12 @@ function finish() {
   if (S.ended) return;
   S.ended = true;
   stopSong();
-  const pts = S.scorer.points, key = 'best_' + S.song.txt, best = bestOf(key);
-  if (S.pitchOn && (best == null || pts > best)) store.set(key, pts);
+  const scored = S.pitchOn && !!S.scorer, pts = scored ? S.scorer.points : 0, key = 'best_' + S.song.txt, best = bestOf(key);
+  if (scored && (best == null || pts > best)) store.set(key, pts);
   $('done-title').textContent = S.song.title;
-  $('final').textContent = S.pitchOn ? pts.toLocaleString() : '♪';
-  $('rating').textContent = S.pitchOn ? rating(pts) : 'Nice singing';
-  $('best').textContent = S.pitchOn ? (best == null || pts > best ? 'Your best for this song' : 'Your best: ' + best.toLocaleString()) : 'Pitch bars were off, so no score.';
+  $('final').textContent = scored ? pts.toLocaleString() : '♪';
+  $('rating').textContent = scored ? rating(pts) : 'Nice singing';
+  $('best').textContent = !S.scorer ? 'This song has no notes to score.' : S.pitchOn ? (best == null || pts > best ? 'Your best for this song' : 'Your best: ' + best.toLocaleString()) : 'Pitch bars were off, so no score.';
   lagOffer();
   show('done');
 }
@@ -331,7 +360,7 @@ function finish() {
 // fits, with the score it would have given. One tap sets it for next time.
 function lagOffer() {
   const box = $('lag-offer'); box.hidden = true; box.innerHTML = '';
-  if (!S.pitchOn || !S.raw || !S.chart) return;
+  if (!S.pitchOn || !S.scorer || !S.raw || !S.chart) return;
   const e = estimateLag(S.chart, S.raw, { current: S.lag });
   if (!e || Math.abs(e.lag - S.lag) < 40) return;
   if (e.current != null && e.current >= e.hits * 0.98) return; // the delay in use fits as well (a flat stretch): no offer
@@ -426,7 +455,7 @@ async function spotifySong(np) {
     let lines = null, failed = false;
     try { lines = await fetchSyncedLyrics(np); } catch (_) { failed = true; }
     if (S.sp !== me || me.seq !== seq) return; // another song by now
-    if (lines && lines.some((l) => l.text)) { spotifyShow(np, chart || { notes: [], parts: 1, part: 1, partNames: ['Singer 1'] }, lines.filter((l) => l.text).map((l) => ({ t: l.t, end: l.end, text: l.text, words: lineWords(l).map((w) => ({ ...w })) }))); return; }
+    if (lines && lines.some((l) => l.text)) { spotifyShow(np, chart || noNotes(), lrcLines(lines)); return; }
     if (!failed) { if (chart) spotifyShow(np, chart, []); else $('line').textContent = 'No timed words found for this song'; return; }
     $('line').textContent = 'Couldn’t look up the words, trying again soon…';
     await new Promise((r) => setTimeout(r, SP_RETRY));
@@ -436,7 +465,7 @@ async function spotifySong(np) {
 function spotifyShow(np, chart, lines) {
   const txt = 'spotify:' + np.id;
   S.song = { txt, title: np.name, artist: np.artist || '', spotify: true };
-  S.chart = chart; S.lines = lines; S.chart.lines = S.chart.lines || lines;
+  S.msg = ''; S.chart = chart; S.lines = lines; if (!S.chart.lines.length) S.chart.lines = lines;
   S.offset = offsOr(store.get('offs_' + txt, store.get('offs_spotify', 0)));
   shiftChart(S.chart, S.lines, S.offset);
   S.endT = songEnd();
@@ -535,13 +564,14 @@ function frame() {
   const lines = S.lines || S.chart.lines;
   const v = lyricView(lines, t);
   const line = $('line'), line2 = $('line2');
+  if (S.msg && line.textContent !== S.msg) { line.dataset.cur = 'msg'; line.dataset.part = ''; line.textContent = S.msg; }
   // duets: when the other singer's line overlaps (also), both rows show, the lower part on top; the same words at the
   // same time show once, marked for both singers
   const duet = (S.chart.parts || 1) > 1;
   const two = duet && v.also >= 0 && !v.both;
   const rows = two && lines[v.also].part < lines[v.cur].part ? [[v.also, v.alsoWords], [v.cur, v.words]] : [[v.cur, v.words], [two ? v.also : -1, two ? v.alsoWords : []]];
   const key = rows[0][0] + '/' + rows[1][0] + '/' + v.next + (v.both ? 'b' : '');
-  if (line.dataset.cur !== key) {
+  if (!S.msg && line.dataset.cur !== key) {
     line.dataset.cur = key;
     const nx = v.next >= 0 ? lines[v.next] : null, who = (l) => (duet && l ? (S.chart.partNames[l.part - 1] || 'Singer ' + l.part) + ': ' : '');
     const fill = (el, idx, words) => {
@@ -636,7 +666,7 @@ document.addEventListener('visibilitychange', keepAwake);
 // ---------------------------------------------------------------- his songs (tools/server.py keeps them in a folder)
 const say = (t) => { $('add').textContent = t; };
 let folder = '';
-const home = () => { say(folder ? 'Your songs: UltraStar .txt files with their audio, in ' + folder + '. Add songs copies them there, or drop files or whole song folders on this page.' : ''); };
+const home = () => { say(folder ? 'Your songs: audio files, best with their UltraStar .txt, in ' + folder + '. Add songs copies them there, or drop files or whole song folders on this page.' : ''); };
 // what was dropped, folders and all: [{file, folder}] (downloaded songs are a folder each, often all with a "notes.txt" in
 // it, so each keeps its folder; the covers and videos in them stay behind)
 async function dropped(dt) {
@@ -644,7 +674,7 @@ async function dropped(dt) {
   if (!roots.some((e) => e.isDirectory)) return Array.from(dt.files, (file) => ({ file, folder: '' }));
   const out = [];
   const walk = async (e, folder, deep) => {
-    if (e.isFile) { const file = await new Promise((ok, no) => e.file(ok, no)); if (!folder || /\.(txt|mp3|m4a|ogg|opus|wav|flac|webm)$/i.test(file.name)) out.push({ file, folder }); return; }
+    if (e.isFile) { const file = await new Promise((ok, no) => e.file(ok, no)); if (!folder || /\.(txt|lrc|mp3|m4a|ogg|opus|wav|flac|webm)$/i.test(file.name)) out.push({ file, folder }); return; }
     if (deep > 5) return;
     const rd = e.createReader(), sub = folder + (folder ? '/' : '') + e.name;
     for (;;) { const some = await new Promise((ok, no) => rd.readEntries(ok, no)); if (!some.length) break; for (const x of some) await walk(x, sub, deep + 1); } // it hands them out 100 at a time
@@ -654,7 +684,7 @@ async function dropped(dt) {
 }
 async function addSongs(all) {
   if (!folder) return;
-  if (!all.length) { say('No songs in there: a song is an UltraStar .txt file with its audio.'); return; }
+  if (!all.length) { say('No songs in there: a song is an audio file, best with its UltraStar .txt file.'); return; }
   let done = 0; const bad = [];
   for (const { file: f, folder: sub } of all) {
     say('Adding ' + f.name + ' (' + (done + bad.length + 1) + ' of ' + all.length + ')…');
