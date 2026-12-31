@@ -27,6 +27,9 @@
   #songs .a, #songs .best { color: var(--dim); white-space: nowrap; }
   #add, #help, #newer { margin: .45em 0 0; }
   #newer { color: var(--gold); }
+  #news { background: var(--panel); border: .1em solid var(--gold); border-radius: .6em; padding: .65em .9em; margin: 0 0 .6em; }
+  #news h2 { font-size: 1.15em; margin: 0 0 .35em; color: var(--gold); }
+  #news ul { margin: 0 0 .55em; padding-left: 1.2em; font-size: .85em; display: grid; gap: .25em; }
   #sing { padding: 3vh 4vw; display: flex; flex-direction: column; gap: 1.5vh; }
   #sing-top { display: flex; align-items: baseline; gap: 1em; }
   #now { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
@@ -65,6 +68,11 @@
     <button id="level">Level: Normal</button>
     <button id="lag">Mic delay: 120 ms</button>
     <button id="mel" aria-pressed="true">Melody: On</button>
+  </div>
+  <div id="news" hidden role="region" aria-label="What’s new">
+    <h2>What’s new</h2>
+    <ul id="news-list"></ul>
+    <button id="news-ok">Got it</button>
   </div>
   <ol id="songs" aria-label="Songs"></ol>
   <p class="meta" id="newer" hidden></p>
