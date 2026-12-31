@@ -64,7 +64,7 @@ test('laptop-first', async ({ newPage, check, sleep, shot }) => {
     await p.evaluate(() => SHTV.sing(261.6)); await sleep(100);
     check('… until the first note is heard', (await note()) === '', await note());
     await p.evaluate(() => SHTV.mic.track.dispatchEvent(new Event('ended')));
-    check('mic pulled out during a song: said there too', /^No score: mic unplugged/.test(await note()), await note());
+    check('mic pulled out during a song: said there too', /^No score, mic: unplugged/.test(await note()), await note());
     await p.keyboard.press('Escape');
 
     // the very first song: the browser asks for the mic; the song waits
@@ -80,6 +80,6 @@ test('laptop-first', async ({ newPage, check, sleep, shot }) => {
     await p.reload(); await p.waitForSelector('#songs button'); await first(); await p.keyboard.press('Enter'); await sleep(300);
     check('… Enter: sings without waiting', !(await st()).paused);
     await p.evaluate(() => window.__ask.no()); await sleep(200);
-    check('… refused after that: the song goes on, and it says why there is no score', !(await st()).paused && /^No score: mic not allowed/.test(await note()), await note());
+    check('… refused after that: the song goes on, and it says why there is no score', !(await st()).paused && /^No score, mic: not allowed/.test(await note()), await note());
   } finally { srv.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

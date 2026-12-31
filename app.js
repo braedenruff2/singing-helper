@@ -1,5 +1,5 @@
 import * as sp from './spotify.js';
-import { fetchSyncedLyrics, parseUltraStar, decodeText } from './lyrics.js';
+import { fetchSyncedLyrics, parseUltraStar, decodeText, lineWords } from './lyrics.js';
 import { duetLines, foldNear, builtinSongs, isCarol, suggestGate, roomRmsOf, ROOM_TICKS, Readout } from './karaoke.js';
 import { hearThrough } from './mic.js';
 import { SongMelody } from './melody.js';
@@ -1181,26 +1181,6 @@ function drawReadout(song) {
   }
 }
 
-// Word timings for a line: real ones when the source has them, otherwise an estimate
-// spread over a plausible sung length, weighted by characters.
-function lineWords(l) {
-  if (l._words) return l._words;
-  let ws;
-  if (l.words) {
-    ws = l.words.map((w, k) => ({
-      t: w.t, text: w.text,
-      end: w.end != null ? w.end : (l.words[k + 1] ? l.words[k + 1].t : Math.min(l.end, w.t + 600)),
-    }));
-  } else {
-    const parts = l.text.split(/(?<=\s)/);
-    const chars = l.text.length || 1;
-    const dur = Math.min((l.end - l.t) * 0.9, 400 + 110 * chars);
-    let t = l.t;
-    ws = parts.map((p) => { const d = (dur * p.length) / chars; const w = { t, end: t + d, text: p }; t += d; return w; });
-  }
-  return (l._words = ws);
-}
-
 let shown = { lines: null, i: -2 }, wordEls = [];
 function drawLyrics(song) {
   // a chart made without lyrics has only blank lines: show the song's own lyrics then
@@ -2049,7 +2029,7 @@ if (NATIVE) {
   });
 } else if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 $('karaoke-panel').hidden = !!NATIVE; // the phone app has no karaoke screen
-$('karaoke-open').onclick = () => { location.href = 'tv.html'; };
+$('karaoke-open').onclick = () => { location.href = 'tv.html' + (state.track && state.track.isPlaying ? '#spotify' : ''); }; // a song playing in Spotify: straight to its words
 $('ruri').textContent = location.origin + location.pathname;
 $('cid').value = sp.getClientId();
 $('sp-login').onclick = () => { try { sp.setClientId($('cid').value); sp.login().catch((e) => alert(e.message)); } catch (e) { alert(e.message); } };

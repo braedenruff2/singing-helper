@@ -4,9 +4,11 @@
 // receiver mixes every mic into one signal, so for duets or groups turn pitch bars off and just sing.
 // Songs: songs/index.json (tools/server.py makes it from his songs folder: [{"txt": "songs/x.txt", "audio": "songs/x.mp3"}];
 // "audio" defaults to the chart's #MP3 next to it), then the built-in songs and carols (karaoke.js builtinSongs: no audio, their
-// melody is played) and three warm-ups from examples/ (no audio; they run on a clock).
+// melody is played) and three warm-ups from examples/ (no audio; they run on a clock). And whatever Spotify is playing
+// ("Sing with Spotify"): its words from LRCLIB, and bars and a score when the practice page has a chart for it.
 import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, estimateLag, shiftChart, nextOffset, OFFSET_MAX, builtinSongs, isCarol } from './karaoke.js';
-import { decodeText } from './lyrics.js';
+import { decodeText, fetchSyncedLyrics, lineWords } from './lyrics.js';
+import * as sp from './spotify.js';
 import { LocalMic } from './mic.js';
 
 const $ = (id) => document.getElementById(id);
@@ -73,9 +75,9 @@ function status() {
 // while singing with the bars on: why nothing is scored (the list's status line isn't on the screen then)
 function micNote() {
   const el = $('mic-note'); let s = '';
-  if (S.screen === 'sing' && S.pitchOn && !S.paused) {
+  if (S.screen === 'sing' && S.pitchOn && !S.paused && S.scorer) {
     if (mic.starting) s = 'Mic: starting…';
-    else if (!mic.on) s = 'No score: mic ' + (mic.error || 'is off');
+    else if (!mic.on) s = 'No score, mic: ' + (mic.error || 'off');
     else if (!S.voiced && S.due > 10000) s = 'Nothing heard from ' + mic.label + ': is it switched on? (Escape, then Mic for another one)';
   }
   if (el.textContent !== s) { el.textContent = s; el.hidden = !s; }
@@ -168,6 +170,7 @@ function show(screen) {
   S.screen = screen;
   for (const id of ['library', 'sing', 'done']) $(id).hidden = id !== screen;
   document.body.classList.toggle('pitch-off', !S.pitchOn);
+  if (screen !== 'sing') document.body.classList.remove('no-notes');
   // the song he last sang, found by its file (after songs are added the list holds new objects for the same songs)
   const at = S.song ? S.songs.findIndex((x) => x === S.song || x.txt === S.song.txt) : 0;
   const first = screen === 'library' ? (document.querySelector('#songs button[data-i="' + Math.max(0, at) + '"]') || $('pitch')) : screen === 'done' ? $('again') : null;
@@ -277,6 +280,7 @@ function noAudio(song) {
 audio.onerror = () => { if (S.song && S.song.audio && S.screen === 'sing') noAudio(S.song); };
 function togglePause(hold = false) {
   if (S.screen !== 'sing') return;
+  if (S.sp) { spotifyPause(); return; }
   if (S.song && S.song.audio && !S.clock && audio.ended) { finish(); return; } // in the wait after the audio ended: play would restart it
   S.paused = !S.paused; S.holding = hold && S.paused;
   $('paused-why').textContent = S.holding ? 'Allow the microphone (the browser is asking, top left). Enter: sing without it' : 'Paused: Enter to carry on, Escape to stop';
@@ -295,6 +299,7 @@ function moveWords(dir) {
   if (!d) return;
   shiftChart(S.chart, S.lines, d);
   S.offset = to; store.set('offs_' + S.song.txt, to);
+  if (S.sp) store.set('offs_spotify', to); // Spotify's own lateness is much the same for every song: the next new one starts with it
   S.endT = songEnd();
   if (S.scorer) S.scorer.k = 0; // notes moved: find the current one again
   const el = $('offs');
@@ -302,6 +307,7 @@ function moveWords(dir) {
   el.hidden = false; clearTimeout(offsTimer); offsTimer = setTimeout(() => { el.hidden = true; }, 2500);
 }
 function stopSong() {
+  stopSpotify();
   audio.pause(); S.clock = null; melodyAt(0, true); clearTimeout(endTimer);
   if (mel && mel.ctx.state !== 'closed') { // no audio stream left running on the list (silent at once: no old note on resume)
     const now = mel.ctx.currentTime; mel.g.gain.cancelScheduledValues(now); mel.g.gain.setValueAtTime(0, now);
@@ -340,6 +346,124 @@ function lagOffer() {
   b.onclick = () => { S.lag = nice; store.set('lag', nice); controls(); box.innerHTML = '<p>Mic delay set to ' + nice + ' ms.</p>'; $('again').focus(); };
   box.appendChild(b); box.hidden = false;
 }
+// ---------------------------------------------------------------- Sing with Spotify
+// Spotify plays the song (this laptop, a browser tab, or his phone); this screen follows it: asks every 1.5 s what plays and
+// where it is, shows the words, and goes on to the next song by itself. The login is the practice page's (same address).
+const SP_EVERY = 1500, SP_RETRY = 15000;
+function startSpotify() {
+  if (!sp.isLoggedIn()) { say('Connect Spotify once on the practice page (Practice page, then Connect Spotify), then come back here.'); return; }
+  stopSong();
+  S.sp = { track: null, none: 0, seq: 0, wait: 0, busy: false, timer: setInterval(spotifyPoll, SP_EVERY) };
+  if (audio.hasAttribute('src')) { audio.removeAttribute('src'); audio.load(); }
+  spotifyBlank('', 'Asking Spotify what’s playing…');
+  show('sing');
+  if (S.hear && !mic.on && !mic.starting) mic.open(); // (for a score: when a song has notes)
+  spotifyPoll();
+}
+function stopSpotify() { if (!S.sp) return; clearInterval(S.sp.timer); S.sp = null; $('paused').hidden = true; }
+// no song on the screen: only a message
+function spotifyBlank(now, text) {
+  S.song = { txt: 'spotify', title: 'Spotify', spotify: true };
+  S.chart = null; S.lines = null; S.scorer = null; S.clock = { base: 0, at: performance.now() }; S.paused = false; S.ended = false; S.holding = false;
+  document.body.classList.add('no-notes');
+  $('now').textContent = now; $('line').dataset.cur = ''; $('line').textContent = text; $('line').dataset.part = '';
+  $('line2').hidden = true; $('next').textContent = ''; $('dots').textContent = ''; $('paused').hidden = true; $('progress').firstElementChild.style.width = '0';
+  micNote();
+}
+function toast(text, ms) { const el = $('offs'); el.textContent = text; el.hidden = false; clearTimeout(offsTimer); offsTimer = setTimeout(() => { el.hidden = true; }, ms); }
+async function spotifyPoll() {
+  const me = S.sp;
+  if (!me || me.busy || document.hidden || performance.now() < me.wait) return;
+  me.busy = true;
+  try {
+    const np = await sp.nowPlaying();
+    if (S.sp !== me) return;
+    me.failed = 0;
+    if (!np) { // also for a moment between songs or devices: only believed the second time
+      if (++me.none >= 2 && (me.track || !me.told)) { spotifyRunEnd(); me.track = null; me.told = true; me.seq++; spotifyBlank('Spotify', 'Play a song in Spotify, here or on your phone'); }
+      return;
+    }
+    me.none = 0; me.told = false;
+    const old = me.track;
+    if (!old || old.id !== np.id) { spotifyRunEnd(); me.track = np; spotifySong(np); } else {
+      const expected = old.isPlaying ? old.progressMs + (np.at - old.at) : old.progressMs, diff = np.progressMs - expected;
+      if (np.progressMs < 5000 && expected > np.progressMs + 15000) { spotifyRunEnd(); if (S.scorer) S.scorer.reset(); S.trail = []; } // the same song again: a run of its own
+      // its position jitters: small differences are blended in, a real jump (a seek) counts at once
+      if (old.isPlaying && np.isPlaying && Math.abs(diff) < 500) np.progressMs = expected + diff * 0.2;
+      me.track = np;
+    }
+    spotifyClock();
+  } catch (e) {
+    if (S.sp !== me) return;
+    if (e.retryAfterMs) me.wait = performance.now() + e.retryAfterMs;
+    if (e.loggedOut) { clearInterval(me.timer); me.track = null; me.seq++; spotifyBlank('Spotify', 'Spotify wants you to log in again: Escape, Practice page, Connect Spotify'); }
+    else if (++me.failed >= 3 && !me.track) $('line').textContent = 'No answer from Spotify: is the laptop online?'; // with a song on, its words go on by themselves
+  } finally { me.busy = false; }
+}
+// the song's clock, from Spotify's last answer (and the practice page's Offset for this song)
+function spotifyClock() {
+  const tr = S.sp.track, paused = !tr.isPlaying;
+  S.clock = { base: tr.progressMs + (S.sp.shift || 0), at: tr.at };
+  if (paused !== S.paused) {
+    S.paused = paused;
+    $('paused-why').textContent = 'Paused in Spotify: Enter to carry on, Escape for the song list';
+    $('paused').hidden = !paused;
+    if (S.scorer) S.scorer.last = null;
+    micNote();
+  }
+}
+const lsNum = (k) => { try { const v = parseFloat(localStorage.getItem(k)); return Number.isFinite(v) ? v : 0; } catch (_) { return 0; } };
+async function spotifySong(np) {
+  const me = S.sp, seq = ++me.seq, name = np.name + (np.artist ? ' · ' + np.artist : '');
+  me.shift = lsNum('offset_' + np.id);
+  let chart = null, text = null;
+  try { text = localStorage.getItem('chart_' + np.id); if (text) chart = parseUltraStar(text, { part: lsNum('part_' + np.id) || 1 }); } catch (_) { chart = null; }
+  if (chart) { const key = Math.max(-12, Math.min(12, Math.round(lsNum('key_' + np.id)))); if (key) for (const n of chart.notes) n.midi += key; }
+  const worded = chart && chart.lines.some((l) => l.text);
+  if (worded) { spotifyShow(np, chart, duetLines(text, chart)); return; }
+  spotifyBlank(name, 'Looking up the words…');
+  for (;;) {
+    let lines = null, failed = false;
+    try { lines = await fetchSyncedLyrics(np); } catch (_) { failed = true; }
+    if (S.sp !== me || me.seq !== seq) return; // another song by now
+    if (lines && lines.some((l) => l.text)) { spotifyShow(np, chart || { notes: [], parts: 1, part: 1, partNames: ['Singer 1'] }, lines.filter((l) => l.text).map((l) => ({ t: l.t, end: l.end, text: l.text, words: lineWords(l).map((w) => ({ ...w })) }))); return; }
+    if (!failed) { if (chart) spotifyShow(np, chart, []); else $('line').textContent = 'No timed words found for this song'; return; }
+    $('line').textContent = 'Couldn’t look up the words, trying again soon…';
+    await new Promise((r) => setTimeout(r, SP_RETRY));
+    if (S.sp !== me || me.seq !== seq) return;
+  }
+}
+function spotifyShow(np, chart, lines) {
+  const txt = 'spotify:' + np.id;
+  S.song = { txt, title: np.name, artist: np.artist || '', spotify: true };
+  S.chart = chart; S.lines = lines; S.chart.lines = S.chart.lines || lines;
+  S.offset = offsOr(store.get('offs_' + txt, store.get('offs_spotify', 0)));
+  shiftChart(S.chart, S.lines, S.offset);
+  S.endT = songEnd();
+  S.scorer = chart.notes.length ? new Scorer(chart, { tolerance: LEVELS[S.level] || LEVELS.normal }) : null;
+  S.trail = []; S.raw = []; S.voiced = false; S.due = 0; S.dueAt = null;
+  $('now').textContent = np.name + (np.artist ? ' · ' + np.artist : ''); $('score').textContent = '0';
+  $('line').dataset.cur = ''; $('line').textContent = ''; $('next').textContent = '';
+  document.body.classList.toggle('no-notes', !chart.notes.length);
+  resize();
+  if (S.scorer && S.pitchOn && !mic.on && !mic.starting) mic.open();
+  if (!S.spTold && lines.length) { S.spTold = true; toast('Words early or late? ◀ ▶ moves them', 5000); }
+  spotifyClock(); micNote();
+}
+// a song sung to its end, or left for the next one: its score is kept, and said over the next song's start
+function spotifyRunEnd() {
+  if (!S.sp || !S.sp.track || !S.scorer || !S.pitchOn) return;
+  const pts = S.scorer.points, key = 'best_' + S.song.txt, best = bestOf(key);
+  if (!pts) return;
+  if (best == null || pts > best) store.set(key, pts);
+  toast(S.song.title + ': ' + pts.toLocaleString() + ' · ' + rating(pts) + (best != null && pts > best ? ' · your best' : ''), 7000);
+}
+async function spotifyPause() {
+  const me = S.sp, tr = me && me.track; if (!tr) return;
+  try { await sp.setPlaying(!tr.isPlaying); if (S.sp === me) { me.wait = 0; setTimeout(spotifyPoll, 300); } } catch (_) { if (S.sp === me) toast((tr.isPlaying ? 'Pause' : 'Play') + ' it in Spotify itself: it doesn’t take that from here', 4000); }
+}
+$('spotify').onclick = startSpotify;
+
 // The song's audio ended: the pitch for its last moments still arrives up to Mic delay later, so the score waits for it.
 let endTimer = null;
 audio.onended = () => {
@@ -349,7 +473,7 @@ audio.onended = () => {
   endTimer = setTimeout(() => { if (S.song === song && S.screen === 'sing' && !S.ended && !S.clock) finish(); }, S.lag + 300);
 };
 // another tab, or the window minimised: the song pauses
-document.addEventListener('visibilitychange', () => { if (document.hidden && S.screen === 'sing' && !S.paused) togglePause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.screen === 'sing' && !S.paused && !S.sp) togglePause(); if (!document.hidden) spotifyPoll(); }); // (Spotify plays on: he may be choosing the next song in it)
 $('again').onclick = () => start(S.song);
 // (songs added meanwhile: the list reloads, and shows again only if he is still on it, not over a song he just started)
 function toLibrary() { drawLibrary(); show('library'); if (S.reload) { S.reload = false; songsChanged(); } }
@@ -400,7 +524,7 @@ function frame() {
   if (S.screen !== 'sing' || !S.chart) return;
   const t = songTime();
   melodyAt(t);
-  if (!S.ended && (!S.song.audio || S.clock) && t > S.endT + 1500) { finish(); return; } // on the clock (no audio, or it wouldn't play)
+  if (!S.ended && !S.sp && (!S.song.audio || S.clock) && t > S.endT + 1500) { finish(); return; } // on the clock (no audio, or it wouldn't play)
   // lyrics
   const lines = S.lines || S.chart.lines;
   const v = lyricView(lines, t);
@@ -432,12 +556,12 @@ function frame() {
     Array.from(el.children).forEach((s, i) => { const f = words[i] ? words[i].frac : 0; s.style.setProperty('--p', (f * 100).toFixed(1) + '%'); });
   });
   $('dots').textContent = v.countdown > 0 ? '•'.repeat(Math.ceil(v.countdown * 3)) : '';
-  const total = S.endT || 1;
+  const total = (S.sp && S.sp.track && S.sp.track.durationMs) || S.endT || 1;
   $('progress').firstElementChild.style.width = Math.max(0, Math.min(100, (t / total) * 100)).toFixed(1) + '%';
   // how long there have been notes to sing (ms), for "nothing heard"
-  if (S.pitchOn && !S.voiced && !S.paused) { if (S.dueAt != null && t > S.dueAt && t - S.dueAt < 500 && S.scorer.noteAt(t) >= 0) S.due += t - S.dueAt; S.dueAt = t; }
+  if (S.pitchOn && S.scorer && !S.voiced && !S.paused) { if (S.dueAt != null && t > S.dueAt && t - S.dueAt < 500 && S.scorer.noteAt(t) >= 0) S.due += t - S.dueAt; S.dueAt = t; }
   micNote();
-  if (S.pitchOn) { $('score').textContent = S.scorer.points.toLocaleString(); bars(t); }
+  if (S.pitchOn && S.scorer) { $('score').textContent = S.scorer.points.toLocaleString(); bars(t); }
 }
 // A sung pitch in the octave it's drawn in: the note due then, else the notes around it, else the middle of the bars.
 function placed(p, k = S.scorer.noteAt(p.t)) {
@@ -555,4 +679,5 @@ document.addEventListener('drop', (e) => { if (!folder || !e.dataTransfer) retur
 })();
 controls();
 keepAwake();
-loadLibrary().then(() => show('library'));
+// opened from the practice page while Spotify plays: straight to that song
+loadLibrary().then(() => { if (S.screen !== 'library') return; show('library'); if (location.hash === '#spotify') { history.replaceState(null, '', location.pathname); if (sp.isLoggedIn()) startSpotify(); } });

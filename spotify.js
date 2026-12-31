@@ -179,3 +179,13 @@ export async function seek(ms, retried = false) {
   if (r.status === 401 || r.status === 403) throw new Error('Spotify refused the seek: click Disconnect, then Connect Spotify again to allow playback control (Premium only).');
   if (!r.ok) throw Object.assign(new Error('Spotify seek failed (' + r.status + ')'), { temporary: r.status >= 500 });
 }
+
+// Pause or carry on (Premium only, like seeking).
+export async function setPlaying(on, retried = false) {
+  const gen = authGen;
+  const tok = await accessToken();
+  const r = await fetchT('https://api.spotify.com/v1/me/player/' + (on ? 'play' : 'pause'), { method: 'PUT', headers: { Authorization: 'Bearer ' + tok } }, 5000);
+  if (gen !== authGen) throw loggedOutError();
+  if (r.status === 401 && !retried) { LS.setItem('sp_expires', '0'); return setPlaying(on, true); }
+  if (!r.ok) throw new Error('Spotify ' + r.status);
+}

@@ -111,6 +111,26 @@ export function parseLrc(text) {
   return lines.filter((l) => l.text || l.end - l.t > 3000);
 }
 
+// Word timings for a line: real ones when the source has them, otherwise an estimate
+// spread over a plausible sung length, weighted by characters.
+export function lineWords(l) {
+  if (l._words) return l._words;
+  let ws;
+  if (l.words) {
+    ws = l.words.map((w, k) => ({
+      t: w.t, text: w.text,
+      end: w.end != null ? w.end : (l.words[k + 1] ? l.words[k + 1].t : Math.min(l.end, w.t + 600)),
+    }));
+  } else {
+    const parts = l.text.split(/(?<=\s)/);
+    const chars = l.text.length || 1;
+    const dur = Math.min((l.end - l.t) * 0.9, 400 + 110 * chars);
+    let t = l.t;
+    ws = parts.map((p) => { const d = (dur * p.length) / chars; const w = { t, end: t + d, text: p }; t += d; return w; });
+  }
+  return (l._words = ws);
+}
+
 // ---- UltraStar .txt -------------------------------------------------------
 // Community karaoke charts with per-syllable pitch + timing (the "pitch ahead" data).
 // Returns { title, artist, notes: [{t, dur, midi, text, golden, free}], lines: [...], parts, partNames }
