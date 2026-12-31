@@ -30,7 +30,7 @@ jobs:
           SH_ZIP_URL: https://codeload.github.com/${{ github.repository }}/zip/${{ github.sha }}
         run: |
           $dir = "$env:RUNNER_TEMP\My Downloads (1)"; mkdir $dir | Out-Null
-          copy "Start Karaoke on TV.bat" $dir
+          Invoke-WebRequest "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/Start%20Karaoke%20on%20TV.bat" -OutFile "$dir\Start Karaoke on TV.bat" -UseBasicParsing # as he downloads it
           $p = Start-Process cmd -ArgumentList '/c', '"Start Karaoke on TV.bat" > out.txt 2>&1' -WorkingDirectory $dir -PassThru -WindowStyle Hidden
           $ok = $false
           foreach ($i in 1..60) { Start-Sleep 1; try { $r = Invoke-WebRequest http://127.0.0.1:8000/tv.html -UseBasicParsing; $ok = $r.Content -match 'Hear my mic'; if ($ok) { break } } catch {} }

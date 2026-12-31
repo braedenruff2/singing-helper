@@ -1,1 +1,2 @@
-*.bat text eol=crlf
+# stored exactly as written (CRLF): this is the file he downloads, and cmd.exe trips over LF-only labels
+*.bat -text

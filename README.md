@@ -126,82 +126,68 @@ from the internet; a secure address so the microphone and the audio worklet work
 microphone to that page only. The signing key is `android/singing.keystore`: keep it, never put it in git (it's in
 .gitignore); updates only install over the app when signed with the same key.
 
-## Karaoke on the TV (Fire TV)
+## Karaoke on the TV (a laptop plugged into the TV)
 
-Braeden's request (26 Nov 2026): karaoke on the living-room TCL TV (75Q550F-CA, Fire TV OS, so no Chromecast): the TV
-plays the song itself and shows scrolling lyrics, plus pitch bars when pitch mode is on; the WOW wireless mic
-receiver's 1/4" output goes through a USB-C recording cable into the Pixel, the phone works out the pitch and sends
-it to the TV. No screen mirroring (it adds about a second of delay).
+Braeden, 31 Dec 2026: the Fire TV app is gone ("the long delay is too annoying"); a laptop is attached to the TV instead. The laptop
+plays the song, takes the mic and works out the pitch, so nothing goes over Wi-Fi. The screen is the one the Fire TV app
+had: big lyrics with a wipe, pitch bars, a score. **Tested on Windows, Linux and with a fake mic only, not yet with his laptop,
+TV and mic.**
 
-**Built 26 Nov (first version; tested in automated tests only, not yet on the TV or the phone):**
+**Set up (once):**
+1. HDMI from the laptop to the TV. In Windows: Settings > System > Sound > Output: the TV. On the TV, set that HDMI input to **Game mode**
+   (the TV's own sound and picture delay is the biggest one left).
+2. The WOW receiver's 1/4" output into the laptop: a USB audio interface or 1/4"-to-USB cable (a *recording* cable, an input).
+   A laptop's headphone socket isn't a microphone input.
+3. Save `Start Karaoke on TV.bat` on the laptop and double-click it. That one file is enough: it offers to install Python
+   if it's missing, gets the newest Singing Helper from GitHub each time (offline: the last copy; git isn't needed), and opens
+   http://127.0.0.1:8000/tv.html. Allow the microphone when the browser asks. Close its window to stop.
 
-- **Shipping signed apps**: `tools/ship-signed.sh` (with `BT`, `ANDROID_JAR` and `SH_KEYSTORE` set) checks that the key is the
-  one the installed apps were signed with, runs the full suite, builds the phone and TV apps in a temporary copy, checks
-  certificate, version, package and that every file the page loads is inside, and only then changes `dist/`.
-  `SHIP_DRY=1` rehearses it with any key (test: `ship`). Before the result goes to main,
-  push it to the branch `claude-emulator`: GitHub Actions ("emulator") installs it over the previous apps on Android 11, 14 and 15,
-  opens both, starts the mic and a song (`tests/android/emulator.sh`).
-- **The TV app** `dist/SingingHelperTV.apk` (sideload it on the Fire TV; built by `tools/build-tv-apk.sh` from
-  `android-tv/`, same signing key as the phone app). It shows `tv.html` full screen: the song list (songs you add,
-  plus the six built-in carols, four all-year songs and three warm-ups, which need no audio: the TV plays their notes as a soft tone, **Melody: On/Off**), driven by the remote (up/down, OK to sing; during a song OK pauses, Back stops, and left/right move the words
-  50 ms earlier/later when a chart doesn't match his recording: kept per song, `shiftChart` in karaoke.js). While
-  singing: big lyrics with a gold wipe and countdown dots before a line after a long gap, a progress line, and with
-  **Pitch bars: On** the song's notes scrolling past (gold = golden notes, green once sung right) with your pitch as
-  dots (white on the note, red off it) and a karaoke-style score out of 10,000 (golden notes count double; any octave
-  counts; rap notes `R` / golden rap `G` count for being heard on time at any pitch; freestyle `F` isn't scored;
-  **Level** Easy/Normal/Hard = within 1.5 / 0.75 / 0.5 semitones). The best score per song is kept on the TV. A sung
-  line stays up 1 s after its last word; after a long instrumental the next line shows with the countdown dots.
-  **Mic delay** (default 120 ms) lines your pitch up with the song: raise it if your pitch dots trail the bars. After
-  a song the TV works out how late your pitch really arrived (from where your note changes land against the song's)
-  and, when it's clearly off, offers that delay with the score it would have given ("Use 330 ms from now on").
-  A duet without its audio runs until the last line of either singer; a song with audio waits Mic delay + 0.3 s after
-  the audio ends before the score, so the last note still counts.
-- **Updating the TV app**: it doesn't update itself (only the phone app does). After a new `dist/SingingHelperTV.apk`, open
-  the same address in Downloader on the Fire TV and install it over the old one: scores, songs and settings stay. The song
-  list says when a newer one is out (it compares its version with GitHub's `dist/tv-version.json`; test: `tv-update`).
-  `tests/e2e/upgrade.cjs` goes from the last shipped apps to today's files on the same storage, and pairs an old phone
-  app with a new TV app and the reverse.
-- **Adding songs**: the TV shows an address and a 4-digit code: on a PC on the same Wi-Fi, open
-  `http://<TV address>:47322/`, type the code, pick an UltraStar chart (`.txt`) and its audio file (the name in the
-  chart's `#MP3:` line), and send. They show up in the list straight away. Only songs he owns. The page only takes
-  charts, audio and pictures (200 MB at most each), into the TV app's own songs folder.
-- **Back up this TV** (same address and code, a PC's or a phone's browser): **Save a backup** downloads one `.json` with
-  the best scores, charts, words-early/late per song and settings; **Restore a backup** puts them back (after a
-  reinstall, or on another TV): charts already there are kept, a best score only goes up, and the page lists the audio
-  files to send again (audio isn't in the backup). Code `TvServer.java`, `karaoke.js` (`tvProgress`); test
-  `tests/e2e/tv-backup.cjs` runs the TV app's real web server on the JVM.
-- **The phone**: in the Singing Helper phone app, side panel **Karaoke on TV**: **Find TV** (or type the address the
-  TV shows), then tick **Send my pitch to the TV** (it starts the mic). On the TV's song list the top line then says
-  "Phone mic connected · hearing A3" while you sing: a quick check that the mic reaches the TV before you start. It sends about 50 pitch readings a second over
-  Wi-Fi (UDP port 47321, only to home-network addresses) while you sing. The TV answers about once a second, so the phone's
-  panel says "the TV hears it", or after 4 s without an answer that the TV isn't answering (app closed, other Wi-Fi,
-  or its address changed: Find TV again). Keep the app open on the phone while singing
-  (it lets go of the mic in the background).
-- **One singer only**: the receiver mixes every mic into one signal, so for duets or group songs untick sending on
-  the phone and turn Pitch bars off on the TV (lyrics only, no score). The app doesn't try to separate singers.
-  Duet charts (P1/P2) show both singers' lines in time order: the second singer's in green, with names on the next
-  line (from #P1/#P2 or #DUETSINGERP1/P2); pitch bars and the score follow singer 1. When their lines overlap, both
-  show as two rows (singer 1 on top), each with its own wipe; the same words sung together show once as "Both:".
-- **Songs**: UltraStar `.txt` files are read and can be written back exactly (`karaoke.js`: `readUltraStar` /
-  `writeUltraStar`, and `chartToUltraStar` for a timed chart), so later a synced offset or a chart made from his own
-  audio can be saved for the TV. Mid-song tempo changes (`B beat bpm` lines, in older charts) are kept on writing and
-  followed for the timing (`lyrics.js` parseUltraStar; tests: `unit`, `karaoke`).
-- **Without the TV app**: `tv.html` also opens in the TV's Silk browser from a web server (lyrics, songs from
-  `songs/index.json`), but pitch bars need the TV app (a browser can't receive the phone's pitch), unless a home
-  server relays it: `tv.html?ws=ws://<server>:<port>` takes the same messages over a WebSocket. Hosting the app, songs
-  and scores on the Acer home lab comes once that's set up.
+**Using it:** arrows and Enter, or the mouse; a small wireless keyboard or presenter works from the sofa. **Full screen (F)**.
+During a song Enter pauses, Escape stops, left/right move the words 50 ms (kept per song, `shiftChart` in karaoke.js).
+- **Mic**: turns it on, then steps through the laptop's mics (the choice is shared with the practice page). The top line shows the mic's
+  name and the note it hears. A mic pulled out comes back by itself when it's plugged in again; if the chosen one is missing
+  the default is used, and it says so.
+- **Hear my mic** (Off, 20-100%): the voice through the TV, with a loudness limit. The top line gives the laptop's part of the
+  delay as the browser counts it (about 20 ms in tests); the TV adds its own. For no delay at all, run the receiver into a
+  powered speaker as well and leave this off.
+- **Pitch bars** (gold = golden notes, green once sung right; dots: the voice, white on the note, red off it), a score out of 10,000
+  (golden notes count double; any octave counts; rap notes `R` / golden rap `G` count for being heard on time; freestyle
+  `F` isn't scored) and **Level** Easy/Normal/Hard = within 1.5 / 0.75 / 0.5 semitones. Best score per song kept in the browser,
+  and in the practice page's **Back up my progress**.
+- **Mic delay** (default 120 ms) lines the pitch up with the song. After a song the page works out how late the pitch really came and offers
+  that delay when it's clearly off ("Use 330 ms from now on").
+- **Melody: On/Off**: the built-in songs, carols and warm-ups have no recording; their tune is played as a soft tone.
+- The TV's own singer in the mic: practice page > **Check my setup** > **Measure TV / room** sets a gate; this screen uses it too.
+- **One singer only** for the score: the receiver mixes every mic into one signal. For duets turn Pitch bars off (lyrics only). Duet
+  charts (P1/P2) show both singers' lines, the second in green, overlapping lines as two rows, shared words as "Both:";
+  the bars and the score follow singer 1.
 
-**30 Dec 2026**: a song's audio asked for again part way in (after a long pause, or Home and back) came from the wrong place or
-lost its sound: Android's WebView moves to the range's start itself, and the TV app had already done it (`TvFiles.RangeStream`,
-test: `java`). Start mic pressed before the USB receiver was plugged in: the phone changes over to it when it turns up (it
-showed as chosen while the phone's own mic was heard). Find TV also searches when the first broadcast can't be sent.
+**His songs:** UltraStar `.txt` charts with their audio, in `Music/Singing Helper` on the laptop (subfolders are fine; `SH_SONGS_DIR`
+changes it). **Add songs** copies files there, or drop them on the page; **Songs folder** opens it; **Look again** after changing it by
+hand. The audio is found by the name in the chart's `#MP3:` / `#AUDIO:` line, else the chart's own name, else the only audio
+file beside it. Only songs he owns. `tools/server.py` serves the folder (with Range) and takes files only from its own page, on
+this computer only; it never deletes one.
+
+Charts are read and can be written back exactly (`karaoke.js`: `readUltraStar` / `writeUltraStar`, `chartToUltraStar`); mid-song
+tempo changes (`B beat bpm`) are kept and followed. A sung line stays up 1 s after its last word; a song with audio waits Mic
+delay + 0.3 s after its end before the score, so the last note counts.
+
+**For songs on Spotify** use the practice page (Stage view): lyrics and pitch, but no karaoke score screen.
+
+### Shipping the signed phone app
+`tools/ship-signed.sh` (with `BT`, `ANDROID_JAR` and `SH_KEYSTORE` set) checks that the key is the one the installed app was signed
+with, runs the full suite, builds the app in a temporary copy, checks certificate, version, package and that every file the
+page loads is inside, and only then changes `dist/`. `SHIP_DRY=1` rehearses it with any key (test: `ship`). Before the
+result goes to main, push it to the branch `claude-emulator`: GitHub Actions ("emulator") installs it over the previous
+app on Android 11 and 15, opens it and starts the mic (`tests/android/emulator.sh`). `tests/e2e/upgrade.cjs` goes from the
+last shipped app to today's files on the same storage.
+
+**30 Dec 2026**: Start mic pressed before the USB receiver was plugged in: the page changes over to it when it turns up (it
+showed as chosen while the phone's own mic was heard).
 Phone and PC page (test: `review20`): a run is in Progress as soon as he leaves the app or page (it was lost when Android or the
 app's own update ended it); the same Spotify song from the start again is a run of its own; an exercise picked during Find my
 range stops the range finder; lyrics are looked up once more when LRCLIB is down; one failed seek doesn't end Loop line; Start
 clock works after the Spotify login expired.
-
-Not yet: trying it on the real TV and phone (Wi-Fi delay, whether the Fire TV's WebView plays every audio format
-and lets you seek), scores kept anywhere but the TV, the home-lab hosting.
 
 ## Test it
 
@@ -219,8 +205,8 @@ and lets you seek), scores kept anywhere but the TV, the home-lab hosting.
   Most of those are the fuzzy edges of a note's label: more than 120 ms away from any singing it's 1.2%.
   The synthetic benchmark above is much kinder than real voices; this is the one to watch when changing the detector.
 - Karaoke scores on real singers: `VOCADITO=<folder> node tests/real-score.mjs` (the 40 Vocadito voices through the detector and
-  the TV's Scorer, against their own notes). 26 Dec 2026, Normal: median 8,886 points (lowest 7,585); a semitone off 3,493;
-  100 ms late 6,455 and 500 ms late 2,125, so a right Mic delay matters; the TV's delay finder was within 10 ms for all 40.
+  the karaoke Scorer, against their own notes). 26 Dec 2026, Normal: median 8,886 points (lowest 7,585); a semitone off 3,493;
+  100 ms late 6,455 and 500 ms late 2,125, so a right Mic delay matters; the delay finder was within 10 ms for all 40.
 - The page and `tools/make_chart.py` put lyrics on notes by the same rules: `node tests/chart-parity.mjs` runs both on the same input and compares every chart line (in run-all when numpy is installed).
 - Live song pitch on real songs: `python tests/real-song.py`, then `node tests/melody-songs.mjs` (optional; `SONGS=<folder outside the repo>`).
 - The chart maker with the real Demucs and CREPE: `VOCADITO=<folder> python tests/real-chart.py` (optional, about 3 minutes a singer; needs `tools/requirements.txt`). 26 Dec 2026, singers 1, 5, 9, 13: right note 82% of the sung time from the voice alone and 81% mixed with a band and separated; 73% of the listener's notes found (start within 0.1 s, right pitch), 87-88% of the chart's notes real; under 0.1 s of notes where only the band plays. Singer 13 is the weak one (57%).
@@ -263,9 +249,10 @@ and lets you seek), scores kept anywhere but the TV, the home-lab hosting.
 | `spotify.js` | Spotify PKCE login, now-playing, seek |
 | `lyrics.js` | LRCLIB synced lyrics, LRC and UltraStar parsing |
 | `melody.js` | Live song pitch: the lead melody's pitch from the shared tab's spectrum |
-| `tv.html`, `tv.js` | The TV karaoke screen (song list, lyrics, pitch bars, score) |
-| `karaoke.js` | UltraStar read/write, karaoke scoring, lyric line on screen, phone -> TV messages |
-| `android-tv/`, `tools/build-tv-apk.sh` | The Fire TV app (WebView, phone pitch on UDP 47321, songs and backups on 47322: `TvServer.java`) |
+| `tv.html`, `tv.js` | The karaoke screen for the TV (song list, lyrics, pitch bars, score) |
+| `mic.js` | The laptop's mic for the karaoke screen, Hear my mic, when each pitch was sung |
+| `karaoke.js` | UltraStar read/write, karaoke scoring, lyric line on screen |
+| `Start Karaoke on TV.bat` | The laptop's one-file start (Python needed, git not) |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Offline/installable app (network-first cache) |
 | `examples/` | Exercise charts: scale warm-up, arpeggios, sustain, echo, and the carols and songs (`carol-*.txt`, `song-*.txt`, made by `tools/make-carols.cjs`) |
 | `tools/make_chart.py`, `tools/server.py`, `tools/requirements.txt` | Chart generator and local server with POST `/api/chart` (listens on 127.0.0.1 only) |
@@ -317,6 +304,10 @@ From how the project was built:
 
 ## Changes by the autopilot
 
+- **31 Dec 2026 (karaoke on a laptop; his request)**: the Fire TV app, its server, the phone's "Karaoke on TV" panel and the UDP link are
+  removed (still in git history). Entries below that mention them are history. New: `mic.js`, the songs
+  folder in `tools/server.py`, `Start Karaoke on TV.bat`, updates without git. Tests: `mic`, `songs`, `update`, e2e `laptop`; the workflow
+  "windows" runs both start files and the whole screen on Windows.
 - **30 Dec 2026 (Live song pitch uses the stereo sound; tests `melody`, e2e `live-song-pitch`, melody-songs.mjs)**: measured
   on real produced songs for the first time: 73.3% of the lead's sung time on the right note in mono. `SongMelody` (melody.js)
   turns down what lies beside the singer's place in the stereo sound, which it learns from the last 15 s (the middle at
