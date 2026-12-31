@@ -26,7 +26,7 @@ test('news', async ({ url, newPage, check, shot, sleep }) => {
     check(`${name}: the list opens`, n >= 4 && await p.evaluate(() => document.getElementById('news').open), n);
     if (process.env.SHOTS) await shot(p, `news-${width}.png`);
     check(`${name}: Close can be reached`, await p.evaluate(() => { const b = document.querySelector('#news form > button'); b.scrollIntoView(); const r = b.getBoundingClientRect(); return r.bottom <= innerHeight + 1 && r.top >= -1; }));
-    await p.click('#news-body li:first-child button');
+    await p.click('#news-body button:has-text("Start it")');
     await p.waitForFunction(() => /^1 of 6/.test(document.getElementById('daily-bar').textContent) && window.__state.exerciseMode);
     check(`${name}: “Start it” starts Today’s practice, the list is closed`, await p.evaluate(() => !document.getElementById('news').open && document.querySelector('section.stage').getBoundingClientRect().top >= -1));
     await p.reload(); await sleep(400);
