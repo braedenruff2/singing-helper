@@ -137,7 +137,8 @@ async function newerApp() {
   askAt = performance.now() + (mine > 0 ? 600e3 : 6 * 3600e3);
   if (!(mine > 0)) return;
   try {
-    const r = await fetch(NEWEST, { cache: 'no-store' });
+    const sig = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined;
+    const r = await fetch(NEWEST, { cache: 'no-store', ...(sig ? { signal: sig } : {}) });
     if (!r.ok) return;
     const v = await r.json();
     if (!v || !Number.isInteger(v.code)) return;

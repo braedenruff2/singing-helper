@@ -528,4 +528,107 @@ test('spotify-robust', async ({ url, newPage, check, sleep }) => {
   const st13 = await p13.evaluate(() => ({ shownId: window.__state.shownId, lyrics: !!(window.__state.lyrics && window.__state.lyrics.length), spStatus: document.getElementById('sp-status').textContent }));
   check('throwing offset_/key_ storage does not break onTrackChange or lyrics', st13.shownId === 'trkM' && st13.lyrics && st13.spStatus === '', JSON.stringify(st13));
   await p13.close();
+
+  // 21. 200 OK with empty or malformed JSON in nowPlaying() throws a temporary error (not raw SyntaxError)
+  const p14 = await newPage();
+  let np14Mode = 'play';
+  await p14.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => {
+    if (np14Mode === 'badjson') return r.fulfill({ status: 200, contentType: 'application/json', body: '<html>oops' });
+    if (np14Mode === 'nullprog') return r.fulfill({ json: { is_playing: true, progress_ms: null, item: { type: 'track', id: 'trkN', name: 'Song N', artists: [{ name: 'Art' }], duration_ms: 180000 } } });
+    if (np14Mode === 'nulldur') return r.fulfill({ json: { is_playing: true, progress_ms: 5000, item: { type: 'track', id: 'trkN', name: 'Song N', artists: [{ name: 'Art' }], duration_ms: null } } });
+    return r.fulfill({ json: { is_playing: true, progress_ms: 40000, item: { type: 'track', id: 'trkN', name: 'Song N', artists: [{ name: 'Art' }], duration_ms: 180000 } } });
+  });
+  await p14.route('https://lrclib.net/**', (r) => r.fulfill({ status: 404, json: {} }));
+  await p14.goto(url);
+  await p14.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+    localStorage.setItem('chart_trkN', '#TITLE:Song N\n#BPM:300\n#GAP:1000\n: 0 10 0 a\nE\n');
+  });
+  await p14.reload();
+  await p14.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkN' && window.__state.chart, null, { timeout: 5000 });
+  np14Mode = 'badjson';
+  const badJsonRes = await p14.evaluate(async () => {
+    const m = await import('/spotify.js');
+    try { await m.nowPlaying(); return { ok: true }; } catch (e) { return { ok: false, temp: !!e.temporary, msg: e.message }; }
+  });
+  check('200 malformed JSON in nowPlaying throws temporary error', !badJsonRes.ok && badJsonRes.temp && /unreadable/i.test(badJsonRes.msg), JSON.stringify(badJsonRes));
+
+  // 22. progress_ms: null keeps existing run intact (never falsely triggers newRun), duration_ms: null -> 0
+  await p14.evaluate(() => {
+    window.__state.runSong = 'Song N';
+    for (let i = 0; i < 6; i++) window.__state.hits.set(i, { good: 4, total: 4, near: 4, sum: 0, sq: 0, trace: [] });
+  });
+  np14Mode = 'nullprog';
+  await p14.waitForFunction(() => !window.__state.track, null, { timeout: 4000 }).catch(() => {});
+  const nullProgSt = await p14.evaluate(() => ({ track: window.__state.track, hits: window.__state.hits.size, hist: JSON.parse(localStorage.getItem('history') || '[]').length }));
+  check('progress_ms: null is treated as no position without resetting the run', nullProgSt.track === null && nullProgSt.hits === 6 && nullProgSt.hist === 0, JSON.stringify(nullProgSt));
+  np14Mode = 'nulldur';
+  const durRes = await p14.evaluate(async () => { const m = await import('/spotify.js'); return m.nowPlaying(); });
+  check('duration_ms: null becomes 0 instead of null', !!durRes && durRes.durationMs === 0, JSON.stringify(durRes));
+  await p14.close();
+
+  // 23. onSpotifyLoggedOut freezes track.isPlaying so lyrics/clock stop advancing on a logged-out ghost song
+  const p15 = await newPage();
+  let rev15 = false;
+  await p15.route('https://accounts.spotify.com/api/token', (r) => r.fulfill({ status: 400, json: { error: 'invalid_grant' } }));
+  await p15.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => (rev15
+    ? r.fulfill({ status: 401, json: {} })
+    : r.fulfill({ json: { is_playing: true, progress_ms: 20000, item: { type: 'track', id: 'trkP', name: 'Song P', artists: [{ name: 'Art' }], duration_ms: 180000 } } })));
+  await p15.route('https://lrclib.net/**', (r) => r.fulfill({ status: 404, json: {} }));
+  await p15.goto(url);
+  await p15.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+  });
+  await p15.reload();
+  await p15.waitForFunction(() => window.__state.track && window.__state.track.id === 'trkP', null, { timeout: 5000 });
+  rev15 = true;
+  await p15.waitForFunction(() => !document.getElementById('sp-setup').hidden, null, { timeout: 5000 });
+  const pos1 = await p15.evaluate(() => ({ playing: window.__state.track && window.__state.track.isPlaying, pos: window.__songPos() }));
+  await sleep(350);
+  const pos2 = await p15.evaluate(() => window.__songPos());
+  check('logged out mid-song freezes track playback instead of ghost-scrolling', pos1.playing === false && Math.abs(pos2 - pos1.pos) < 5, JSON.stringify({ pos1, pos2 }));
+  await p15.close();
+
+  // 24. #sp-login handles throwing storage cleanly; #sp-logout keeps an in-progress run before reload
+  const p16 = await newPage();
+  p16.removeAllListeners('dialog');
+  const p16msgs = [], p16errs = [];
+  p16.on('dialog', (d) => { p16msgs.push(d.message()); d.dismiss().catch(() => {}); });
+  p16.on('pageerror', (e) => p16errs.push(e.message));
+  await p16.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => r.fulfill({ status: 204 }));
+  await p16.goto(url);
+  await p16.evaluate(() => {
+    Storage.prototype.setItem = function () { throw new DOMException('blocked', 'SecurityError'); };
+  });
+  await p16.click('#sp-login');
+  await sleep(150);
+  check('Connect Spotify with blocked storage alerts cleanly without uncaught error', p16msgs.length === 1 && p16errs.length === 0, JSON.stringify({ p16msgs, p16errs }));
+  await p16.close();
+
+  const p17 = await newPage();
+  await p17.route('https://api.spotify.com/v1/me/player/currently-playing', (r) => r.fulfill({ status: 204 }));
+  await p17.goto(url);
+  await p17.evaluate(() => {
+    localStorage.setItem('sp_client_id', 'x');
+    localStorage.setItem('sp_access', 'a1');
+    localStorage.setItem('sp_refresh', 'r1');
+    localStorage.setItem('sp_expires', String(Date.now() + 3600e3));
+  });
+  await p17.reload();
+  await p17.waitForSelector('#sp-on:not([hidden])');
+  await p17.evaluate(() => {
+    window.__state.chart = { title: 'Logout song', notes: [] };
+    window.__state.runSong = 'Logout song';
+    for (let i = 0; i < 6; i++) window.__state.hits.set(i, { good: 4, total: 4, near: 4, sum: 0, sq: 0, trace: [] });
+  });
+  await Promise.all([p17.waitForNavigation(), p17.click('#sp-logout')]);
+  const savedHist = await p17.evaluate(() => JSON.parse(localStorage.getItem('history') || '[]'));
+  check('Disconnect mid-song keeps the in-progress run before reload', savedHist.some((r) => r.song === 'Logout song' && r.notes === 6), JSON.stringify(savedHist));
+  await p17.close();
 }, { mic: 'sing.wav', ignore: /status of (400|401|429)/ });
