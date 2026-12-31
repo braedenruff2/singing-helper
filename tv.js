@@ -353,7 +353,7 @@ const SP_EVERY = 1500, SP_RETRY = 15000;
 function startSpotify() {
   if (!sp.isLoggedIn()) { say('Connect Spotify once on the practice page (Practice page, then Connect Spotify), then come back here.'); return; }
   stopSong();
-  S.sp = { track: null, none: 0, seq: 0, wait: 0, busy: false, timer: setInterval(spotifyPoll, SP_EVERY) };
+  S.sp = { track: null, none: 0, failed: 0, seq: 0, wait: 0, busy: false, timer: setInterval(spotifyPoll, SP_EVERY) };
   if (audio.hasAttribute('src')) { audio.removeAttribute('src'); audio.load(); }
   spotifyBlank('', 'Asking Spotify what’s playing…');
   show('sing');
@@ -378,7 +378,7 @@ async function spotifyPoll() {
   try {
     const np = await sp.nowPlaying();
     if (S.sp !== me) return;
-    me.failed = 0;
+    me.failed = 0; me.out = false;
     if (!np) { // also for a moment between songs or devices: only believed the second time
       if (++me.none >= 2 && (me.track || !me.told)) { spotifyRunEnd(); me.track = null; me.told = true; me.seq++; spotifyBlank('Spotify', 'Play a song in Spotify, here or on your phone'); }
       return;
@@ -396,8 +396,8 @@ async function spotifyPoll() {
   } catch (e) {
     if (S.sp !== me) return;
     if (e.retryAfterMs) me.wait = performance.now() + e.retryAfterMs;
-    if (e.loggedOut) { clearInterval(me.timer); me.track = null; me.seq++; spotifyBlank('Spotify', 'Spotify wants you to log in again: Escape, Practice page, Connect Spotify'); }
-    else if (++me.failed >= 3 && !me.track) $('line').textContent = 'No answer from Spotify: is the laptop online?'; // with a song on, its words go on by themselves
+    if (e.loggedOut) { if (me.out) return; me.out = true; me.told = false; me.track = null; me.seq++; spotifyBlank('Spotify', 'Spotify wants you to log in again: Escape, Practice page, Connect Spotify'); }
+    else if (++me.failed >= 3 && !me.track) { me.told = false; $('line').textContent = 'No answer from Spotify: is the laptop online?'; } // with a song on, its words go on by themselves
   } finally { me.busy = false; }
 }
 // the song's clock, from Spotify's last answer (and the practice page's Offset for this song)
@@ -456,7 +456,9 @@ function spotifyRunEnd() {
   const pts = S.scorer.points, key = 'best_' + S.song.txt, best = bestOf(key);
   if (!pts) return;
   if (best == null || pts > best) store.set(key, pts);
-  toast(S.song.title + ': ' + pts.toLocaleString() + ' · ' + rating(pts) + (best != null && pts > best ? ' · your best' : ''), 7000);
+  const text = S.song.title + ': ' + pts.toLocaleString() + ' · ' + rating(pts) + (best != null && pts > best ? ' · your best' : '');
+  toast(text, 7000);
+  return text;
 }
 async function spotifyPause() {
   const me = S.sp, tr = me && me.track; if (!tr) return;
@@ -479,7 +481,11 @@ $('again').onclick = () => start(S.song);
 function toLibrary() { drawLibrary(); show('library'); if (S.reload) { S.reload = false; songsChanged(); } }
 $('back').onclick = toLibrary;
 function back() {
-  if (S.screen === 'sing') { stopSong(); toLibrary(); return true; }
+  if (S.screen === 'sing') {
+    const said = spotifyRunEnd(); // Spotify's songs have no last screen: Escape at the end mustn't lose the score
+    stopSong(); toLibrary(); if (said) say(said);
+    return true;
+  }
   if (S.screen === 'done') { toLibrary(); return true; }
   return false; // the song list: nothing to go back to
 }

@@ -100,7 +100,21 @@ test('tv-spotify', async ({ url, newPage, check, sleep, shot }) => {
   await p.goto(url); await p.waitForFunction(() => window.__state && window.__state.track, null, { timeout: 5000 });
   await p.click('#karaoke-open');
   check('the practice page\'s button goes straight to the song that\'s playing', await has('Epsilon'), await line());
-  // the login is gone
+  // the login is gone, and back (connected again in another tab)
   pl.status = 401;
   check('login gone: says what to do', await has('log in again', 8000), await line());
-}, { noMic: true, ignore: /status of (400|401|403|503)/ });
+  play('a', 'Alpha'); await fakeSpotifyLogin(p);
+  check('connected again: the words come back', await has('Alpha first line', 4000), await line());
+  play('d', 'Delta');
+  check('… and it still follows from song to song', await has('Delta first line', 5000), await line());
+  // Escape during a song with a score: kept, and said on the list
+  play('b', 'Beta'); await p.waitForFunction(() => SHTV.state().song === 'Beta', null, { timeout: 5000 }).catch(() => {});
+  await p.evaluate(async () => { localStorage.removeItem('tv_best_spotify:b'); const e = performance.now() + 1500; while (performance.now() < e) { SHTV.sing(440); await new Promise((r) => setTimeout(r, 20)); } });
+  await p.keyboard.press('Escape');
+  check('Escape during a scored song: the score is kept and said', /^Beta: [\d,]+ · /.test(await p.textContent('#add')) && (await p.evaluate(() => JSON.parse(localStorage.getItem('tv_best_spotify:b')))) > 0, await p.textContent('#add'));
+  // no internet from the start
+  pl.status = 500; await p.click('#spotify');
+  check('no answer from Spotify from the start: says so', await has('No answer from Spotify', 8000), await line());
+  pl.status = 204;
+  check('… answering again with nothing playing: that message goes', await has('Play a song in Spotify', 6000), await line());
+}, { noMic: true, ignore: /status of (400|401|403|500|503)/ });
