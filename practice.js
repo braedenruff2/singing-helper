@@ -50,13 +50,15 @@ export function slideChart(range) {
 
 // text: a chart made here instead of a file
 export function steps(day, range = null) {
-  const n = dayOf(day), song = SONGS[n % SONGS.length];
+  const raw = dayOf(day);
+  const n = raw == null ? 0 : raw;
+  const song = SONGS[((n % SONGS.length) + SONGS.length) % SONGS.length];
   return [
     { file: 'examples/warmup-scale.txt', name: 'Scale warm-up', tip: 'easy and light' },
     { file: '', text: slideChart(range), name: 'Range slide', tip: 'like a siren: up in one breath, then down' },
     { file: 'examples/arpeggios.txt', name: 'Arpeggios', tip: 'land in the middle of each note' },
     { file: 'examples/sustain.txt', name: 'Long held notes', tip: 'breathe low, keep the line straight' },
-    n % 2 ? { file: 'examples/echo-intervals.txt', name: 'Hear two notes, sing them back', tip: 'listen first, then sing' }
+    ((n % 2) + 2) % 2 ? { file: 'examples/echo-intervals.txt', name: 'Hear two notes, sing them back', tip: 'listen first, then sing' }
       : { file: 'examples/echo.txt', name: 'Hear it, sing it back', tip: 'listen first, then sing' },
     { file: song[0], name: song[1], tip: 'sing along with the melody' },
   ];

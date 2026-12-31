@@ -15,7 +15,7 @@ export class RangeFinder {
   add(t, midi) {
     if (midi == null || !Number.isFinite(midi)) { this.win = []; return; }
     const w = this.win;
-    if (w.length && t - w[w.length - 1][0] > 120) w.length = 0; // frames stopped for a while: not one held note
+    if (w.length && (t < w[w.length - 1][0] || t - w[w.length - 1][0] > 120)) w.length = 0; // frames stopped or clock restarted: not one held note
     w.push([t, midi]);
     while (w.length > 1 && t - w[1][0] >= HOLD_MS) w.shift(); // keep just over HOLD_MS
     if (t - w[0][0] < HOLD_MS || w.length < 6) return;

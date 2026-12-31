@@ -43,5 +43,6 @@ const file = readBackup(makeBackup(store({ daily: JSON.stringify(run(-1, -2)) })
 const here = store({ daily: JSON.stringify(run(0)) });
 restoreBackup(here, file);
 check('a restored backup adds its practice days to the ones here', streak(readDays(here.getItem('daily')), D) === 3, here.getItem('daily'));
+check('steps handles pre-1970 and invalid dates without throwing', steps('1969-12-31').length === 6 && Boolean(steps('1969-12-31')[5].file) && Boolean(steps('bad')[5].file));
 console.log(fails ? `practice: ${fails} FAILED` : 'practice: passed');
 process.exitCode = fails ? 1 : 0;
