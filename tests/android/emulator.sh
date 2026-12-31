@@ -50,6 +50,23 @@ else
   cmp -s "$OUT/1-open.png" "$OUT/3-sing.png" && bad "OK on the remote does nothing" || ok "OK on the remote changes the screen"
   adb shell input keyevent KEYCODE_BACK; sleep 3; shot 4-back; cmp -s "$OUT/3-sing.png" "$OUT/4-back.png" && bad "Back does nothing during a song" || ok "Back leaves the song"
   adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am start -n "$ACT" >/dev/null; sleep 5; alive "home and back"
+
+  # a song added from a PC, then sung with the phone's pitch arriving over the network
+  code_of() { grep -oE 'type the code [0-9]{4}' "$OUT/$1.txt" | head -1 | grep -oE '[0-9]{4}'; }
+  D=$(dirname "$0"); adb emu redir add udp:47321:47321
+  C=$(code_of 1-open); echo "      code on the TV: ${C:-none}"
+  node "$D/tv-song.mjs" add "$C" && ok "a chart and its sound added through the address page" || bad "adding a song through the address page"
+  adb shell am force-stop $PKG; sleep 2; adb shell am start -W -n "$ACT" >/dev/null; sleep 12
+  PID=$(adb shell pidof $PKG | tr -d '\r'); shot 5-added; screen 5-added; has 5-added 'Aa Emulator song' "the added song is in the list after a restart"
+  node "$D/tv-song.mjs" sing 45 > "$OUT/sing.log" 2>&1 & SING=$!
+  sleep 3; shot 6-phone
+  adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 8; shot 7-added-sing
+  adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 4; shot 8-paused; adb shell input keyevent KEYCODE_DPAD_CENTER # pause, carry on
+  sleep 22; shot 9-done
+  wait $SING && ok "the TV hears the phone: $(cat "$OUT/sing.log")" || bad "the TV didn't answer the phone: $(cat "$OUT/sing.log")"
+  adb shell input keyevent KEYCODE_BACK; sleep 3; screen 10-list
+  node "$D/tv-song.mjs" score "$(code_of 5-added)" && ok "sung to the end: best score kept, over 5,000" || bad "no best score of 5,000+ after singing every note"
+  alive "after the added song"
 fi
 adb logcat -d > "$OUT/logcat.txt"
 grep -E " E AndroidRuntime|ANR in $PKG" "$OUT/logcat.txt" | head -20 | grep . && bad "a crash in the log" || ok "no crash in the log"
