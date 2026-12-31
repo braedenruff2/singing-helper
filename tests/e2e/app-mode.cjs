@@ -12,7 +12,7 @@ test('app-mode', async ({ url, newPage, check, sleep }) => {
       updateStatus: () => JSON.stringify(st),
       updateCheck: () => { window.__calls.push('check'); st.busy = true; setTimeout(() => { st.busy = false; st.ready = true; st.readyName = '0.1.2'; st.checked = Date.now(); window.SHUpdateState(); }, 50); },
       updateAllow: () => { window.__calls.push('allow'); st.allowed = true; setTimeout(() => window.SHUpdateState(), 10); },
-      updateInstall: () => window.__calls.push('install'),
+      updateInstall: () => { window.__calls.push('install'); setTimeout(() => { st.error = 'install: cancelled'; window.SHUpdateState(); }, 40); },
     };
   });
   await p.goto(url);
@@ -27,6 +27,8 @@ test('app-mode', async ({ url, newPage, check, sleep }) => {
   check('a downloaded update offers "Update now"', /0\.1\.2 is downloaded/.test(await p.textContent('#updates')));
   await p.click('#upd-install');
   check('calls go to Android', (await p.evaluate(() => window.__calls.join())) === 'allow,check,install', await p.evaluate(() => window.__calls.join()));
+  await p.waitForFunction(() => /install: cancelled/.test(document.getElementById('updates').textContent) && !document.getElementById('upd-install').disabled, null, { timeout: 3000 }).catch(() => {});
+  check('failed install notifies the page, shows the error, and re-enables Update now', /install: cancelled/.test(await p.textContent('#updates')) && !(await p.isDisabled('#upd-install')), await p.textContent('#updates'));
   await sleep(300);
   check('no service worker in the app', (await p.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)) === 0);
   await p.click('#start');

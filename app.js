@@ -2242,13 +2242,13 @@ function setupTick() {
     }
   }
   const p = state.pitch;
-  if (p) {
+  if (p && !setup.roomBusy) {
     const n = NAMES[((Math.round(p.midi) % 12) + 12) % 12] + (Math.floor(Math.round(p.midi) / 12) - 1);
     setup.notes.set(n, (setup.notes.get(n) || 0) + 1);
     // held: within about half a semitone of where it started for 0.6 s (vibrato doesn't break it; this ticks every 100 ms)
     if (setup.run && Math.abs(p.midi - setup.runMidi) < 0.6) setup.run++; else { setup.run = 1; setup.runMidi = p.midi; }
     if (setup.run >= 6) setup.held = NAMES[((Math.round(setup.runMidi) % 12) + 12) % 12] + (Math.floor(Math.round(setup.runMidi) / 12) - 1);
-    if (!setup.roomBusy && setup.an && setup.roomDone && setup.level > Math.max(0.001, setup.roomRms * 1.08)) {
+    if (setup.an && setup.roomDone && setup.level > Math.max(0.001, setup.roomRms * 1.08)) {
       setup.voiceSamples.push(setup.level);
       if (setup.voiceSamples.length > 200) setup.voiceSamples.shift();
       if (setup.voiceSamples.length >= 10) setup.voiceRms = medianNum(setup.voiceSamples); // a second of singing, not a loud moment of the TV
