@@ -145,6 +145,14 @@ check('syllables like make_chart.py', [['singing', 'sing|ing'], ['little', 'lit|
     [{ t: 0, text: 'one two three four' }, { t: 1200, text: 'five six' }]);
   check('attachLyrics: legato last syllable 300 ms before the next line stays on its line', JSON.stringify(fast.lineStarts) === '[0,4]' && fast.texts[3].trim() === 'four', JSON.stringify(fast));
   check('syllables: capital accented vowels', syllables('ÉTÉ').length === 2, JSON.stringify(syllables('ÉTÉ')));
+  // unsorted lyrics and a same-timestamp instrumental marker must not starve the sung line
+  const dup = attachLyrics([{ s: 1000, d: 300, m: 60 }, { s: 1400, d: 300, m: 62 }],
+    [{ t: 5000, text: 'later' }, { t: 950, text: 'hi there' }, { t: 950, text: '♪' }]);
+  check('attachLyrics: unsorted lines and same-timestamp marker still attach lyrics', dup.texts[0].trim() === 'hi' && dup.texts[1].trim() === 'there' && dup.lineStarts.join() === '0', JSON.stringify(dup));
+  // malformed word with non-finite t must not stretch keepSung's window
+  const badHeld = keepSung([{ s: 1000, d: 300, m: 60 }, { s: 12000, d: 300, m: 62 }],
+    [{ t: 1000, text: '', end: 20000, words: [{ t: 1000, end: 2000, text: '' }, { t: NaN, end: 18000, text: '' }] }]);
+  check('keepSung: malformed held word with NaN t does not stretch window', badHeld.length === 1 && badHeld[0].s === 1000, JSON.stringify(badHeld));
 }
 console.log(fails ? `notes: ${fails} FAILED` : 'notes: passed');
 process.exit(fails ? 1 : 0);

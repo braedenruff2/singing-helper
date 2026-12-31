@@ -108,10 +108,12 @@ const leadOf = (notes, k) => (k === 0 || notes[k].s - (notes[k - 1].s + notes[k 
 // lines: [{t, text}] (synced lyrics, ms). Gives each note a syllable ("~" = a held vowel); returns {texts, lineStarts}.
 export function attachLyrics(notes, lines) {
   const texts = notes.map(() => '~'), lineStarts = [];
-  (lines || []).forEach((ln, li) => {
+  const ls = (lines || []).filter((l) => l && Number.isFinite(l.t)).slice().sort((a, b) => a.t - b.t);
+  ls.forEach((ln, li) => {
     const body = sungText(ln.text);
     if (!body) return;
-    const end = li + 1 < lines.length ? lines[li + 1].t : ln.t + 8000;
+    const next = ls.slice(li + 1).find((x) => x.t > ln.t);
+    const end = next ? next.t : ln.t + 8000;
     const idx = [];
     notes.forEach((n, k) => { const at = n.s + leadOf(notes, k); if (at >= ln.t && at < end) idx.push(k); });
     if (!idx.length) return;
@@ -169,14 +171,15 @@ export function keepSung(notes, lines) {
   const ls = (lines || []).filter((l) => l && Number.isFinite(l.t)).slice().sort((a, b) => a.t - b.t);
   const win = [];
   ls.forEach((l, i) => {
-    const held = (l.words || []).some((w) => Number.isFinite(w.t) && Number.isFinite(w.end) && w.end > w.t);
+    const heldWords = (l.words || []).filter((w) => Number.isFinite(w.t) && Number.isFinite(w.end) && w.end > w.t);
+    const held = heldWords.length > 0;
     if (!sungText(l.text) && !held) return;
     const next = ls.slice(i + 1).find((x) => x.t > l.t);
     // the last line: at least 8 s (parseLrc gives it a nominal 5 s end)
     const own = Number.isFinite(l.end) && l.end > l.t ? l.end : null;
     const limit = next ? (own != null ? own : next.t) : Math.max(own || 0, l.t + 8000);
     const letters = sungText(l.text).replace(/\s/g, '').length;
-    const heldEnd = held ? Math.max(...l.words.filter((w) => Number.isFinite(w.end)).map((w) => w.end)) : -Infinity;
+    const heldEnd = held ? Math.max(...heldWords.map((w) => w.end)) : -Infinity;
     const end = Math.min(limit, Math.max(l.t + Math.max(4000, letters * 700), heldEnd));
     const start = l.t - LEAD;
     if (win.length && start <= win[win.length - 1][1]) win[win.length - 1][1] = Math.max(win[win.length - 1][1], end + 200);
