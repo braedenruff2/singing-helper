@@ -2,6 +2,7 @@
 // Add a line here when something new should be found by him: day (its release), what it is in plain words, and optionally
 // the button to try it with (an id on the page). Plain functions, no DOM: tests/news.mjs. The page part is in app.js.
 export const NEWS = [
+  { day: '2026-12-31', text: '“Hear my mic” plays your voice through the speakers or TV, with its own volume (Microphone panel; off until you tick it).' },
   { day: '2026-12-30', text: '“Today’s practice”: six short steps by themselves in about 3 minutes, with your days in a row.', btn: 'daily', label: 'Start it' },
   { day: '2026-12-30', text: 'Karaoke with the TV on: “Check my setup” can measure the room, so the TV’s own singer isn’t scored.', btn: 'setup-btn', label: 'Check my setup' },
   { day: '2026-12-26', text: 'Songs to sing with their melody: Amazing Grace, Auld Lang Syne, Twinkle Twinkle, Happy Birthday, and six carols (Exercise list).' },

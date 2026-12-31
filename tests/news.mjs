@@ -13,7 +13,7 @@ const all = unseen(old);
 check('used before this existed: everything since 28 Nov, one line per button', all.length === NEWS.length - 1 && new Set(all.filter((n) => n.btn).map((n) => n.btn)).size === all.filter((n) => n.btn).length, all.length);
 markSeen(old);
 check('seen once: nothing left', unseen(old).length === 0 && old.getItem('news') === NEWS[0].day);
-check('the next update: only what is newer', unseen(store({ news: '2026-12-26' })).every((n) => n.day > '2026-12-26') && unseen(store({ news: '2026-12-26' })).length === 2);
+check('the next update: only what is newer', unseen(store({ news: '2026-12-26' })).every((n) => n.day > '2026-12-26') && unseen(store({ news: '2026-12-26' })).length === 3);
 check('a damaged value counts as not seen', unseen(store({ news: 'x', history: '[]' })).length === all.length);
 check('storage switched off: nothing, no error', unseen({ get length() { throw new Error('no'); }, getItem() { throw new Error('no'); } }).length === 0);
 check('offline copy and the phone app have this file', fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8').includes("'news.js'") && /WEB=.*\bnews\.js\b/.test(fs.readFileSync(new URL('../tools/build-apk.sh', import.meta.url), 'utf8')));

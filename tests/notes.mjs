@@ -149,6 +149,8 @@ check('syllables like make_chart.py', [['singing', 'sing|ing'], ['little', 'lit|
   const dup = attachLyrics([{ s: 1000, d: 300, m: 60 }, { s: 1400, d: 300, m: 62 }],
     [{ t: 5000, text: 'later' }, { t: 950, text: 'hi there' }, { t: 950, text: '♪' }]);
   check('attachLyrics: unsorted lines and same-timestamp marker still attach lyrics', dup.texts[0].trim() === 'hi' && dup.texts[1].trim() === 'there' && dup.lineStarts.join() === '0', JSON.stringify(dup));
+  const two = attachLyrics([1000, 1400, 1800, 2200].map((s) => ({ s, d: 300, m: 60 })), [{ t: 950, text: 'one two three four' }, { t: 950, text: 'uno dos' }]);
+  check('attachLyrics: two sung lines at one moment: the first, not a mix', two.texts.map((x) => x.trim()).join() === 'one,two,three,four' && two.lineStarts.join() === '0', JSON.stringify(two));
   // malformed word with non-finite t must not stretch keepSung's window
   const badHeld = keepSung([{ s: 1000, d: 300, m: 60 }, { s: 12000, d: 300, m: 62 }],
     [{ t: 1000, text: '', end: 20000, words: [{ t: 1000, end: 2000, text: '' }, { t: NaN, end: 18000, text: '' }] }]);

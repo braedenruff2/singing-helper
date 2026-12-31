@@ -111,7 +111,7 @@ export function attachLyrics(notes, lines) {
   const ls = (lines || []).filter((l) => l && Number.isFinite(l.t)).slice().sort((a, b) => a.t - b.t);
   ls.forEach((ln, li) => {
     const body = sungText(ln.text);
-    if (!body) return;
+    if (!body || ls.slice(0, li).some((x) => x.t === ln.t && sungText(x.text))) return; // a second line at the same moment would mix its words into the first's
     const next = ls.slice(li + 1).find((x) => x.t > ln.t);
     const end = next ? next.t : ln.t + 8000;
     const idx = [];
