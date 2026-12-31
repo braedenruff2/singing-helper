@@ -74,16 +74,22 @@ final class Updater {
     /** Looks for a newer version on GitHub and downloads it. Off the main thread; quiet on failure. */
     static void check(final Context app, boolean force, final Listener l) {
         final SharedPreferences p = prefs(app);
-        long dt = System.currentTimeMillis() - p.getLong("checked", 0);
-        if (busy || (!force && dt >= 0 && dt < CHECK_EVERY_MS)) { if (l != null && !busy) l.onUpdateState(); return; }
-        busy = true;
+        boolean start, notify = false;
+        synchronized (Updater.class) {
+            long dt = System.currentTimeMillis() - p.getLong("checked", 0);
+            if (busy || (!force && dt >= 0 && dt < CHECK_EVERY_MS)) { start = false; notify = !busy; }
+            else { busy = true; start = true; }
+        }
+        if (!start) { if (l != null && notify) l.onUpdateState(); return; }
         new Thread(() -> {
             String err = "";
             try {
                 try { tryFrom(app, GITHUB); } catch (Exception e) { err = "GitHub: " + e.getMessage(); }
             } finally {
-                p.edit().putLong("checked", System.currentTimeMillis()).putString("error", err).apply();
-                busy = false;
+                synchronized (Updater.class) {
+                    p.edit().putLong("checked", System.currentTimeMillis()).putString("error", err).apply();
+                    busy = false;
+                }
                 if (l != null) l.onUpdateState();
             }
         }, "sh-update").start();
