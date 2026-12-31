@@ -2,7 +2,8 @@
 // Add a line here when something new should be found by him: day (its release), what it is in plain words, and optionally
 // the button to try it with (an id on the page). Plain functions, no DOM: tests/news.mjs. The page part is in app.js.
 export const NEWS = [
-  { day: '2026-12-31', text: '“Sing with Spotify” on the karaoke screen (laptop): big words for whatever Spotify plays, song after song.' },
+  // (the evening of 31 Dec; a day later here, or whoever had already seen that day's news would never be told)
+  { day: '2027-01-01', text: '“Sing with Spotify” on the karaoke screen (laptop): big words for whatever Spotify plays, song after song.' },
   { day: '2026-12-31', text: 'Karaoke on the TV now runs on a laptop plugged into the TV, with the mic in the laptop: no Fire TV app, no Wi-Fi in between.' },
   { day: '2026-12-31', text: '“Hear my mic” plays your voice through the speakers or TV, with its own volume (Microphone panel; off until you tick it).' },
   { day: '2026-12-30', text: '“Today’s practice”: six short steps by themselves in about 3 minutes, with your days in a row.', btn: 'daily', label: 'Start it' },

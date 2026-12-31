@@ -65,8 +65,8 @@ test('tv-walk', async ({ newPage, url, check, sleep }) => {
   // on through the mic buttons to the very first one, where it stays (never loses focus), and back
   const left = [];
   for (let i = 0; i < 12; i++) { await p.keyboard.press('ArrowLeft'); left.push((await getFocus()).id); }
-  check('ArrowLeft goes on over Hear my mic, Mic, Practice page and Full screen, and stays on the first', left.join() === ['hear', 'mic', 'practice', ...Array(9).fill('full')].join(), left.join());
-  for (let i = 0; i < 4; i++) await p.keyboard.press('ArrowRight');
+  check('ArrowLeft goes on over Hear my mic, Mic, Practice page, Full screen and Sing with Spotify, and stays on the first', left.join() === ['hear', 'mic', 'practice', 'full', ...Array(8).fill('spotify')].join(), left.join());
+  for (let i = 0; i < 5; i++) await p.keyboard.press('ArrowRight');
   foc = await getFocus();
   check('and back to Pitch bars', foc && foc.id === 'pitch', JSON.stringify(foc));
 
