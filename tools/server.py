@@ -6,7 +6,8 @@
 Same as `python -m http.server`, plus:
 - POST /api/chart runs make_chart.py on the uploaded audio and returns the UltraStar text.
 - /songs/ is his karaoke songs folder (Music/Singing Helper, or SH_SONGS_DIR): UltraStar .txt files with their audio,
-  in subfolders if he likes. /songs/index.json lists them for tv.html; PUT /api/songs?name=x adds a file;
+  in subfolders if he likes. /songs/index.json lists them for tv.html; PUT /api/songs?name=x adds a file
+  (&folder=Song pack: in that subfolder);
   POST /api/songs/open opens the folder on this computer. Nothing in it is ever deleted.
 Listens on 127.0.0.1 only.
 Works without the chart packages too (then it's just the web server and "Make notes" stays hidden).
@@ -117,6 +118,18 @@ def safe_name(name):
     return stem[:120] + ext if stem and ext.lower() in AUDIO + (".txt",) else None
 
 
+def safe_folder(rel):
+    """The subfolder an added song pack goes in, as a list of plain names ([]: the songs folder itself)."""
+    out = []
+    for p in re.split(r"[\\/]", rel or ""):
+        p = re.sub(r'[<>:"|?*\x00-\x1f]', "_", unicodedata.normalize("NFC", p)).strip().lstrip(".")[:80].strip(" .")
+        if re.match(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\.|$)", p):
+            p = "_" + p
+        if p:
+            out.append(p)
+    return out[:5]
+
+
 class NoSinging(Exception):
     """The audio has no sung notes (an instrumental, or silence): there's no chart to make."""
 
@@ -224,16 +237,20 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(404, {"error": "not found"})
         if not self.local(need_origin=True):
             return self.reply(403, {"error": "forbidden origin"})
-        name = safe_name(urllib.parse.parse_qs(u.query).get("name", [""])[0])
+        q = urllib.parse.parse_qs(u.query)
+        given = q.get("name", [""])[0]
+        name = safe_name(given)
         try:
             n = int(self.headers.get("Content-Length", -1))
         except ValueError:
             n = -1
         if not name:
+            if given.lower().endswith((".zip", ".rar", ".7z")):
+                return self.refuse(n, 400, "unpack it first (right-click, Extract all), then add the folder")
             return self.refuse(n, 400, "only UltraStar .txt and audio files (" + " ".join(AUDIO) + ")")
         if n < 0 or n > MAX_UPLOAD:
             return self.refuse(n, 400, "too big (200 MB at most)")
-        top = songs_dir()
+        top = os.path.join(songs_dir(), *safe_folder(q.get("folder", [""])[0]))
         part = None
         try:
             os.makedirs(top, exist_ok=True)

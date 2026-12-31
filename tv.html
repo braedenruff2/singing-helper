@@ -31,6 +31,7 @@
   #sing-top { display: flex; align-items: baseline; gap: 1em; }
   #now { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
   #score { font-size: 1.8em; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #mic-note { flex: 0 1 auto; min-width: 0; color: var(--gold); }
   #bars { flex: 1; width: 100%; min-height: 0; background: #0f1630; border-radius: .6em; }
   #lyrics { text-align: center; min-height: 6.5em; }
   .pitch-off #bars { display: none; }
@@ -81,12 +82,12 @@
   <p class="meta" id="help">Arrows to choose, Enter to sing. During a song: Enter pauses, Escape stops, left/right if the words are early or late.</p>
 </section>
 <section id="sing" hidden aria-label="Singing">
-  <div id="sing-top"><span id="now"></span><span id="score" aria-label="Score">0</span></div>
+  <div id="sing-top"><span id="now"></span><span id="mic-note" role="status" hidden></span><span id="score" aria-label="Score">0</span></div>
   <canvas id="bars" aria-hidden="true"></canvas>
   <div id="lyrics" aria-live="off"><div id="dots"></div><p id="line"></p><p id="line2" hidden></p><p id="next"></p></div>
   <div id="progress"><i></i></div>
   <audio id="audio" preload="auto"></audio>
-  <div id="paused" hidden><p>Paused: Enter to carry on, Escape to stop<br><small>Words early or late? ◀ ▶ moves them (kept for this song)</small></p></div>
+  <div id="paused" hidden><p><span id="paused-why">Paused: Enter to carry on, Escape to stop</span><br><small>Words early or late? ◀ ▶ moves them (kept for this song)</small></p></div>
   <div id="offs" hidden role="status"></div>
 </section>
 <section id="done" hidden aria-label="Score">

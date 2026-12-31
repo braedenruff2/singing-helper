@@ -1,6 +1,6 @@
 // mic.js: the moment each pitch was sung (audio clock -> page clock), and how many of them go on to the score.
 //   node tests/mic.mjs
-import { SungClock, Pace } from '../mic.js';
+import { SungClock, Pace, micIndex } from '../mic.js';
 let fails = 0;
 const check = (l, ok, d) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${l}${d !== undefined ? '  (' + JSON.stringify(d) + ')' : ''}`); if (!ok) fails++; };
 const run = (clock, pace, list) => { const out = []; for (const [hz, now, at] of list) { const t = clock.place(now, at); if (pace.take(hz, t)) out.push([hz, t]); } return out; };
@@ -20,6 +20,13 @@ const run = (clock, pace, list) => { const out = []; for (const [hz, now, at] of
   for (let i = 0; i < 100; i++) c.place(20000 + i * 2.67, 30 + i * 0.00267);
   for (let i = 0; i < 200; i++) t = c.place(20567 + i * 2.67, 30.267 + i * 0.00267);
   check('after an audio-clock stall the stamps are back on time', Math.abs(20567 + 199 * 2.67 - t) < 30, t);
+}
+{ // which mic in the list is the one in use
+  const all = [{ deviceId: 'a', groupId: 'g1', label: 'Microphone (Realtek)' }, { deviceId: 'b', groupId: 'g2', label: 'WOW receiver' }, { deviceId: 'c', groupId: 'g3', label: 'WOW receiver' }];
+  check('two receivers with one name: told apart by id', micIndex(all, { deviceId: 'c', groupId: 'g3', label: 'WOW receiver' }) === 2);
+  check('opened as the default: found by its group', micIndex(all, { deviceId: 'default', groupId: 'g1', label: 'Default - Microphone (Realtek)' }) === 0);
+  check('one card with two inputs: the one named', micIndex([{ deviceId: 'x', groupId: 'g1', label: 'Line In (Realtek)' }, ...all], { deviceId: 'default', groupId: 'g1', label: 'Default - Microphone (Realtek)' }) === 1);
+  check('no id: by name; unknown: not there', micIndex(all, { label: 'WOW receiver' }) === 1 && micIndex(all, { deviceId: 'z', label: 'Other' }) === -1 && micIndex(all) === -1);
 }
 check('no audio time given: now', new SungClock().place(5, undefined) === 5);
 console.log(fails ? `mic: ${fails} FAILED` : 'mic: passed');

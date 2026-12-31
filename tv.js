@@ -33,7 +33,7 @@ const S = {
 };
 
 // ---------------------------------------------------------------- the singer's pitch
-const mic = new LocalMic({ onpitch: heard, onchange: () => { controls(); status(); } });
+const mic = new LocalMic({ onpitch: heard, onchange: () => { controls(); status(); micNote(); } });
 function heard(hz, at) {
   if (hz > 0) S.heard = { hz, at: performance.now() };
   pitch(hz, at);
@@ -52,6 +52,7 @@ function pitch(hz, arrived) {
   if (S.screen !== 'sing' || !S.pitchOn || S.paused || !S.scorer) return;
   const t = songTime(arrived) - S.lag;
   const midi = hz > 0 ? hzToMidi(hz) : null;
+  if (midi != null) S.voiced = true;
   if (S.raw.length < 30000) S.raw.push({ t: t + S.lag, midi }); // as it arrived: for working out the right Mic delay
   S.scorer.frame(t, midi);
   S.trail.push({ t, midi });
@@ -68,6 +69,16 @@ function status() {
   else if (mic.starting) el.textContent = 'Mic: starting (allow it if the browser asks)…';
   else if (mic.error) el.textContent = 'Mic ' + mic.error;
   else el.textContent = S.pitchOn || S.hear ? 'Mic is off: press Mic to turn it on' : '';
+}
+// while singing with the bars on: why nothing is scored (the list's status line isn't on the screen then)
+function micNote() {
+  const el = $('mic-note'); let s = '';
+  if (S.screen === 'sing' && S.pitchOn && !S.paused) {
+    if (mic.starting) s = 'Mic: starting…';
+    else if (!mic.on) s = 'No score: mic ' + (mic.error || 'is off');
+    else if (!S.voiced && S.due > 10000) s = 'Nothing heard from ' + mic.label + ': is it switched on? (Escape, then Mic for another one)';
+  }
+  if (el.textContent !== s) { el.textContent = s; el.hidden = !s; }
 }
 const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 function noteName(midi) { const m = Math.round(midi); return NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); }
@@ -92,9 +103,11 @@ async function loadLibrary() {
   for (const c of builtinSongs(window.__today || new Date())) entries.push({ txt: c, audio: null, builtin: true });
   for (const w of WARMUPS) entries.push({ txt: w, audio: null, warmup: true, builtin: true });
   const songs = [];
-  for (const e of entries) {
+  const texts = []; let at0 = 0; // 8 at a time: a big folder one by one takes long
+  await Promise.all(Array.from({ length: 8 }, async () => { while (at0 < entries.length && ticket === libTicket) { const i = at0++; texts[i] = await getText(entries[i].txt).catch(() => null); } }));
+  for (const [i, e] of entries.entries()) {
     try {
-      const text = await getText(e.txt);
+      const text = texts[i]; if (text == null) continue;
       const c = parseUltraStar(text);
       const mp3 = (/^#AUDIO:(.*)$/mi.exec(text) || /^#MP3:(.*)$/mi.exec(text) || [])[1]; // #AUDIO: UltraStar format 1.x
       const audio = e.builtin ? null : e.audio || (mp3 && mp3.trim() ? new URL(encodeURIComponent(mp3.trim()), new URL(e.txt, location.href)).href : null);
@@ -150,6 +163,7 @@ $('lag').onclick = () => { const i = LAGS.findIndex((x) => x > S.lag); S.lag = L
 
 // ---------------------------------------------------------------- singing
 const audio = $('audio');
+let micPerm = null; // whether the browser will ask for the mic
 function show(screen) {
   S.screen = screen;
   for (const id of ['library', 'sing', 'done']) $(id).hidden = id !== screen;
@@ -169,13 +183,12 @@ function start(song) {
   S.endT = songEnd();
   S.scorer = new Scorer(S.chart, { tolerance: LEVELS[S.level] || LEVELS.normal });
   $('offs').hidden = true;
-  S.trail = []; S.raw = []; S.paused = false; S.ended = false; $('paused').hidden = true;
+  S.trail = []; S.raw = []; S.voiced = false; S.due = 0; S.dueAt = null; S.paused = false; S.ended = false; S.holding = false; $('paused').hidden = true;
   $('now').textContent = song.title + (song.artist ? ' · ' + song.artist : '');
   $('score').textContent = '0';
   $('line').dataset.cur = ''; $('line').textContent = ''; $('line2').hidden = true; $('line2').textContent = ''; $('next').textContent = ''; $('dots').textContent = ''; $('progress').firstElementChild.style.width = '0'; // another song's words must not stay
   show('sing');
   resize();
-  if (S.pitchOn && !mic.on && !mic.starting) mic.open(); // the first time, the browser asks for the mic now
   if (song.audio) {
     audio.src = song.audio;
     audio.currentTime = 0;
@@ -186,6 +199,15 @@ function start(song) {
     S.clock = { base: 0, at: performance.now() };
   }
   if (song.melody && S.melOn) melodyStart(); // a key or click: the audio may start now (Melody Off: no stream at all)
+  if (S.pitchOn && !mic.on && !mic.starting) {
+    const opening = mic.open();
+    // the first time the browser asks for the mic: the song waits for the answer (or Enter), its start isn't missed
+    if (micPerm && micPerm.state === 'prompt') {
+      togglePause(true);
+      opening.then(() => { if (S.holding && S.song === song && S.screen === 'sing' && S.paused) togglePause(); });
+    }
+  }
+  micNote();
 }
 // ---------------------------------------------------------------- the melody of carols and warm-ups (no backing track)
 // A soft tone plays each note of a #MELODY:yes chart, struck at the note's start and fading a little while held, so
@@ -253,14 +275,16 @@ function noAudio(song) {
   $('now').textContent = song.title + ' · (no sound: the audio file didn’t play)';
 }
 audio.onerror = () => { if (S.song && S.song.audio && S.screen === 'sing') noAudio(S.song); };
-function togglePause() {
+function togglePause(hold = false) {
   if (S.screen !== 'sing') return;
   if (S.song && S.song.audio && !S.clock && audio.ended) { finish(); return; } // in the wait after the audio ended: play would restart it
-  S.paused = !S.paused;
+  S.paused = !S.paused; S.holding = hold && S.paused;
+  $('paused-why').textContent = S.holding ? 'Allow the microphone (the browser is asking, top left). Enter: sing without it' : 'Paused: Enter to carry on, Escape to stop';
   $('paused').hidden = !S.paused;
   if (S.clock) { if (S.paused) S.clock = { base: S.clock.base + (performance.now() - S.clock.at), at: 0 }; else S.clock.at = performance.now(); }
   else if (S.paused) audio.pause(); else audio.play().catch(() => {});
   S.scorer.last = null; // no credit for the paused time
+  micNote();
   if (S.paused) melodyAt(0, true); // now: a page hidden by Home draws no more frames to quiet it
 }
 // Left / right while singing: the words (and pitch bars) come earlier / later, 50 ms a press, kept for this song.
@@ -410,6 +434,9 @@ function frame() {
   $('dots').textContent = v.countdown > 0 ? '•'.repeat(Math.ceil(v.countdown * 3)) : '';
   const total = S.endT || 1;
   $('progress').firstElementChild.style.width = Math.max(0, Math.min(100, (t / total) * 100)).toFixed(1) + '%';
+  // how long there have been notes to sing (ms), for "nothing heard"
+  if (S.pitchOn && !S.voiced && !S.paused) { if (S.dueAt != null && t > S.dueAt && t - S.dueAt < 500 && S.scorer.noteAt(t) >= 0) S.due += t - S.dueAt; S.dueAt = t; }
+  micNote();
   if (S.pitchOn) { $('score').textContent = S.scorer.points.toLocaleString(); bars(t); }
 }
 // A sung pitch in the octave it's drawn in: the note due then, else the notes around it, else the middle of the bars.
@@ -479,26 +506,42 @@ document.addEventListener('visibilitychange', keepAwake);
 // ---------------------------------------------------------------- his songs (tools/server.py keeps them in a folder)
 const say = (t) => { $('add').textContent = t; };
 let folder = '';
-const home = () => { say(folder ? 'Your songs: UltraStar .txt files with their audio, in ' + folder + '. Add songs copies them there, or drop files on this page.' : ''); };
-async function addSongs(files) {
-  const all = Array.from(files); if (!folder || !all.length) return;
+const home = () => { say(folder ? 'Your songs: UltraStar .txt files with their audio, in ' + folder + '. Add songs copies them there, or drop files or whole song folders on this page.' : ''); };
+// what was dropped, folders and all: [{file, folder}] (downloaded songs are a folder each, often all with a "notes.txt" in
+// it, so each keeps its folder; the covers and videos in them stay behind)
+async function dropped(dt) {
+  const roots = Array.from(dt.items || []).map((x) => x.webkitGetAsEntry && x.webkitGetAsEntry()).filter(Boolean); // now: gone after the first await
+  if (!roots.some((e) => e.isDirectory)) return Array.from(dt.files, (file) => ({ file, folder: '' }));
+  const out = [];
+  const walk = async (e, folder, deep) => {
+    if (e.isFile) { const file = await new Promise((ok, no) => e.file(ok, no)); if (!folder || /\.(txt|mp3|m4a|ogg|opus|wav|flac|webm)$/i.test(file.name)) out.push({ file, folder }); return; }
+    if (deep > 5) return;
+    const rd = e.createReader(), sub = folder + (folder ? '/' : '') + e.name;
+    for (;;) { const some = await new Promise((ok, no) => rd.readEntries(ok, no)); if (!some.length) break; for (const x of some) await walk(x, sub, deep + 1); } // it hands them out 100 at a time
+  };
+  for (const e of roots) await walk(e, '', 1).catch(() => { /* a folder that can't be read: the others still go */ });
+  return out;
+}
+async function addSongs(all) {
+  if (!folder) return;
+  if (!all.length) { say('No songs in there: a song is an UltraStar .txt file with its audio.'); return; }
   let done = 0; const bad = [];
-  for (const f of all) {
+  for (const { file: f, folder: sub } of all) {
     say('Adding ' + f.name + ' (' + (done + bad.length + 1) + ' of ' + all.length + ')…');
     try {
-      const r = await fetch('api/songs?name=' + encodeURIComponent(f.name), { method: 'PUT', body: f });
+      const r = await fetch('api/songs?name=' + encodeURIComponent(f.name) + (sub ? '&folder=' + encodeURIComponent(sub) : ''), { method: 'PUT', body: f });
       if (r.ok) done++; else bad.push(f.name + ': ' + ((await r.json().catch(() => ({}))).error || r.status));
     } catch (_) { bad.push(f.name + ': the Singing Helper window on this laptop was closed'); }
   }
   await songsChanged();
-  say((done ? 'Added ' + done + (done === 1 ? ' file. ' : ' files. ') : '') + (bad.length ? 'Not added: ' + bad.join('; ') : ''));
+  say((done ? 'Added ' + done + (done === 1 ? ' file. ' : ' files. ') : '') + (bad.length ? 'Not added: ' + bad.slice(0, 3).join('; ') + (bad.length > 3 ? '; and ' + (bad.length - 3) + ' more' : '') : ''));
 }
 $('add-songs').onclick = () => $('files').click();
-$('files').onchange = (e) => { addSongs(e.target.files); e.target.value = ''; };
+$('files').onchange = (e) => { const f = Array.from(e.target.files, (file) => ({ file, folder: '' })); if (f.length) addSongs(f); e.target.value = ''; };
 $('open-songs').onclick = async () => { try { const r = await fetch('api/songs/open', { method: 'POST' }); if (!r.ok) throw 0; say('The folder is open on the laptop (it may be behind this window). Press Look again after changing it.'); } catch (_) { home(); } };
 $('look').onclick = () => songsChanged().then(home);
 document.addEventListener('dragover', (e) => { if (folder) e.preventDefault(); });
-document.addEventListener('drop', (e) => { if (!folder || !e.dataTransfer) return; e.preventDefault(); addSongs(e.dataTransfer.files); });
+document.addEventListener('drop', (e) => { if (!folder || !e.dataTransfer) return; e.preventDefault(); dropped(e.dataTransfer).then(addSongs); });
 (async () => {
   try { const r = await fetch('api/songs', { cache: 'no-store' }); if (r.ok) folder = (await r.json()).folder || ''; } catch (_) { /* not started with the .bat: built-in songs only */ }
   for (const id of ['add-songs', 'open-songs', 'look']) $(id).hidden = !folder;
@@ -508,7 +551,7 @@ document.addEventListener('drop', (e) => { if (!folder || !e.dataTransfer) retur
 // the mic comes on by itself once he has allowed it; the first time, with the first song or the Mic button
 (async () => {
   mic.hear(S.hear);
-  try { const p = await navigator.permissions.query({ name: 'microphone' }); if (p.state === 'granted' && (S.pitchOn || S.hear)) mic.open(); } catch (_) { /* Firefox: with the first song */ }
+  try { const p = micPerm = await navigator.permissions.query({ name: 'microphone' }); if (p.state === 'granted' && (S.pitchOn || S.hear)) mic.open(); } catch (_) { /* Firefox: with the first song */ }
 })();
 controls();
 keepAwake();

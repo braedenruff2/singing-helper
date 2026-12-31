@@ -52,6 +52,17 @@ export class Pace {
   }
 }
 
+// Chrome lists the default mic a second time, as "Default - <its name>" (in the browser's language), with the id
+// "default" and the group of the real one.
+const real = (id) => id && id !== 'default' && id !== 'communications';
+// where the mic in use is in the list: by its id, else its group (it was opened as the default), else its name (two
+// receivers of the same make have the same name, so that comes last); -1: not there
+export function micIndex(all, { deviceId, groupId, label } = {}) {
+  let i = real(deviceId) ? all.findIndex((d) => d.deviceId === deviceId) : -1;
+  if (i < 0 && !real(deviceId) && groupId) { const g = all.filter((d) => d.groupId === groupId); i = g.length ? all.indexOf(g.find((d) => (label || '').endsWith(d.label)) || g[0]) : -1; }
+  return i < 0 && label ? all.findIndex((d) => d.label === label) : i;
+}
+
 const saved = () => { try { return JSON.parse(localStorage.getItem('mic') || 'null') || null; } catch (_) { return null; } };
 const save = (m) => { try { if (m) localStorage.setItem('mic', JSON.stringify(m)); else localStorage.removeItem('mic'); } catch (_) { /* storage off */ } };
 // the gate set on the practice page ("Check my setup" can measure one for the TV's own sound), else the usual one
@@ -69,7 +80,7 @@ export class LocalMic {
     for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => this.wake(), true); // the browser may hold sound until a key or click
   }
   wake() { const c = this.ctx; if (c && c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {}); }
-  async list() { try { return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.label && d.deviceId !== 'default' && d.deviceId !== 'communications'); } catch (_) { return []; } }
+  async list() { try { return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.label && real(d.deviceId)); } catch (_) { return []; } }
   async context() {
     if (this.ctx && this.ctx.state !== 'closed') return this.ctx;
     const ctx = new AudioContext({ latencyHint: 0 });
@@ -113,6 +124,8 @@ export class LocalMic {
       track.addEventListener('ended', () => { if (this.track !== track) return; this.stop(); this.error = 'unplugged'; this.onchange(); });
       Object.assign(this, { on: true, src, node, mute, track, label: track.label || 'default mic' });
       this.hear(this.hearPct);
+      const all = await this.list(), at = micIndex(all, { ...track.getSettings(), label: track.label });
+      if (this.track === track && at >= 0) this.label = all[at].label; // "Default - Microphone (...)": its own name, as the Mic button shows it
     } catch (e) {
       if (stream) stream.getTracks().forEach((t) => t.stop());
       if (ticket !== this.ticket) return;
@@ -131,7 +144,7 @@ export class LocalMic {
   // the next mic after this one
   async next() {
     const all = await this.list();
-    if (all.length) { const id = this.on && this.track.getSettings().deviceId, i = all.findIndex((d) => d.deviceId === id || d.label === this.label), d = all[(i + 1) % all.length]; save({ id: d.deviceId, label: d.label }); }
+    if (all.length) { const i = this.on ? micIndex(all, { ...this.track.getSettings(), label: this.label }) : -1, d = all[(i + 1) % all.length]; save({ id: d.deviceId, label: d.label }); }
     return this.open();
   }
   hear(pct) {

@@ -88,7 +88,7 @@ try:
     check("local: this folder", out == HERE, out)
     # no git: GitHub's zip
     class Zip(BaseHTTPRequestHandler):
-        body, tag, sent = b"", "", 0
+        body, tag, sent, cut = b"", "", 0, False
 
         def do_GET(self):
             if self.path == "/api/songs":  # (for "already running" below)
@@ -100,6 +100,13 @@ try:
             elif self.headers.get("If-None-Match") == Zip.tag:
                 self.send_response(304)
                 self.end_headers()
+            elif Zip.cut:  # chunked, as GitHub sends it, and the connection drops
+                self.protocol_version = "HTTP/1.1"
+                self.send_response(200)
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                self.wfile.write(b"400\r\n" + Zip.body[:100])
+                self.close_connection = True
             else:
                 Zip.sent += 1
                 self.send_response(200)
@@ -135,6 +142,16 @@ try:
     Zip.body, Zip.tag = main_zip("z3", app=False), '"3"'
     run(nogit)
     check("... a wrong download is not used", page() == "z2")
+    Zip.body, Zip.tag, Zip.cut = main_zip("z4"), '"4"', True
+    out, err, code = run(nogit)
+    check("... nor one cut off half way: last time's copy", code == 0 and page() == "z2" and "last time" in err, err)
+    Zip.cut = False
+    # Windows: a virus scanner still has the new files open, so they can't be moved into place
+    code = ("import sys, os; sys.path.insert(0, sys.argv[1]); import update; r = os.rename\n"
+            "def f(a, b):\n    if b.endswith('app-zip') and 'singing-helper-main' in a: raise PermissionError('in use')\n    r(a, b)\n"
+            "os.rename = f; print(update.from_zip())")
+    r = subprocess.run([sys.executable, "-c", code, TOOLS], capture_output=True, text=True, env=dict(os.environ, **nogit), timeout=60)
+    check("... the new one can't be put in place: last time's copy is back", r.stdout.strip().endswith("app-zip") and page() == "z2", r.stdout + r.stderr)
     Zip.body = b"not a zip"
     run(nogit)
     check("... nor a broken one", page() == "z2")
@@ -145,6 +162,23 @@ try:
     # started twice: the page of the one that runs, no second server
     out, err, code = run(dict(nogit, SH_NO_BROWSER="1"), "serve", str(web.server_port), "karaoke")
     check("already running: no second one", code == 0 and "already running" in err, err)
+
+    # something else that isn't a web server has the port: that isn't "already running", and no crash
+    import socket
+    odd = socket.create_server(("127.0.0.1", 0))
+
+    def hello():
+        while True:
+            try:
+                c, _ = odd.accept()
+                c.recv(1000)
+                c.sendall(b"220 hello\r\n")
+                c.close()
+            except OSError:
+                return
+    threading.Thread(target=hello, daemon=True).start()
+    r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import update; print(update.running(sys.argv[2]))", TOOLS, str(odd.getsockname()[1])], capture_output=True, text=True, timeout=30)
+    check("another program on the port: not taken for Singing Helper", r.stdout.strip() == "False", r.stdout + r.stderr[-300:])
 
     # the one-file starter on a laptop that has nothing yet and no internet: update.py alone in a folder
     alone = os.path.join(tmp, "start", "tools")

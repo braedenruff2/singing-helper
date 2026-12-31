@@ -18,6 +18,7 @@ yet. With a copy and no internet it serves the copy it has.
     python tools/update.py [serve PORT] [local] [karaoke]     (karaoke: opens the karaoke screen, tv.html)
 Env (tests): SH_APP_DIR (the copy's folder), SH_REPO_URL and SH_ZIP_URL (where to get it), SH_GIT (the git command).
 """
+import http.client
 import os
 import shutil
 import subprocess
@@ -26,6 +27,7 @@ import tempfile
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_URL = "https://github.com/braedenruff2/singing-helper.git"
@@ -97,9 +99,15 @@ def from_zip():
             raise OSError("the download isn't the app")
         with open(os.path.join(inner, ".etag"), "w", encoding="utf-8") as f:
             f.write(etag)
+        old = os.path.join(tmp, "old")
         if os.path.exists(d):
-            os.rename(d, os.path.join(tmp, "old"))  # this script's own copy, replaced as a whole
-        os.rename(inner, d)
+            os.rename(d, old)  # this script's own copy, replaced as a whole
+        try:
+            os.rename(inner, d)
+        except OSError:  # Windows: something (a virus scanner) still has the new files open
+            if os.path.exists(old):
+                os.rename(old, d)  # the copy from last time stays, or the next start without internet has nothing
+            raise
         say("Singing Helper: updated from GitHub.")
         return d
     except urllib.error.HTTPError as e:
@@ -108,7 +116,7 @@ def from_zip():
             return d
         say("Singing Helper: GitHub answered " + str(e.code) + (", running the copy from last time." if have else "."))
         return d if have else None
-    except (OSError, zipfile.BadZipFile, IndexError) as e:
+    except (OSError, zipfile.BadZipFile, zlib.error, http.client.HTTPException, IndexError) as e:  # (a download cut off is an HTTPException)
         say("Singing Helper: couldn't get the newest version (" + str(e) + ")" + (", running the copy from last time." if has_app(d) else "."))
         return d if has_app(d) else None
     finally:
@@ -169,7 +177,7 @@ def running(port):
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:" + port + "/api/songs", timeout=2) as r:
             return b"folder" in r.read(4096)
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):  # nobody there, or something that isn't a web server
         return False
 
 

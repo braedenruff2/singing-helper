@@ -105,6 +105,10 @@ try:
         os.remove(os.path.join(top, "link.txt"))
     check("a program isn't taken", put("x.exe", b"MZ")[0] == 400 and put("", b"x")[0] == 400 and put(".txt", b"x")[0] == 400)
     check("a path in the name is dropped", put("..\\..\\up.txt", b"#TITLE:U\n")[0] == 200 and os.path.isfile(os.path.join(top, "up.txt")) and not os.path.exists(os.path.join(tmp, "up.txt")))
+    check("a song pack keeps its folder: two charts called notes.txt stay two songs", all(ask("PUT", "/api/songs?name=notes.txt&folder=" + urllib.parse.quote(f), b"#TITLE:P\n")[0] == 200 for f in ("Pack/One", "Pack/Two."))
+          and all(os.path.isfile(os.path.join(top, "Pack", f, "notes.txt")) for f in ("One", "Two")) and {"songs/Pack/One/notes.txt", "songs/Pack/Two/notes.txt"} <= {x["txt"] for x in index()})
+    check("... never outside the songs folder", ask("PUT", "/api/songs?name=q.txt&folder=" + urllib.parse.quote("../..\\/C:/.x/aux"), b"x")[0] == 200 and os.path.isfile(os.path.join(top, "C_", "x", "_aux", "q.txt")))
+    check("a .zip: told to unpack it", b"unpack" in put("Song.zip", b"PK")[1])
     check("a name Windows can't store is made storable", json.loads(put('a:b?"c".txt', b"x")[1])["name"] == "a_b__c_.txt" and json.loads(put("con.txt", b"x")[1])["name"] == "_con.txt")
     check("another website can't add or read songs", put("evil.txt", b"x", {"Origin": "https://evil.example"})[0] == 403 and put("evil.txt", b"x", {})[0] == 403
           and ask("GET", "/songs/index.json", headers={"Host": "evil.example"})[0] == 403 and ask("POST", "/api/songs/open", headers={"Origin": "https://evil.example"})[0] == 403)
