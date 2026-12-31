@@ -28,8 +28,8 @@ breaking each other's. Both follow them. (Same idea as braedenruff2/wellness's `
 - Only an agent that can read the signing key `singing.keystore` builds `dist/` (phone: `tools/build-apk.sh`, TV:
   `tools/build-tv-apk.sh`); never commit `dist/` built with another key, never commit a keystore.
 - Use `tools/ship-signed.sh` for it (checks the key, runs the suite, builds and checks both apps before `dist/` changes).
-- Today that is nobody in the cloud: the key isn't in a Drive folder the cloud tasks may read (question to Braeden in
-  braedenruff2/autopilot `focus.md`). Fixes stay on GitHub until it is.
+- Since 31 Dec 2026 the key is in Drive "Wellness (private)": download it outside the repo, build, delete the copy.
+- Before new apps go to main, try them on emulators: push the build to the branch `claude-emulator` (workflow "emulator").
 
 ## Cross-review and logs
 - Read the other agent's commits since your last run. Fix real bugs with a test that fails on the old code (claim

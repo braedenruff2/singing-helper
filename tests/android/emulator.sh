@@ -34,9 +34,9 @@ PID=$(adb shell pidof $PKG | tr -d '\r'); [ -n "$PID" ] && ok "opens" || bad "do
 shot 1-open; screen 1-open
 
 if [ "$APP" = phone ]; then
-  # the emulator gives the page's text late or not at all: the mic is then checked on the pictures and in Android's own list
+  # the emulator gives the page's text late (screen waits for it); the mic is also checked in Android's own list
   has 1-open 'Start mic' "the page is there (Start mic)"
-  tap 1-open 'Start mic'; sleep 6; shot 2-mic; screen 2-mic; has 2-mic 'Stop mic' "the mic starts"
+  tap 1-open 'Start mic'; sleep 6; shot 2-mic; screen 2-mic; has 2-mic 'Mic on' "the mic starts"
   adb shell dumpsys audio | grep -E "rec (start|update).*|pack:$PKG" | grep -q "$PKG" && ok "Android says the app is recording" || bad "Android doesn't list the app as recording"
   alive "after Start mic"
   adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am start -n "$ACT" >/dev/null; sleep 4; alive "home and back"
@@ -55,5 +55,6 @@ adb logcat -d > "$OUT/logcat.txt"
 grep -E " E AndroidRuntime|ANR in $PKG" "$OUT/logcat.txt" | head -20 | grep . && bad "a crash in the log" || ok "no crash in the log"
 grep -E 'chromium.*(CONSOLE|Uncaught)' "$OUT/logcat.txt" | head -10
 grep -E 'chromium.*Uncaught' "$OUT/logcat.txt" >/dev/null && bad "a script error on the page" || ok "no script errors on the page"
+grep -E "Killing [0-9]+:$PKG/.*dying proc" "$OUT/logcat.txt" | head -2 | grep . && echo "      (Android closed the app because a system process it used died, usually Google Play services: not the app; run it again)"
 [ $fails = 0 ] && echo "emulator $APP: passed" || echo "emulator $APP: $fails FAILED"
 exit $((fails > 0))

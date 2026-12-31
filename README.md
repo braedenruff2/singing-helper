@@ -138,7 +138,9 @@ it to the TV. No screen mirroring (it adds about a second of delay).
 - **Shipping signed apps**: `tools/ship-signed.sh` (with `BT`, `ANDROID_JAR` and `SH_KEYSTORE` set) checks that the key is the
   one the installed apps were signed with, runs the full suite, builds the phone and TV apps in a temporary copy, checks
   certificate, version, package and that every file the page loads is inside, and only then changes `dist/`.
-  `SHIP_DRY=1` rehearses it with any key (test: `ship`).
+  `SHIP_DRY=1` rehearses it with any key (test: `ship`). Before the result goes to main,
+  push it to the branch `claude-emulator`: GitHub Actions ("emulator") installs it over the previous apps on Android 11, 14 and 15,
+  opens both, starts the mic and a song (`tests/android/emulator.sh`).
 - **The TV app** `dist/SingingHelperTV.apk` (sideload it on the Fire TV; built by `tools/build-tv-apk.sh` from
   `android-tv/`, same signing key as the phone app). It shows `tv.html` full screen: the song list (songs you add,
   plus the six built-in carols, four all-year songs and three warm-ups, which need no audio: the TV plays their notes as a soft tone, **Melody: On/Off**), driven by the remote (up/down, OK to sing; during a song OK pauses, Back stops, and left/right move the words
