@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from 'fs';
 import {
   readUltraStar, writeUltraStar, headValue, setHead, chartToUltraStar, parseUltraStar, shiftChart, nextOffset,
-  Scorer, LEVELS, foldTo, foldNear, hzToMidi, suggestGate, roomRmsOf, Readout, rating, lyricView, duetLines, estimateLag, encodePitch, decodeMessage, newer, PORT, uploadName, tvProgress, restoreTvProgress,
+  Scorer, LEVELS, foldTo, foldNear, hzToMidi, suggestGate, roomRmsOf, Readout, rating, lyricView, duetLines, estimateLag
 } from '../karaoke.js';
 
 let fails = 0;
@@ -233,23 +233,6 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
     check('tab before the text: notes kept', r.parts[0].events.filter((e) => e.kind === ':').map((e) => e.text).join('|') === 'la|li', JSON.stringify(r.parts[0].events));
   }
 }
-// ---- messages
-{
-  const m = decodeMessage(encodePitch(7, 220.123, 0.917));
-  check('pitch message round trip (rounded)', same(m, { type: 'pitch', seq: 7, hz: 220.12, conf: 0.92 }), JSON.stringify(m));
-  const t = decodeMessage(encodePitch(8, 220, 0.9, 123456.7));
-  check('the phone\'s time goes along (whole ms)', t.ms === 123457 && !('ms' in decodeMessage(encodePitch(8, 220, 0.9))), JSON.stringify(t));
-  check('a bad phone time is refused', decodeMessage('{"v":1,"type":"pitch","seq":1,"hz":200,"conf":1,"ms":-5}') === null && decodeMessage('{"v":1,"type":"pitch","seq":1,"hz":200,"conf":1,"ms":"x"}') === null);
-  check('not singing = hz 0', decodeMessage(encodePitch(1, 0, 0)).hz === 0 && decodeMessage(encodePitch(1, -5, 0)).hz === 0);
-  check('hello', same(decodeMessage('{"v":1,"type":"hello","name":"Pixel"}'), { type: 'hello', name: 'Pixel' }));
-  const bad = ['', 'x', '{}', '{"v":2,"type":"pitch","seq":1,"hz":200,"conf":1}', '{"v":1,"type":"pitch","seq":1,"hz":"a","conf":1}',
-    '{"v":1,"type":"pitch","seq":-1,"hz":200,"conf":1}', '{"v":1,"type":"pitch","seq":1,"hz":20,"conf":1}', '{"v":1,"type":"pitch","seq":1,"hz":200,"conf":2}',
-    '{"v":1,"type":"pitch","seq":1.5,"hz":200,"conf":1}', '{"v":1,"type":"other"}', 'null', '"text"', 'a'.repeat(600), null];
-  check('bad or unknown messages are ignored', bad.every((b) => decodeMessage(b) === null));
-  check('newer: in order, duplicates and late ones dropped, wraps at 2^32', newer(5, 4) && !newer(4, 4) && !newer(3, 4) && newer(0, 0xffffffff) && newer(1, null));
-  check('port', PORT === 47321);
-}
-
 // ---- mid-song tempo changes survive a read + write unchanged (B lines)
 {
   const txt = '#TITLE:T\n#BPM:150\n#GAP:0\n: 0 4 0 a\nB 16 300,5\n- 14\n: 16 4 4 c\nE\n';
@@ -273,30 +256,6 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   check('nextOffset: 50 ms steps, kept within 3 s, rounding odd values', nextOffset(0, 1) === 50 && nextOffset(50, -1) === 0 && nextOffset(2990, 1) === 3000 && nextOffset(3000, 1) === 3000 && nextOffset(-3000, -1) === -3000 && nextOffset(120, 1) === 150 && nextOffset(undefined, -1) === -50);
 }
 
-// ---- upload names: the same as the TV app's TvFiles.safeName (tests/java/TvFilesTest.java checks the same names)
-{
-  const cases = [['Song 🎤.mp3', 'Song _.mp3'], ['Track ½.mp3', 'Track _.mp3'], ['Beyoncé - Halo.mp3', 'Beyoncé - Halo.mp3'], ['Niño ng Ñ.ogg', 'Niño ng Ñ.ogg'], ['a:b*c.txt', 'a_b_c.txt'], ['C:\\x\\Song 2.mp3', 'Song 2.mp3']];
-  for (const [a, b] of cases) check('upload name ' + JSON.stringify(a), uploadName(a) === b, uploadName(a));
-  check('in a browser (not the TV app) the name is used as it is', uploadName('Song 🎤.mp3', false) === 'Song 🎤.mp3');
-  // a Mac / phone file name with "e" + combining accent is the same file as the chart's "é"
-  check('a decomposed accent matches the chart\'s name', uploadName('Beyonce\u0301 - Halo.mp3') === 'Beyoncé - Halo.mp3' && uploadName('Beyonce\u0301.mp3', false) === 'Beyoncé.mp3', uploadName('Beyonce\u0301 - Halo.mp3'));
-}
-// ---- the TV's scores and settings out of its storage and back ("Back up this TV")
-{
-  const mem = (o) => { const m = new Map(Object.entries(o)); return { get length() { return m.size; }, key: (i) => [...m.keys()][i], getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), all: () => Object.fromEntries(m) }; };
-  const tv = mem({ 'tv_best_songs/a%20b.txt': '8123', 'tv_offs_songs/a%20b.txt': '-150', tv_pitch: 'false', tv_level: '"hard"', tv_lag: '160', tv_ip: '192.168.1.50', sp_refresh: '"secret"', tv_odd: '1', 'tv_best_x': '"9"', tv_melody: '{bad' });
-  const p = tvProgress(tv);
-  check('TV progress: scores, timing and settings, nothing else', JSON.stringify(p) === '{"best_songs/a%20b.txt":8123,"offs_songs/a%20b.txt":-150,"pitch":false,"level":"hard","lag":160}', JSON.stringify(p));
-  const empty = mem({});
-  check('restored on an empty TV: the same again', restoreTvProgress(empty, p) === 5 && JSON.stringify(tvProgress(empty)) === JSON.stringify(p));
-  const used = mem({ 'tv_best_songs/a%20b.txt': '9000', tv_best_other: '10' });
-  restoreTvProgress(used, p);
-  check('a better score on the TV stays, other songs keep theirs', used.getItem('tv_best_songs/a%20b.txt') === '9000' && used.getItem('tv_best_other') === '10' && used.getItem('tv_level') === '"hard"');
-  const odd = mem({});
-  restoreTvProgress(odd, JSON.parse('{"best_a":10001,"best_b":-1,"best_c":"5","best_d":1.5,"offs_a":99999,"level":"constructor","lag":-5,"pitch":1,"constructor":true,"__proto__":true,"ip":"8.8.8.8"}'));
-  check('odd values and unknown keys are left out', Object.keys(odd.all()).length === 0, JSON.stringify(odd.all()));
-  check('not a backup at all: nothing happens', [null, [], 'x', 5].every((x) => restoreTvProgress(odd, x) === 0));
-}
 // ---- room-bleed gate suggestion ("Check my setup" -> Measure TV / room)
 {
   const q = suggestGate(0, 0.15);
@@ -339,11 +298,5 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   const r = new Readout(); r.next({ midi: 60 }, 90000); // the mic restarted: its clock starts again
   check('Readout: a new audio clock starts afresh', r.next({ midi: 72 }, 5).midi === 72 && r.next(null, 60) === null);
 }
-check('decodeMessage: rejects null, boolean, and string numeric fields',
-  decodeMessage(JSON.stringify({ v: 1, type: 'pitch', seq: null, hz: null, conf: null })) === null
-  && decodeMessage(JSON.stringify({ v: 1, type: 'pitch', seq: true, hz: 220, conf: true })) === null
-  && decodeMessage(JSON.stringify({ v: 1, type: 'pitch', seq: 1, hz: '220', conf: 0.9 })) === null
-  && decodeMessage(JSON.stringify({ v: 1, type: 'pitch', seq: 1, hz: 220, conf: 0.9, ms: '' })) === null
-  && decodeMessage(JSON.stringify({ v: 1, type: 'pitch', seq: 1, hz: 220, conf: 0.9, ms: 1200 }))?.ms === 1200);
 console.log(fails ? `${fails} karaoke unit test(s) FAILED` : 'karaoke unit tests passed');
 process.exitCode = fails ? 1 : 0;

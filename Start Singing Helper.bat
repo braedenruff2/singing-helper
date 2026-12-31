@@ -2,9 +2,9 @@
 rem Starts Singing Helper on http://127.0.0.1:8000/ and opens it in your browser. Close this window to stop it.
 cd /d "%~dp0"
 set PORT=8000
-set PY=
-where py >nul 2>nul && set PY=py -3
-if not defined PY where python >nul 2>nul && set PY=python
+set "PY="
+rem (each is run, not only looked for: Windows has a fake "python" that only opens its store)
+for %%P in ("py -3" "python" "python3") do if not defined PY %%~P -c "import sys; sys.exit(sys.version_info < (3, 8))" >nul 2>nul && set "PY=%%~P"
 if not defined PY (
   echo Python was not found. Install it from https://www.python.org/downloads/ ^(tick "Add python.exe to PATH"^), then run this again.
   pause

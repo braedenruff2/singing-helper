@@ -47,4 +47,4 @@ test('tv-carols', async ({ newPage, url, check, sleep }) => {
   await q.keyboard.press('Enter');
   await q.waitForFunction(() => window.__melody && window.__melody.midi === 65, null, { timeout: 8000 }).catch(() => {});
   check('its melody plays (C4, then F4)', await q.evaluate(() => window.__melody && window.__melody.midi === 65 && /Should auld/.test(document.getElementById('line').textContent)));
-});
+}, { noMic: true });

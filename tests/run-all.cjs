@@ -24,8 +24,9 @@ step('chart-parity', 'chart-parity.mjs', false); // the page's charts and tools/
 step('backup', 'backup.mjs', false); // back up / restore: contents, merge, refusals
 step('news', 'news.mjs', false); // "What's new" after an update
 step('practice', 'practice.mjs', false); // "Today's practice": steps, days, streaks
-step('karaoke', 'karaoke.mjs', false);
-step('range', 'range.mjs', false); // "Find my range": held lowest/highest notes, voice type, fitting keys // the TV karaoke screen's logic (UltraStar read/write, scoring, phone messages)
+step('karaoke', 'karaoke.mjs', false); // the karaoke screen's logic (UltraStar read/write, scoring, lyric lines)
+step('mic', 'mic.mjs', false); // when each pitch was sung, and how many go on
+step('range', 'range.mjs', false); // "Find my range": held lowest/highest notes, voice type, fitting keys
 step('bench', 'bench.cjs', false);
 step('mic-chain', 'mic-chain.cjs', false); // synthetic wireless-mic/USB-C cable chain (60/50 Hz hum, hiss, clip, comp, drift)
 step('java', 'java.cjs', false); // the phone app's plain-Java helpers
@@ -51,10 +52,12 @@ if (process.env.MELODY_REAL) step('melody-real', 'melody-real.mjs', false); // r
 // "Start Singing Helper.bat" serves GitHub's newest copy (tools/update.py): needs Python and git only
 {
   const py = ['python3', 'python', 'py'].find((c) => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
-  if (py && (!only.length || only.some((o) => 'update'.includes(o)))) {
-    const r = spawnSync(py, [path.join(here, '..', 'tools', 'test_update.py')], { encoding: 'utf8' });
-    process.stdout.write(r.stdout + r.stderr);
-    results.push({ name: 'update', ok: r.status === 0, tries: 1 });
+  if (py && (!only.length || only.some((o) => 'update songs'.includes(o)))) {
+    for (const t of ['update', 'songs']) { // songs: the karaoke songs folder in tools/server.py
+      const r = spawnSync(py, [path.join(here, '..', 'tools', `test_${t}.py`)], { encoding: 'utf8' });
+      process.stdout.write(r.stdout + r.stderr);
+      results.push({ name: t, ok: r.status === 0, tries: 1 });
+    }
   } else if (!py) console.log('(update test skipped: no Python)');
 }
 for (const f of fs.readdirSync(path.join(here, 'e2e')).filter((f) => f.endsWith('.cjs') && f !== 'lib.cjs').sort()) {

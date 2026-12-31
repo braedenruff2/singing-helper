@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for tools/update.py (which folder "Start Singing Helper.bat" serves), with local git repos for GitHub.
+"""Tests for tools/update.py (which folder the start files serve), with local git repos and a local zip for GitHub.
 
     python tools/test_update.py
 """
@@ -8,6 +8,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import zipfile
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 HERE = os.path.dirname(TOOLS)
@@ -83,8 +86,75 @@ try:
     # "local", or no git: this folder, untouched
     out, err, code = run(env, "local")
     check("local: this folder", out == HERE, out)
-    out, err, code = run(dict(env, SH_GIT="git-that-isnt-there"))
-    check("no git: this folder", code == 0 and out == HERE and "git isn't installed" in err, out + " | " + err)
+    # no git: GitHub's zip
+    class Zip(BaseHTTPRequestHandler):
+        body, tag, sent = b"", "", 0
+
+        def do_GET(self):
+            if self.path == "/api/songs":  # (for "already running" below)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"folder": "x"}')
+            elif not Zip.body:
+                self.send_error(500)
+            elif self.headers.get("If-None-Match") == Zip.tag:
+                self.send_response(304)
+                self.end_headers()
+            else:
+                Zip.sent += 1
+                self.send_response(200)
+                self.send_header("ETag", Zip.tag)
+                self.end_headers()
+                self.wfile.write(Zip.body)
+
+        def log_message(self, *a):
+            pass
+
+    def main_zip(text, app=True):
+        p = os.path.join(tmp, "m.zip")
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("singing-helper-main/index.html" if app else "readme/x.txt", text)
+            z.writestr("singing-helper-main/tools/server.py", "# server")
+        return open(p, "rb").read()
+
+    web = HTTPServer(("127.0.0.1", 0), Zip)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    app4 = os.path.join(tmp, "cache é 4", "app")
+    nogit = {"SH_APP_DIR": app4, "SH_GIT": "git-that-isnt-there", "SH_ZIP_URL": f"http://127.0.0.1:{web.server_port}/main.zip", "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1", "PYTHONIOENCODING": "utf-8"}
+    page = lambda: open(os.path.join(app4 + "-zip", "index.html")).read()  # noqa: E731
+    out, err, code = run(nogit)
+    check("no git, no copy, GitHub down: this folder", code == 0 and out == HERE, out + " | " + err)
+    Zip.body, Zip.tag = main_zip("z1"), '"1"'
+    out, err, code = run(nogit)
+    check("no git: the app from GitHub's zip", code == 0 and page() == "z1", out + " | " + err)
+    out, err, code = run(nogit)
+    check("... not fetched again while it's the same", Zip.sent == 1 and "up to date" in err, err)
+    Zip.body, Zip.tag = main_zip("z2"), '"2"'
+    out, err, code = run(nogit)
+    check("... a new version replaces it, nothing left lying about", page() == "z2" and os.listdir(os.path.dirname(app4)) == ["app-zip"], os.listdir(os.path.dirname(app4)))
+    Zip.body, Zip.tag = main_zip("z3", app=False), '"3"'
+    run(nogit)
+    check("... a wrong download is not used", page() == "z2")
+    Zip.body = b"not a zip"
+    run(nogit)
+    check("... nor a broken one", page() == "z2")
+    Zip.body = b""
+    out, err, code = run(nogit)
+    check("... GitHub down: last time's copy", code == 0 and page() == "z2" and "last time" in err, err)
+
+    # started twice: the page of the one that runs, no second server
+    out, err, code = run(dict(nogit, SH_NO_BROWSER="1"), "serve", str(web.server_port), "karaoke")
+    check("already running: no second one", code == 0 and "already running" in err, err)
+
+    # the one-file starter on a laptop that has nothing yet and no internet: update.py alone in a folder
+    alone = os.path.join(tmp, "start", "tools")
+    os.makedirs(alone)
+    shutil.copy(os.path.join(TOOLS, "update.py"), alone)
+    r = subprocess.run([sys.executable, os.path.join(alone, "update.py"), "serve", "8124", "karaoke"], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, **dict(nogit, SH_NO_BROWSER="1", SH_APP_DIR=os.path.join(tmp, "none", "app"))))
+    check("nothing to run: it says to connect, and doesn't serve that folder", r.returncode == 1 and "needs the internet" in r.stderr, r.stderr)
+    kb = open(os.path.join(HERE, "Start Karaoke on TV.bat"), "rb").read()
+    check("Start Karaoke on TV.bat: Windows line ends, plain ASCII, opens the karaoke screen", kb.count(b"\n") == kb.count(b"\r\n") and max(kb) < 128 and b"serve %PORT% karaoke" in kb)
 
     # the .bat uses it
     bat = open(os.path.join(HERE, "Start Singing Helper.bat"), encoding="utf-8").read()

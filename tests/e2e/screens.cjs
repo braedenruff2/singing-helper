@@ -62,13 +62,13 @@ test('screens', async ({ url, newPage, check, shot, sleep }) => {
   check('setup modal wraps without horizontal overflow at 360px zoom 1.3', setupWrap.ok, setupWrap.info);
   await e.close();
 
-  const tv = await newPage({ viewport: { width: 960, height: 540 } }); // a 1080p Fire TV shows web pages at 960 x 540
+  const tv = await newPage({ viewport: { width: 960, height: 540 } }); // a small laptop screen, or a TV at 200% scaling
   await tv.addInitScript(() => {
-    window.SHTVAndroid = { info: () => JSON.stringify({ ip: '192.168.1.50', upload: 'http://192.168.1.50:47322/', code: '1234' }) };
+    const f = window.fetch; window.fetch = (u, o) => (/api\/songs$/.test(String(u)) ? Promise.resolve(new Response(JSON.stringify({ folder: 'C:\\Users\\Someone\\Music\\Singing Helper' }))) : f(u, o)); // as started with the .bat
   });
   await tv.goto(url + 'tv.html'); await tv.waitForSelector('#songs button');
-  let off = await offScreen(tv, ['h1', '#status', '#pitch', '#level', '#lag', '#mel', '#songs button', '#add', '#help']);
-  check('TV list (with upload line): title, status, buttons, first song, add and help on the screen', !off.length, off.join(' '));
+  let off = await offScreen(tv, ['h1', '#status', '#pitch', '#level', '#lag', '#mel', '#mic', '#hear', '#full', '#add-songs', '#songs button', '#add', '#help']);
+  check('TV list (with the songs folder): title, status, buttons, first song, add and help on the screen', !off.length, off.join(' '));
   const tvZoomOff = await tv.evaluate(() => {
     document.body.style.zoom = '1.2';
     const bad = ['#add', '#help'].filter((s) => { const r = document.querySelector(s).getBoundingClientRect(); return !(r.height > 0 && r.bottom <= innerHeight + 1 && r.top >= -1); });

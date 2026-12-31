@@ -19,20 +19,20 @@ test('tv-review5', async ({ newPage, check, url, sleep }) => {
     await p.click('#songs button[data-i="0"]'); await p.waitForSelector('#sing:not([hidden])');
     await p.evaluate((mode) => {
       const P = [0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7]; const notes = P.map((x, i) => ({ t: 500 + i * 250, dur: 250, midi: 60 + x }));
-      let seq = 1, q = [];
+      let q = [];
       window.__s = setInterval(() => {
         const st = SHTV.state(); if (st.screen !== 'sing') return; const t = st.t - 120;
         const n = notes.find((x) => t >= x.t && t < x.t + x.dur);
-        const m = JSON.stringify({ v: 1, type: 'pitch', seq: ++seq, hz: n ? 440 * Math.pow(2, (n.midi - 69) / 12) : 0, conf: 0.9, ms: Math.round(performance.now() + 5000) });
-        if (mode === 'steady') SHTV.message(m); else q.push(m);
+        const m = [n ? 440 * Math.pow(2, (n.midi - 69) / 12) : 0, performance.now()];
+        if (mode === 'steady') SHTV.sing(...m); else q.push(m);
       }, 20);
-      if (mode === 'burst') window.__f = setInterval(() => { const now = performance.now(); q.forEach((m) => SHTV.message(m, now)); q = []; }, 200);
+      if (mode === 'burst') window.__f = setInterval(() => { q.forEach((m) => SHTV.sing(...m)); q = []; }, 200);
     }, mode);
     await sleep(4400);
     scores[mode] = (await p.evaluate(() => SHTV.state())).points;
     await p.close();
   }
-  check('pitch in 200 ms Wi-Fi bursts scores about the same as steady pitch, with the song\'s audio playing', scores.steady > 6000 && scores.burst >= scores.steady * 0.85, JSON.stringify(scores));
+  check('pitch in 200 ms bursts scores about the same as steady pitch, with the song\'s audio playing', scores.steady > 6000 && scores.burst >= scores.steady * 0.85, JSON.stringify(scores));
 
   const p = await newPage({ viewport: { width: 960, height: 540 } });
   let slow = false;
@@ -69,4 +69,4 @@ test('tv-review5', async ({ newPage, check, url, sleep }) => {
   // OK held down: the song doesn't pause and resume
   await p.keyboard.down('Enter'); await p.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true }))); await p.keyboard.up('Enter');
   check('a held OK pauses once, repeats ignored', (await p.evaluate(() => SHTV.state().paused)) === true);
-});
+}, { noMic: true });

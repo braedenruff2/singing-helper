@@ -62,10 +62,13 @@ test('tv-walk', async ({ newPage, url, check, sleep }) => {
   foc = await getFocus();
   check('ArrowLeft reaches Pitch bars control button', foc && foc.id === 'pitch', JSON.stringify(foc));
 
-  // ArrowLeft / ArrowUp at start of controls stays clamped (never loses focus)
-  await p.keyboard.press('ArrowLeft');
+  // on through the mic buttons to the very first one, where it stays (never loses focus), and back
+  const left = [];
+  for (let i = 0; i < 12; i++) { await p.keyboard.press('ArrowLeft'); left.push((await getFocus()).id); }
+  check('ArrowLeft goes on over Hear my mic, Mic, Practice page and Full screen, and stays on the first', left.join() === ['hear', 'mic', 'practice', ...Array(9).fill('full')].join(), left.join());
+  for (let i = 0; i < 4; i++) await p.keyboard.press('ArrowRight');
   foc = await getFocus();
-  check('ArrowLeft at start of controls stays on Pitch bars', foc && foc.id === 'pitch', JSON.stringify(foc));
+  check('and back to Pitch bars', foc && foc.id === 'pitch', JSON.stringify(foc));
 
   // 3. Test Enter (OK) on Pitch bars (toggle On/Off)
   await p.keyboard.press('Enter');
@@ -199,7 +202,7 @@ test('tv-walk', async ({ newPage, url, check, sleep }) => {
       else if (t >= 700 && t < 1000) midi = 67;
       else if (t >= 1200) midi = 60;
       const hz = 440 * Math.pow(2, (midi - 69) / 12);
-      SHTV.message(JSON.stringify({ v: 1, type: 'pitch', seq: ++seq, hz, conf: 0.95 }));
+      SHTV.sing(hz);
     }, 25);
   });
 
@@ -273,4 +276,4 @@ test('tv-walk', async ({ newPage, url, check, sleep }) => {
   await p.waitForSelector('#library:not([hidden])');
   foc = await getFocus();
   check('Escape returns cleanly to library with focus on song', foc && foc.dataset.i === '0', JSON.stringify(foc));
-});
+}, { noMic: true });

@@ -1,6 +1,6 @@
-// The TV karaoke screen (tv.html) driven like the Fire TV remote: the song list from songs/index.json plus warm-ups,
-// D-pad focus, a song on its clock with the phone's pitch arriving as messages (scored, drawn, best kept), pitch bars
-// off (no score), a song with audio (pause, Back), stale/duplicate messages ignored, and the layout at TV sizes.
+// The TV karaoke screen (tv.html) driven by the keyboard: the song list from songs/index.json plus warm-ups,
+// D-pad focus, a song on its clock sung right (scored, drawn, best kept), pitch bars
+// off (no score), a song with audio (pause, Back), songs added while it's open, and the layout at TV sizes.
 //   node tests/e2e/tv.cjs
 const fs = require('fs');
 const path = require('path');
@@ -25,27 +25,28 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   check('down moves to the next song', await p.evaluate(() => document.activeElement.dataset.i === '1'));
   await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowUp');
   check('up from the first song reaches the settings buttons (the last one, Melody)', await p.evaluate(() => document.activeElement.id === 'mel'));
-  check('status says the phone mic is not connected', /not connected/.test(await p.textContent('#status')), await p.textContent('#status'));
+  check('the mic not asked for yet: how to turn it on', /press Mic to turn it on/.test(await p.textContent('#status')), await p.textContent('#status'));
+  await p.evaluate(() => SHTV.mic.open());
+  check('no mic plugged in: the status says so', await p.waitForFunction(() => /^Mic none found: plug it in/.test(document.getElementById('status').textContent), null, { timeout: 3000 }).then(() => true, () => false), await p.textContent('#status'));
   await p.keyboard.press('ArrowDown');
 
-  // ---- a song with the phone singing it right
+  // ---- a song sung right
   await p.keyboard.press('Enter');
   await p.waitForSelector('#sing:not([hidden])');
   await p.evaluate(() => {
-    // the phone: pitch of the note that was due S.lag ms ago (what the singer is singing now, as heard by the TV)
+    // the singer: pitch of the note that was due S.lag ms ago (what he is singing now, as heard)
     const notes = [{ t: 500, dur: 400, midi: 60 }, { t: 900, dur: 400, midi: 64 }, { t: 1500, dur: 400, midi: 67 }];
-    let seq = 0;
     window.__sim = setInterval(() => {
       const st = SHTV.state(); if (st.screen !== 'sing') return;
       const t = st.t - 120, n = notes.find((x) => t >= x.t && t < x.t + x.dur);
       const hz = n ? 440 * Math.pow(2, (n.midi - 12 - 69) / 12) : 0; // an octave low: still right
-      SHTV.message(JSON.stringify({ v: 1, type: 'pitch', seq: ++seq, hz, conf: 0.9 }));
+      SHTV.sing(hz);
     }, 20);
   });
   await sleep(1000);
   const mid = await p.evaluate(() => ({ line: document.getElementById('line').textContent, next: document.getElementById('next').textContent, score: +document.getElementById('score').textContent.replace(/\D/g, '') }));
   check('lyrics: the line being sung and the next one', /Do re/.test(mid.line) && /mi/.test(mid.next), JSON.stringify(mid));
-  check('the score goes up while the phone sends the right notes', mid.score > 1000, mid.score);
+  check('the score goes up while he sings the right notes', mid.score > 1000, mid.score);
   const drawn = await p.evaluate(() => { const c = document.getElementById('bars'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; });
   check('pitch bars drawn', drawn > 1000, drawn);
   await p.waitForSelector('#done:not([hidden])', { timeout: 8000 });
@@ -57,30 +58,13 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   await p.keyboard.press('ArrowRight'); await p.keyboard.press('Enter');
   await p.waitForSelector('#library:not([hidden])');
   check('back in the list: the best score shows by the song', /best \d/.test(await p.textContent('#songs button[data-i="0"]')), await p.textContent('#songs button[data-i="0"]'));
-  await p.evaluate(() => SHTV.message('{"v":1,"type":"pitch","seq":800000,"hz":220,"conf":1}'));
-  check('choosing a song: the status shows the note the phone hears (mic check)', /hearing A3/.test(await p.textContent('#status')), await p.textContent('#status'));
-  check('status: phone mic connected (messages came in)', /connected/.test(await p.textContent('#status')) && !/not connected/.test(await p.textContent('#status')), await p.textContent('#status'));
-
-  // ---- late or repeated messages
-  const dup = await p.evaluate(() => [SHTV.message('{"v":1,"type":"pitch","seq":900000,"hz":220,"conf":1}'), SHTV.message('{"v":1,"type":"pitch","seq":900000,"hz":220,"conf":1}'), SHTV.message('{"v":1,"type":"pitch","seq":899999,"hz":220,"conf":1}'), SHTV.message('rubbish')]);
-  check('a repeated or late pitch message, or rubbish, is ignored', JSON.stringify(dup) === '[true,false,false,false]', JSON.stringify(dup));
-
-  // ---- the phone app restarted: its numbers start again, low; after a quiet moment the TV takes them
-  const restart = await p.evaluate(async () => {
-    const a = SHTV.message('{"v":1,"type":"pitch","seq":5,"hz":220,"conf":1}', performance.now()); // far below the last: a new start
-    const b = SHTV.message('{"v":1,"type":"pitch","seq":4,"hz":220,"conf":1}', performance.now()); // one late packet: still dropped
-    const c = SHTV.message('{"v":1,"type":"pitch","seq":3,"hz":220,"conf":1}', performance.now() + 2500); // after 2.5 s quiet: anything goes
-    return [a, b, c];
-  });
-  check('a restarted phone (numbers start again) is heard at once; a late packet still isn\'t', JSON.stringify(restart) === '[true,false,true]', JSON.stringify(restart));
-
   // ---- pitch bars off: just the lyrics, no score
   await p.click('#pitch');
   check('pitch bars off (remembered)', (await p.textContent('#pitch')) === 'Pitch bars: Off' && await p.evaluate(() => localStorage.getItem('tv_pitch') === 'false'));
   await p.click('#songs button[data-i="0"]');
   await p.waitForSelector('#sing:not([hidden])');
   check('pitch off: no bars on screen', await p.evaluate(() => getComputedStyle(document.getElementById('bars')).display === 'none'));
-  await p.evaluate(() => SHTV.message('{"v":1,"type":"pitch","seq":900001,"hz":261.63,"conf":1}'));
+  await p.evaluate(() => SHTV.sing(261.63));
   await p.waitForSelector('#done:not([hidden])', { timeout: 8000 });
   check('pitch off: no score at the end', /no score/.test(await p.textContent('#best')) && (await p.textContent('#final')) === '♪');
   await p.keyboard.press('Escape');
@@ -109,8 +93,8 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   await p.keyboard.press('ArrowLeft');
   check('left: 100 ms', (await p.evaluate(() => SHTV.state().offset)) === 100);
   const handled = await p.evaluate(() => SHTV.back());
-  check('Back (the Android button) stops it and returns to the list', handled && await p.evaluate(() => document.getElementById('audio').paused && SHTV.state().screen === 'library'));
-  check('Back on the list is left to the app (it leaves)', !(await p.evaluate(() => SHTV.back())));
+  check('Back stops it and returns to the list', handled && await p.evaluate(() => document.getElementById('audio').paused && SHTV.state().screen === 'library'));
+  check('Back on the list does nothing', !(await p.evaluate(() => SHTV.back())));
   await p.click('#songs button[data-i="1"]'); await p.waitForSelector('#sing:not([hidden])');
   st = await p.evaluate(() => SHTV.state());
   check('the same song again starts with its words shift', st.offset === 100 && Math.abs(st.first - first0 - 100) < 1e-6, JSON.stringify(st));
@@ -121,23 +105,13 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   check('another song keeps its own (none)', (await p.evaluate(() => SHTV.state().offset)) === 0);
   await p.evaluate(() => SHTV.back()); await p.waitForSelector('#library:not([hidden])');
 
-  // ---- the TV app leaves the screen (Home): the song pauses
+  // ---- another tab, or the window minimised: the song pauses
   await p.click('#songs button[data-i="1"]'); await p.waitForSelector('#sing:not([hidden])'); await sleep(600);
-  await p.evaluate(() => SHTV.hide());
-  check('Home on the remote pauses the song', await p.evaluate(() => document.getElementById('audio').paused && SHTV.state().paused));
-  // ---- Find TV on the phone (hello) is not a connected mic yet; pitch is
-  await p.evaluate(() => SHTV.back()); await p.waitForSelector('#library:not([hidden])');
-  await p.evaluate(() => SHTV.message(JSON.stringify({ v: 1, type: 'hello', name: 'Pixel 9' })));
-  const st1 = await p.textContent('#status');
-  check('a hello alone says the phone was found, not that its mic is connected', /Phone found \(Pixel 9\)/.test(st1) && !/connected/.test(st1), st1);
-  await p.evaluate(() => SHTV.message(JSON.stringify({ v: 1, type: 'pitch', seq: 4242, hz: 220, conf: 0.9 })));
-  await p.waitForFunction(() => /Phone mic connected/.test(document.getElementById('status').textContent));
-  check('pitch from the phone: mic connected', true);
-  await p.click('#songs button[data-i="1"]'); await p.waitForSelector('#sing:not([hidden])'); await sleep(300);
-  // ---- the remote's media keys, as the TV app hands them over (SHTV.media): play / pause / play-pause
-  check('media play resumes, a second play changes nothing', await p.evaluate(() => { SHTV.media('play'); const a = SHTV.state().paused; SHTV.media('play'); return !a && !SHTV.state().paused; }));
-  check('media pause pauses, a second pause keeps it paused', await p.evaluate(() => { SHTV.media('pause'); SHTV.media('pause'); return SHTV.state().paused; }));
-  check('media play-pause toggles', await p.evaluate(() => { SHTV.media('playpause'); const a = SHTV.state().paused; SHTV.media('playpause'); return !a && SHTV.state().paused; }));
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; });
+  check('the page hidden: the song pauses', await p.evaluate(() => document.getElementById('audio').paused && SHTV.state().paused));
+  // ---- a media key (keyboard or a small remote)
+  await p.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'MediaPlayPause', bubbles: true })));
+  check('the play / pause key resumes it', await p.evaluate(() => !SHTV.state().paused));
   await p.evaluate(() => SHTV.back()); await p.waitForSelector('#library:not([hidden])');
   // ---- OK twice quickly while the song loads: it still plays after the second OK (no silent clock)
   await p.click('#songs button[data-i="1"]'); await p.keyboard.press('Enter'); await p.keyboard.press('Enter');
@@ -160,22 +134,19 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   check('singing screen: bars, lyrics and progress fit on the TV', lay.prog <= lay.h && lay.bars > 150, JSON.stringify(lay));
   await shot(p, 'tv-sing.png');
 
-  // ---- inside the TV app: its address for the phone and for adding songs; songs added from a PC show up
+  // ---- songs added while the page is open show up
   const q = await newPage({ viewport: { width: 960, height: 540 } });
-  await q.addInitScript(() => { window.SHTVAndroid = { info: () => JSON.stringify({ ip: '192.168.1.50', port: 47321, upload: 'http://192.168.1.50:47322/', code: '0427', name: 'AFTKA' }) }; });
   let list = [{ txt: 'songs/short.txt' }];
   await q.route('**/songs/index.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(list) }));
   await q.route('**/songs/short.txt', (r) => r.fulfill({ contentType: 'text/plain', body: SHORT }));
   await q.route('**/songs/new.txt', (r) => r.fulfill({ contentType: 'text/plain', body: SHORT.replace('Short song', 'New song') }));
   await q.goto(url + 'tv.html'); await q.waitForSelector('#songs button');
-  check('TV app: the phone is told where to send (the TV address)', /Karaoke on TV > 192\.168\.1\.50/.test(await q.textContent('#status')), await q.textContent('#status'));
-  check('TV app: how to add songs from a PC, with the code', /http:\/\/192\.168\.1\.50:47322\/.*0427/.test(await q.textContent('#add')), await q.textContent('#add'));
   list = [{ txt: 'songs/new.txt' }, { txt: 'songs/short.txt' }];
   await q.evaluate(() => SHTV.songsChanged());
   await q.waitForFunction(() => document.querySelectorAll('#songs button').length === 15); // 2 songs, 6 carols, 4 songs, 3 warm-ups
   check('songs added from the PC appear in the list', (await q.textContent('#songs')).includes('New song'));
   check('... with a song still focused', await q.evaluate(() => !!document.activeElement && !!document.activeElement.closest('#songs')));
-  // the TV app keeps uploads under a safe name ("Halo [Karaoke].mp3" -> "Halo _Karaoke_.mp3"): the chart still finds it
+  // a name with brackets and # in it: the chart still finds its audio
   const asked = [];
   await q.route('**/songs/Halo*', (r) => { asked.push(decodeURIComponent(new URL(r.request().url()).pathname)); r.fulfill({ contentType: 'audio/wav', body: fs.readFileSync(path.join(FIXTURES, 'tones.wav')) }); });
   await q.route('**/songs/halo.txt', (r) => r.fulfill({ contentType: 'text/plain', body: WITH_AUDIO.replace('With audio', 'Halo').replace('tones.wav', 'Halo [Karaoke] #1.mp3') }));
@@ -183,10 +154,8 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   await q.evaluate(() => SHTV.songsChanged());
   await q.waitForFunction(() => document.querySelector('#songs').textContent.includes('Halo'));
   await q.click('#songs button[data-i="0"]'); await sleep(800);
-  check('an uploaded song\'s audio is found under its safe name', asked.includes('/songs/Halo _Karaoke_ _1.mp3') && await q.evaluate(() => !document.getElementById('audio').paused), JSON.stringify(asked));
+  check('audio with an odd name is found', asked.includes('/songs/Halo [Karaoke] #1.mp3') && await q.evaluate(() => !document.getElementById('audio').paused), JSON.stringify(asked));
   await q.evaluate(() => SHTV.back());
-  await q.evaluate(() => SHTV.problem('The TV couldn\'t listen for the phone: port in use'));
-  check('a listening problem is shown', /port in use/.test(await q.textContent('#status')));
 
   // ---- review 1 (28 Nov): a duet shows both singers' words, the second singer's in its own colour with its name
   const DUET = '#TITLE:Duet\n#ARTIST:Two\n#BPM:300\n#GAP:300\n#P1:Ann\n#P2:Bob\nP1\n: 0 6 0 Ann-one\n- 40\n: 80 6 0 Ann-two\nP2\n: 40 6 4 Bob-one\nE\n';
@@ -215,7 +184,7 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   await d2.waitForFunction(() => document.querySelector('#line').dataset.part === 'both', null, { timeout: 8000 });
   check('together: one row, for both', /Together/.test(await d2.textContent('#line')) && await d2.evaluate(() => document.querySelector('#line2').hidden));
 
-  // ---- the pitch reaches the TV 200 ms later than Mic delay allows: the score screen offers the delay that fits
+  // ---- the pitch comes 200 ms later than Mic delay allows: the score screen offers the delay that fits
   const SCALE = '#TITLE:Scale\n#ARTIST:Tester\n#BPM:300\n#GAP:500\n' + [0, 2, 4, 5, 7, 9, 11, 12, 11, 9, 7, 5, 4, 2, 0].map((p, i) => ': ' + (i * 8) + ' 6 ' + p + ' la ').join('\n') + '\nE\n';
   const r3 = await newPage({ viewport: { width: 960, height: 540 } });
   await r3.route('**/songs/index.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ txt: 'songs/scale.txt' }]) }));
@@ -225,11 +194,10 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   await r3.click('#songs button[data-i="0"]'); await r3.waitForSelector('#sing:not([hidden])');
   await r3.evaluate(() => {
     const P = [0, 2, 4, 5, 7, 9, 11, 12, 11, 9, 7, 5, 4, 2, 0], notes = P.map((p, i) => ({ t: 500 + i * 400, dur: 300, midi: 60 + p }));
-    let seq = 0;
     window.__sim3 = setInterval(() => {
       const st = SHTV.state(); if (st.screen !== 'sing') return;
       const t = st.t - 320, n = notes.find((x) => t >= x.t && t < x.t + x.dur); // really 320 ms late
-      SHTV.message(JSON.stringify({ v: 1, type: 'pitch', seq: ++seq, hz: n ? 440 * Math.pow(2, (n.midi - 69) / 12) : 0, conf: 0.9 }));
+      SHTV.sing(n ? 440 * Math.pow(2, (n.midi - 69) / 12) : 0);
     }, 20);
   });
   await r3.waitForSelector('#done:not([hidden])', { timeout: 12000 });
@@ -256,20 +224,20 @@ test('tv', async ({ newPage, url, check, shot, sleep }) => {
   check('audio missing: the song runs on the clock and ends at the score', /no sound/.test(await r2.textContent('#now')) || (await r2.isVisible('#done')), await r2.textContent('#now'));
   await r2.keyboard.press('ArrowRight'); await r2.keyboard.press('Enter'); await r2.waitForSelector('#library:not([hidden])');
 
-  // ---- Wi-Fi delivers the phone's pitch in bursts every 200 ms: the phone's own times keep the score right
+  // ---- the page stalls and handles the pitch in bursts every 200 ms: the moments they were sung keep the score right
   await r2.click('#songs button[data-i="1"]'); await r2.waitForSelector('#sing:not([hidden])');
   await r2.evaluate(() => {
     const notes = [{ t: 500, dur: 400, midi: 60 }, { t: 900, dur: 400, midi: 64 }, { t: 1500, dur: 400, midi: 67 }];
-    let seq = 1000, q = [];
+    let q = [];
     window.__sim2 = setInterval(() => {
       const st = SHTV.state(); if (st.screen !== 'sing') return;
       const t = st.t - 120, n = notes.find((x) => t >= x.t && t < x.t + x.dur);
-      q.push(JSON.stringify({ v: 1, type: 'pitch', seq: ++seq, hz: n ? 440 * Math.pow(2, (n.midi - 69) / 12) : 0, conf: 0.9, ms: Math.round(performance.now() + 5000) }));
+      q.push([n ? 440 * Math.pow(2, (n.midi - 69) / 12) : 0, performance.now()]);
     }, 20);
-    window.__flush = setInterval(() => { const now = performance.now(); q.forEach((m) => SHTV.message(m, now)); q = []; }, 200);
+    window.__flush = setInterval(() => { q.forEach((m) => SHTV.sing(...m)); q = []; }, 200);
   });
   await r2.waitForSelector('#done:not([hidden])', { timeout: 8000 });
   await r2.evaluate(() => { clearInterval(window.__sim2); clearInterval(window.__flush); });
   const burst = +(await r2.textContent('#final')).replace(/\D/g, '');
-  check('pitch in 200 ms bursts still scores (phone times used)', burst >= 7000, burst);
-});
+  check('pitch in 200 ms bursts still scores (the moments they were sung are used)', burst >= 7000, burst);
+}, { noMic: true });

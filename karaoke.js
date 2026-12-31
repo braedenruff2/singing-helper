@@ -1,5 +1,5 @@
-// Karaoke on the TV (tv.html): UltraStar files read and written exactly, scoring, the lyric line on screen, and the
-// small messages the phone sends to the TV with the singer's pitch. Plain functions, no DOM, so Node tests cover them.
+// Karaoke on the TV (tv.html): UltraStar files read and written exactly, scoring, and the lyric line on screen.
+// Plain functions, no DOM, so Node tests cover them.
 import { parseUltraStar } from './lyrics.js';
 
 // ---- UltraStar .txt, kept as written ------------------------------------------------------------------------
@@ -342,76 +342,18 @@ export function duetLines(text, chart) {
   return all.sort((a, b) => a.t - b.t || a.part - b.part);
 }
 
-// ---- The TV's own progress, for "Back up this TV" (TvServer.java's page) ----------------------------------------
-// Best score and timing per song, and the settings, out of the TV page's storage (keys "tv_...") as one plain object;
-// and back in: a best score only ever goes up, timing and settings become the backup's, anything odd is left out.
+// ---- What the karaoke screen keeps (storage keys "tv_..."): best score and timing per song, and its settings ------
+// For "Back up my progress" (backup.js): is this one of them, with a value that makes sense?
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-const PROGRESS = {
+const KEPT = {
   pitch: (v) => typeof v === 'boolean', melody: (v) => typeof v === 'boolean', level: (v) => typeof v === 'string' && own(LEVELS, v),
-  lag: (v) => Number.isFinite(v) && v >= 0 && v <= 500,
+  lag: (v) => Number.isFinite(v) && v >= 0 && v <= 500, hear: (v) => Number.isFinite(v) && v >= 0 && v <= 100,
 };
-function okProgress(k, v) {
-  if (k.length > 600) return false;
+export function okKaraoke(key, text) {
+  if (!key.startsWith('tv_') || key.length > 600) return false;
+  const k = key.slice(3); let v;
+  try { v = JSON.parse(text); } catch (_) { return false; }
   if (k.startsWith('best_')) return Number.isInteger(v) && v >= 0 && v <= 10000;
   if (k.startsWith('offs_')) return Number.isFinite(v) && Math.abs(v) <= OFFSET_MAX;
-  return own(PROGRESS, k) && PROGRESS[k](v);
-}
-export function tvProgress(storage) {
-  const out = {};
-  for (let i = 0; i < storage.length; i++) {
-    const key = storage.key(i);
-    if (!key.startsWith('tv_')) continue;
-    let v; try { v = JSON.parse(storage.getItem(key)); } catch (_) { continue; }
-    if (okProgress(key.slice(3), v)) out[key.slice(3)] = v;
-  }
-  return out;
-}
-export function restoreTvProgress(storage, given) {
-  if (!given || typeof given !== 'object' || Array.isArray(given)) return 0;
-  const now = tvProgress(storage);
-  let n = 0;
-  for (const [k, v] of Object.entries(given)) {
-    if (!okProgress(k, v) || (k.startsWith('best_') && now[k] >= v)) continue;
-    try { storage.setItem('tv_' + k, JSON.stringify(v)); n++; } catch (_) { break; } // storage full: what fitted stays
-  }
-  return n;
-}
-
-// ---- Phone -> TV messages -----------------------------------------------------------------------------------
-// One small JSON text per message (UDP datagram to the TV app, port 47321). The phone sends a pitch about 50 times a
-// second while pitch mode is on: {"v":1,"type":"pitch","seq":n,"hz":220.5,"conf":0.92,"ms":123456} (hz 0 = not singing).
-// "hello" asks the TV to answer with its name; the TV ignores anything it doesn't understand.
-export const PORT = 47321;
-// ms: when it was sung, on the phone's own clock (ms); the TV lines these up with its song so a burst of late
-// Wi-Fi packets still lands at the right moments.
-export function encodePitch(seq, hz, conf, ms) {
-  const m = { v: 1, type: 'pitch', seq: seq >>> 0, hz: hz > 0 ? Math.round(hz * 100) / 100 : 0, conf: Math.round(Math.max(0, Math.min(1, conf || 0)) * 100) / 100 };
-  if (ms != null && isFinite(ms) && ms >= 0) m.ms = Math.round(ms);
-  return JSON.stringify(m);
-}
-export function decodeMessage(text) {
-  if (typeof text !== 'string' || text.length > 512) return null;
-  let m; try { m = JSON.parse(text); } catch (_) { return null; }
-  if (!m || m.v !== 1 || typeof m.type !== 'string') return null;
-  if (m.type === 'pitch') {
-    if (typeof m.hz !== 'number' || typeof m.conf !== 'number' || typeof m.seq !== 'number') return null;
-    const { hz, conf, seq } = m;
-    if (!isFinite(hz) || hz < 0 || hz > 4000 || (hz > 0 && hz < 40) || !isFinite(conf) || conf < 0 || conf > 1 || !Number.isInteger(seq) || seq < 0) return null;
-    const out = { type: 'pitch', seq, hz, conf };
-    if (m.ms != null) { if (typeof m.ms !== 'number' || !isFinite(m.ms) || m.ms < 0) return null; out.ms = m.ms; }
-    return out;
-  }
-  if (m.type === 'hello') return { type: 'hello', name: String(m.name || 'Phone').slice(0, 40) };
-  return null;
-}
-// Pitch frames can arrive late or twice over Wi-Fi: keep only ones newer than the last (sequence numbers wrap).
-export function newer(seq, last) { if (last == null) return true; const d = (seq - last) >>> 0; return d !== 0 && d < 0x80000000; }
-
-// ---- The name the TV app stores an upload under (TvFiles.safeName in Java: anything but letters, decimal digits and
-// " ._()'&,!+-" becomes _, one _ per character, emoji included), so a chart's #MP3 / #AUDIO name finds its file.
-export function uploadName(name, native = true) {
-  // NFC first: a Mac or a phone may hand "Beyoncé" over as e + a combining accent, which would become "Beyonce_" here
-  // and no longer match the chart's #MP3 "Beyoncé" (TvFiles.safeName does the same)
-  const base = String(name || '').trim().replace(/^.*[\\/]/, '').normalize('NFC');
-  return native ? base.replace(/[^\p{L}\p{Nd} ._()'&,!+-]/gu, '_') : base;
+  return own(KEPT, k) && KEPT[k](v);
 }

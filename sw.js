@@ -1,6 +1,6 @@
 // Offline support: network first (so updates show up immediately), cached copy when offline.
-const CACHE = 'singing-helper-v12';
-const SHELL = ['./', 'index.html', 'app.js', 'spotify.js', 'lyrics.js', 'karaoke.js', 'tv.html', 'tv.js', 'melody.js', 'notes.js', 'range.js', 'backup.js', 'practice.js', 'news.js', 'pitch-worklet.js', 'manifest.webmanifest', 'icon.svg',
+const CACHE = 'singing-helper-v13';
+const SHELL = ['./', 'index.html', 'app.js', 'spotify.js', 'lyrics.js', 'karaoke.js', 'tv.html', 'tv.js', 'mic.js', 'melody.js', 'notes.js', 'range.js', 'backup.js', 'practice.js', 'news.js', 'pitch-worklet.js', 'manifest.webmanifest', 'icon.svg',
   'examples/warmup-scale.txt', 'examples/sustain.txt', 'examples/arpeggios.txt', 'examples/echo.txt', 'examples/echo-intervals.txt',
   'examples/carol-silent-night.txt', 'examples/carol-jingle-bells.txt', 'examples/carol-deck-the-halls.txt', 'examples/carol-we-wish-you.txt',
   'examples/carol-joy-to-the-world.txt', 'examples/carol-o-come-all-ye-faithful.txt',
@@ -14,7 +14,7 @@ self.addEventListener('activate', (e) => e.waitUntil(caches.keys()
 
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.includes('/api/')) return;
+  if (e.request.method !== 'GET' || u.origin !== location.origin || /\/(api|songs)\//.test(u.pathname)) return; // his songs are files on this computer: no second copy, and Range requests go straight through
   e.respondWith(
     fetch(e.request)
       .then((r) => {

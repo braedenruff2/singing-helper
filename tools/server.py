@@ -3,19 +3,26 @@
 
     python tools/server.py            # then open http://127.0.0.1:8000/
 
-Same as `python -m http.server`, plus POST /api/chart which runs make_chart.py on the
-uploaded audio and returns the UltraStar text. Listens on 127.0.0.1 only.
+Same as `python -m http.server`, plus:
+- POST /api/chart runs make_chart.py on the uploaded audio and returns the UltraStar text.
+- /songs/ is his karaoke songs folder (Music/Singing Helper, or SH_SONGS_DIR): UltraStar .txt files with their audio,
+  in subfolders if he likes. /songs/index.json lists them for tv.html; PUT /api/songs?name=x adds a file;
+  POST /api/songs/open opens the folder on this computer. Nothing in it is ever deleted.
+Listens on 127.0.0.1 only.
 Works without the chart packages too (then it's just the web server and "Make notes" stays hidden).
 """
 import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
 import traceback
+import unicodedata
 import urllib.parse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -35,6 +42,79 @@ def chart_ready():
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAX_UPLOAD = 200 * 1024 * 1024
 LOCK = threading.Lock()  # one separation at a time; they're memory hungry
+
+
+AUDIO = (".mp3", ".m4a", ".ogg", ".opus", ".wav", ".flac", ".webm")
+LOCAL = ("127.0.0.1", "localhost")
+
+
+def songs_dir():
+    if os.environ.get("SH_SONGS_DIR"):
+        return os.path.abspath(os.environ["SH_SONGS_DIR"])
+    home = os.path.expanduser("~")
+    music = os.path.join(home, "Music")
+    return os.path.join(music if os.path.isdir(music) else home, "Singing Helper")
+
+
+def same(name):
+    """Names compared the way people see them: capitals and the two ways of writing an accent don't matter."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def find_audio(folder, chart, files, root):
+    """The chart's audio in its own folder: the name it gives, else the same name as the .txt, else the only audio there."""
+    audio = [f for f in files if f.lower().endswith(AUDIO)]
+    try:
+        with open(os.path.join(folder, chart), "rb") as f:
+            head = f.read(8192)
+    except OSError:
+        return None
+    named = []
+    for tag in (b"AUDIO", b"MP3"):
+        m = re.search(rb"^\s*(?:\xef\xbb\xbf)?#" + tag + rb":([^\r\n]*)", head, re.M | re.I)
+        if m and m.group(1).strip():
+            for enc in ("utf-8", "cp1252"):
+                try:
+                    named.append(re.split(r"[\\/]", m.group(1).decode(enc).strip())[-1])
+                    break
+                except UnicodeDecodeError:
+                    pass
+    for want in named:
+        for f in audio:
+            if same(f) == same(want):
+                return f
+    stem = same(os.path.splitext(chart)[0])
+    for f in audio:
+        if same(os.path.splitext(f)[0]) == stem:
+            return f
+    return audio[0] if len(audio) == 1 and not root else None
+
+
+def list_songs(top):
+    """[{"txt": "songs/...", "audio": "songs/..."}] for every .txt under the folder, in name order."""
+    out = []
+    for folder, dirs, files in os.walk(top):
+        dirs[:] = sorted((d for d in dirs if not d.startswith(".")), key=same)
+        rel = os.path.relpath(folder, top)
+        parts = [] if rel == "." else rel.split(os.sep)
+        if len(parts) > 5:
+            dirs[:] = []
+        url = lambda f: "songs/" + "/".join(urllib.parse.quote(p) for p in parts + [f])  # noqa: E731
+        for f in sorted(files, key=same):
+            if f.lower().endswith(".txt") and not f.startswith("."):
+                a = find_audio(folder, f, files, not parts)
+                out.append({"txt": url(f), **({"audio": url(a)} if a else {})})
+    return out
+
+
+def safe_name(name):
+    """A plain file name for an added song, or None: no folders, nothing Windows can't store, only charts and audio."""
+    name = unicodedata.normalize("NFC", re.split(r"[\\/]", name or "")[-1])
+    name = re.sub(r'[<>:"|?*\x00-\x1f]', "_", name).strip().strip(".")
+    if re.match(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\.|$)", name):
+        name = "_" + name
+    stem, ext = os.path.splitext(name)
+    return stem[:120] + ext if stem and ext.lower() in AUDIO + (".txt",) else None
 
 
 class NoSinging(Exception):
@@ -76,16 +156,131 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
+    def local(self, need_origin=False):
+        """Only this computer's own page may see or change his songs (not a website that points its name at 127.0.0.1)."""
+        host = urllib.parse.urlparse("//" + self.headers.get("Host", "")).hostname
+        origin = self.headers.get("Origin", "")
+        return host in LOCAL and ((not origin and not need_origin) or urllib.parse.urlparse(origin).hostname in LOCAL)
+
     def do_GET(self):
-        if self.path.startswith("/api/health"):
+        path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/api/health"):
             ready = chart_ready() if self.ready is None else self.ready
             return self.reply(200 if ready else 404, {"ok": ready})
+        if path == "/api/songs" or path.startswith("/songs/"):
+            if not self.local():
+                return self.reply(403, {"error": "forbidden"})
+            if path == "/api/songs":
+                return self.reply(200, {"folder": songs_dir()})
+            if path == "/songs/index.json":
+                return self.reply(200, list_songs(songs_dir()))
+            return self.song_file(urllib.parse.unquote(path[len("/songs/"):]))
         return super().do_GET()
+
+    def song_file(self, rel):
+        """One file of the songs folder, whole or the part asked for (the browser asks for parts of long audio)."""
+        top = os.path.realpath(songs_dir())
+        full = os.path.realpath(os.path.join(top, *rel.split("/")))
+        if not full.startswith(top + os.sep) or not full.lower().endswith(AUDIO + (".txt",)) or not os.path.isfile(full):
+            return self.reply(404, {"error": "no such song"})
+        size = os.path.getsize(full)
+        start, end, part = 0, size - 1, False
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start, end = int(m.group(1)), min(size - 1, int(m.group(2) or size - 1))
+            else:
+                start = max(0, size - int(m.group(2)))
+            if start >= size or start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            part = True
+        self.send_response(206 if part else 200)
+        self.send_header("Content-Type", self.guess_type(full))
+        self.send_header("Accept-Ranges", "bytes")
+        if part:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        try:
+            with open(full, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    b = f.read(min(left, 1 << 18))
+                    if not b:
+                        break
+                    self.wfile.write(b)
+                    left -= len(b)
+        except (BrokenPipeError, ConnectionError):
+            self.close_connection = True  # the browser had enough (another song, a pause): normal
+
+    def do_PUT(self):
+        u = urllib.parse.urlparse(self.path)
+        self.close_connection = True
+        if u.path != "/api/songs":
+            return self.reply(404, {"error": "not found"})
+        if not self.local(need_origin=True):
+            return self.reply(403, {"error": "forbidden origin"})
+        name = safe_name(urllib.parse.parse_qs(u.query).get("name", [""])[0])
+        try:
+            n = int(self.headers.get("Content-Length", -1))
+        except ValueError:
+            n = -1
+        if not name:
+            return self.refuse(n, 400, "only UltraStar .txt and audio files (" + " ".join(AUDIO) + ")")
+        if n < 0 or n > MAX_UPLOAD:
+            return self.refuse(n, 400, "too big (200 MB at most)")
+        top = songs_dir()
+        part = None
+        try:
+            os.makedirs(top, exist_ok=True)
+            fd, part = tempfile.mkstemp(prefix=".adding-", dir=top)
+            left = n
+            with os.fdopen(fd, "wb") as f:
+                while left:
+                    b = self.rfile.read(min(left, 1 << 20))
+                    if not b:
+                        break
+                    f.write(b)
+                    left -= len(b)
+            if left:
+                return self.reply(400, {"error": "cut off, try again"})
+            os.replace(part, os.path.join(top, name))  # the same file added again: the new one
+            part = None
+            return self.reply(200, {"ok": True, "name": name})
+        except OSError as e:
+            return self.reply(500, {"error": "couldn't save it: " + (e.strerror or str(e))})
+        finally:
+            if part and os.path.exists(part):
+                os.remove(part)
+
+    def refuse(self, n, code, why):
+        """Answer, then read a little of the file, so the browser gets the message and not a reset connection."""
+        self.reply(code, {"error": why})
+        self.wfile.flush()
+        left = min(max(n, 0), 8 << 20)
+        self.connection.settimeout(2)
+        try:
+            while left > 0:
+                b = self.rfile.read(min(left, 1 << 16))
+                if not b:
+                    break
+                left -= len(b)
+        except OSError:
+            pass
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
         # a refused request's body is never read: close the connection after the answer, or the unread body would be
         # taken for the next request on the same connection
+        if u.path == "/api/songs/open":
+            self.close_connection = True
+            if not self.local(need_origin=True):
+                return self.reply(403, {"error": "forbidden origin"})
+            return self.open_folder()
         if u.path != "/api/chart":
             self.close_connection = True
             return self.reply(404, {"error": "not found"})
@@ -136,6 +331,18 @@ class Handler(SimpleHTTPRequestHandler):
             shutil.rmtree(tmp, ignore_errors=True)  # uploads can be 200 MB; don't leave them in the temp folder
         self.reply(code, obj)
 
+    def open_folder(self):
+        top = songs_dir()
+        try:
+            os.makedirs(top, exist_ok=True)
+            if os.name == "nt":
+                os.startfile(top)  # noqa: S606
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", top], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return self.reply(200, {"ok": True})
+        except OSError as e:
+            return self.reply(500, {"error": str(e)})
+
     def reply(self, code, obj):
         body = json.dumps(obj).encode()
         self.send_response(code)
@@ -154,7 +361,7 @@ def main():
     ap.add_argument("--no-separate", action="store_true", help=argparse.SUPPRESS)  # for tests
     Handler.opts = ap.parse_args()
     srv = ThreadingHTTPServer(("127.0.0.1", Handler.opts.port), partial(Handler, directory=APP_DIR))
-    print(f"Singing Helper on http://127.0.0.1:{Handler.opts.port}/", file=sys.stderr)
+    print(f"Singing Helper on http://127.0.0.1:{Handler.opts.port}/  (karaoke: /tv.html, songs in {songs_dir()})", file=sys.stderr)
     if not chart_ready():
         print("(\"Make notes from audio\" is off: pip install -r tools/requirements.txt to turn it on)", file=sys.stderr)
     srv.serve_forever()

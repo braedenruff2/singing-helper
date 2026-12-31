@@ -3,7 +3,6 @@
 // 2. Storage cleanup: setting key/offset to 0 removes redundant keys from localStorage
 // 3. checkLoop: does nothing when document.hidden, seeks when visible
 // 4. echoStats: unsung notes when clock is stopped are not dropped; chirps across silence do not count as a continuous hold
-// 5. TV panel: clearing TV address stops sending, unticks tv-on, and prompts for address (not "Sending to .")
 // node tests/e2e/review8.cjs
 const { test, fakeSpotifyLogin, trackJson } = require('./lib.cjs');
 
@@ -99,33 +98,4 @@ test('review8', async ({ url, newPage, check, sleep }) => {
   check('unsung note listed as not sung', /not sung/.test(sumText), sumText);
   check('chirps across silence gap do not count as hold', /not matched/.test(sumText), sumText);
 
-  // 5. TV panel: clearing address stops sending and unticks tv-on
-  const pPhone = await newPage({ viewport: { width: 412, height: 915 } });
-  await pPhone.addInitScript(() => {
-    window.SHAndroid = {
-      isApp: () => true,
-      updateStatus: () => JSON.stringify({ version: '0.1.1', code: 1, allowed: true, checked: 0 }),
-      updateCheck() {}, updateAllow() {}, updateInstall() {},
-      tvSend: () => true,
-      tvFind: () => {},
-    };
-  });
-  await pPhone.goto(url);
-  await pPhone.waitForSelector('#tv-panel');
-
-  await pPhone.fill('#tv-ip', '192.168.1.50');
-  await pPhone.dispatchEvent('#tv-ip', 'change');
-  await pPhone.check('#tv-on');
-  check('tv sending enabled with valid IP', await pPhone.isChecked('#tv-on'));
-
-  await pPhone.fill('#tv-ip', '');
-  await pPhone.dispatchEvent('#tv-ip', 'change');
-
-  const unticked = !(await pPhone.isChecked('#tv-on'));
-  const stText = await pPhone.textContent('#tv-status');
-  const storedIp = await pPhone.evaluate(() => localStorage.getItem('tv_ip'));
-  check('clearing tv address unticks tv-on', unticked);
-  check('clearing tv address removes tv_ip from localStorage', storedIp === null);
-  check('clearing tv address shows prompt instead of "Sending to ."', !/Sending to \./.test(stText) && /Type the address/.test(stText), stText);
-  await pPhone.close();
 });

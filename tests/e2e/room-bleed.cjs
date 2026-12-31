@@ -1,12 +1,12 @@
 // S35: the TV's own sound leaking into the wireless mic (original singer + backing band, 20-80 ms late, with room echo).
 // Part 1 runs the real pitch worklet and Scorer across -15..-30 dB bleed.
-// Part 2 verifies the TV page (SHTV.message) scores 0 with 0 dots on gated bleed alone and scores high when singing.
+// Part 2 verifies the TV page (SHTV.sing) scores 0 with 0 dots on gated bleed alone and scores high when singing.
 // Part 3 drives "Check my setup" -> Measure TV / room (8 s) -> sing -> Use gate -> reload, plus the too-loud warning
 // and a 360 px narrow phone check.
 //   node tests/e2e/room-bleed.cjs
 const fs = require('node:fs');
 const path = require('node:path');
-const { test } = require('./lib.cjs');
+const { test, noMic } = require('./lib.cjs');
 
 const HERE = __dirname;
 const ROOT = path.join(HERE, '..', '..');
@@ -120,7 +120,7 @@ function fakeRoomMic() {
 }
 
 test('room-bleed', async ({ url, newPage, check }) => {
-  const { Scorer, LEVELS, hzToMidi, suggestGate, encodePitch } = await import('../../karaoke.js');
+  const { Scorer, LEVELS, hzToMidi, suggestGate } = await import('../../karaoke.js');
 
   // ---- Part 1: worklet + Scorer across living-room TV bleed levels and delays
   const sr = 48000;
@@ -191,11 +191,12 @@ test('room-bleed', async ({ url, newPage, check }) => {
 
   // (Real singers, and how the 8 s measurement does at different places in a song: tests/real-room.mjs.)
 
-  // ---- Part 2: TV page scorer (tv.html) with gated phone messages
+  // ---- Part 2: TV page scorer (tv.html) with gated pitches
   // #BPM:300 -> 50 ms beats, #GAP:500 -> matches chart notes exactly (500/600, 1150/600, 1800/600, 2500/800, 3400/700 ms)
   const tvChart = '#TITLE:BleedTest\n#BPM:300\n#GAP:500\n: 0 12 0 a \n: 13 12 4 b \n: 26 12 7 c \n: 40 16 5 d \n: 58 14 2 e\nE\n';
   const tvScore = async (frames) => {
     const tv = await newPage({ viewport: { width: 960, height: 540 } });
+    await tv.addInitScript(noMic);
     await tv.route('**/songs/index.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify([{ txt: 'songs/bleed.txt' }]) }));
     await tv.route('**/songs/bleed.txt', (r) => r.fulfill({ contentType: 'text/plain', body: tvChart }));
     await tv.goto(url + 'tv.html');
@@ -205,12 +206,12 @@ test('room-bleed', async ({ url, newPage, check }) => {
     await tv.waitForSelector('#songs button');
     await tv.click('#songs button[data-i="0"]');
     await tv.waitForFunction(() => SHTV.state().screen === 'sing');
-    const msgs = frames.map((f, i) => ({ t: f.t * 1000, msg: encodePitch(i + 1, f.hz, f.conf) }));
+    const msgs = frames.map((f, i) => ({ t: f.t * 1000, hz: f.hz }));
     const res = await tv.evaluate((items) => {
       // replay against the TV's song clock: shift arrival relative to current song time
       const t0 = SHTV.state().t;
       const now0 = performance.now();
-      for (const it of items) SHTV.message(it.msg, now0 + (it.t - t0));
+      for (const it of items) SHTV.sing(it.hz, now0 + (it.t - t0));
       return { pts: SHTV.state().points, dots: document.getElementById('score').textContent };
     }, msgs);
     await tv.close();

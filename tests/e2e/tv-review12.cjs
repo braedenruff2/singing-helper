@@ -164,4 +164,4 @@ test('tv-review12', async ({ newPage, url, check, sleep }) => {
   releaseOld();
   await sleep(250);
   check('stale earlier songsChanged response does not overwrite newer song list', await p.evaluate(() => /Late upload/.test(document.querySelector('#songs').textContent)));
-});
+}, { noMic: true });

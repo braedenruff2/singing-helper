@@ -11,18 +11,25 @@ a piped path in another code page and breaks accented user names).
 Nothing in this folder is changed, and his practice data isn't in either folder: the browser keeps it for
 http://127.0.0.1:8000/, which stays the same address whichever folder is served.
 
-Falls back to this folder (prints its path) when: "local" is given, git isn't installed, or GitHub can't be reached
-and there is no copy yet. With a copy and no internet it serves the copy it has.
+Without git it downloads GitHub's zip of main instead (into the same place + "-zip"), only when it changed.
+Falls back to this folder (prints its path) when: "local" is given, or GitHub can't be reached and there is no copy
+yet. With a copy and no internet it serves the copy it has.
 
-    python tools/update.py [serve PORT] [local]
-Env (tests): SH_APP_DIR (the copy's folder), SH_REPO_URL (where to get it), SH_GIT (the git command).
+    python tools/update.py [serve PORT] [local] [karaoke]     (karaoke: opens the karaoke screen, tv.html)
+Env (tests): SH_APP_DIR (the copy's folder), SH_REPO_URL and SH_ZIP_URL (where to get it), SH_GIT (the git command).
 """
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_URL = "https://github.com/braedenruff2/singing-helper.git"
+DEFAULT_ZIP = "https://codeload.github.com/braedenruff2/singing-helper/zip/refs/heads/main"
 
 
 def say(msg):
@@ -60,6 +67,54 @@ def version(d):
     return out.strip() if ok and out.strip() else "unknown version"
 
 
+def has_app(d):
+    return os.path.isfile(os.path.join(d, "index.html")) and os.path.isfile(os.path.join(d, "tools", "server.py"))
+
+
+def from_zip():
+    """No git on this computer: GitHub's zip of main, kept in a folder of its own. Returns that folder, or None."""
+    d = app_dir().rstrip("\\/") + "-zip"
+    mark = os.path.join(d, ".etag")
+    have = has_app(d)
+    req = urllib.request.Request(os.environ.get("SH_ZIP_URL", DEFAULT_ZIP), headers={"User-Agent": "singing-helper"})
+    if have and os.path.isfile(mark):
+        with open(mark, encoding="utf-8") as f:
+            req.add_header("If-None-Match", f.read().strip())
+    os.makedirs(os.path.dirname(d), exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix="new-", dir=os.path.dirname(d))
+    try:
+        if not have:
+            say("Singing Helper: getting it from GitHub (once)...")
+        with urllib.request.urlopen(req, timeout=20) as r:
+            z = os.path.join(tmp, "main.zip")
+            with open(z, "wb") as f:
+                shutil.copyfileobj(r, f)
+            etag = r.headers.get("ETag", "")
+        with zipfile.ZipFile(z) as zf:
+            zf.extractall(os.path.join(tmp, "x"))
+        inner = os.path.join(tmp, "x", os.listdir(os.path.join(tmp, "x"))[0])
+        if not has_app(inner):
+            raise OSError("the download isn't the app")
+        with open(os.path.join(inner, ".etag"), "w", encoding="utf-8") as f:
+            f.write(etag)
+        if os.path.exists(d):
+            os.rename(d, os.path.join(tmp, "old"))  # this script's own copy, replaced as a whole
+        os.rename(inner, d)
+        say("Singing Helper: updated from GitHub.")
+        return d
+    except urllib.error.HTTPError as e:
+        if e.code == 304 and have:
+            say("Singing Helper: up to date with GitHub.")
+            return d
+        say("Singing Helper: GitHub answered " + str(e.code) + (", running the copy from last time." if have else "."))
+        return d if have else None
+    except (OSError, zipfile.BadZipFile, IndexError) as e:
+        say("Singing Helper: couldn't get the newest version (" + str(e) + ")" + (", running the copy from last time." if has_app(d) else "."))
+        return d if has_app(d) else None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def is_copy(d):
     """A finished checkout of the app (a clone cut off half way has no index.html yet)."""
     return os.path.isdir(os.path.join(d, ".git")) and os.path.isfile(os.path.join(d, "index.html")) \
@@ -72,8 +127,10 @@ def choose(argv):
         return HERE
     ok, _ = git(["--version"], timeout=15)
     if not ok:
-        say("Singing Helper: git isn't installed, so it can't fetch the newest version; running this folder.")
-        return HERE
+        d = from_zip()
+        if d is None:
+            say("Singing Helper: running this folder.")
+        return d or HERE
     d = app_dir()
     url = os.environ.get("SH_REPO_URL", DEFAULT_URL)
     if is_copy(d):
@@ -108,17 +165,36 @@ def choose(argv):
     return HERE
 
 
+def running(port):
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:" + port + "/api/songs", timeout=2) as r:
+            return b"folder" in r.read(4096)
+    except (OSError, ValueError):
+        return False
+
+
 def serve(argv):
-    """update.py serve PORT [local]: choose, then run that folder's server.py here (Ctrl+C / closing the window stops it)."""
+    """update.py serve PORT [local] [karaoke]: choose, then run that folder's server.py here (Ctrl+C / closing the window
+    stops it)."""
     i = argv.index("serve")
     port = argv[i + 1] if i + 1 < len(argv) and argv[i + 1].isdigit() else "8000"
+    page = "http://127.0.0.1:" + port + ("/tv.html" if "karaoke" in argv[1:] else "/")
+    if running(port):  # started twice, or the other .bat's window is still open: Windows would let both have the address
+        say("Singing Helper is already running in another window: opening its page.")
+        if not os.environ.get("SH_NO_BROWSER"):
+            import webbrowser
+            webbrowser.open(page)
+        return 0
     d = choose(argv)
+    if not has_app(d):
+        say("Singing Helper: the first start needs the internet, to get the app from GitHub. Connect and start this again.")
+        return 1
     browser_timer = None
     if not os.environ.get("SH_NO_BROWSER"):
         # opened here, after a first download that can take a minute, not on a fixed timer in the .bat
         import threading
         import webbrowser
-        browser_timer = threading.Timer(1.5, lambda: webbrowser.open("http://127.0.0.1:" + port + "/"))
+        browser_timer = threading.Timer(1.5, lambda: webbrowser.open(page))
         browser_timer.daemon = True
         browser_timer.start()
     try:

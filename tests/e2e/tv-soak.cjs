@@ -114,7 +114,7 @@ test('tv-soak', async ({ url, newPage, check, sleep }) => {
       for (let i = 0; i < 80; i++) {
         const now = performance.now();
         const hz = i % 15 === 0 ? 0 : baseHz * Math.pow(2, ((i % 7) - 3) / 12);
-        window.SHTV.message(JSON.stringify({ v: 1, type: 'pitch', seq: seq++, hz, conf: 0.9, ms: now }), now);
+        window.SHTV.sing(hz);
         window.__advanceMs(25);
       }
       return { seq, title: st.song };
@@ -143,7 +143,7 @@ test('tv-soak', async ({ url, newPage, check, sleep }) => {
       for (let i = 0; i < remaining; i++) {
         const now = performance.now();
         const hz = i % 12 === 0 ? 0 : midNotes[i % midNotes.length];
-        window.SHTV.message(JSON.stringify({ v: 1, type: 'pitch', seq: seq++, hz, conf: 0.92, ms: now }), now);
+        window.SHTV.sing(hz);
         window.__advanceMs(25);
       }
       // Jump past endT + 1500 so the next rAF calls finish().
@@ -202,4 +202,4 @@ test('tv-soak', async ({ url, newPage, check, sleep }) => {
   check('active timers stayed bounded', end.timeouts <= base.timeouts + 2 && end.intervals <= base.intervals, `timeouts ${base.timeouts}->${end.timeouts}, intervals ${base.intervals}->${end.intervals}`);
   check('frame times did not slow down (> 2x + 15 ms)', lateFrame <= earlyFrame * 2 + 15, `${earlyFrame.toFixed(1)} -> ${lateFrame.toFixed(1)} ms`);
   check('still on library with melody silenced after last song', await p.evaluate(() => SHTV.state().screen === 'library' && window.__melody == null));
-});
+}, { noMic: true });

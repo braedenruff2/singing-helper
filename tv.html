@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Singing Helper karaoke</title>
 <style>
-  /* The TV screen, read from the sofa: big type, high contrast, one thing focused at a time (the remote's D-pad). */
+  /* The TV screen, read from the sofa: big type, high contrast, one thing focused at a time (arrow keys). */
   :root { --bg: #0b1020; --panel: #141b33; --ink: #f4f6ff; --dim: #a9b1d6; --accent: #7c8cff; --gold: #fbbf24; --good: #34d399; --focus: #ffffff; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 400 clamp(16px, 2.6vh, 40px)/1.35 system-ui, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
@@ -25,11 +25,8 @@
   #songs button { width: 100%; text-align: left; display: flex; gap: 1em; align-items: baseline; }
   #songs .t { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #songs .a, #songs .best { color: var(--dim); white-space: nowrap; }
-  #add, #help, #newer { margin: .45em 0 0; }
-  #newer { color: var(--gold); }
-  #news { background: var(--panel); border: .1em solid var(--gold); border-radius: .6em; padding: .65em .9em; margin: 0 0 .6em; }
-  #news h2 { font-size: 1.15em; margin: 0 0 .35em; color: var(--gold); }
-  #news ul { margin: 0 0 .55em; padding-left: 1.2em; font-size: .85em; display: grid; gap: .25em; }
+  #add, #help { margin: .45em 0 0; }
+  #lib-more { display: flex; gap: .6em; flex-wrap: wrap; font-size: .8em; }
   #sing { padding: 3vh 4vw; display: flex; flex-direction: column; gap: 1.5vh; }
   #sing-top { display: flex; align-items: baseline; gap: 1em; }
   #now { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
@@ -62,22 +59,26 @@
 </head>
 <body>
 <section id="library" aria-label="Songs">
-  <div id="lib-top"><h1>Karaoke</h1><div id="status" aria-live="polite"></div></div>
+  <div id="lib-top"><h1>Karaoke</h1><div id="status" aria-live="off"></div></div>
+  <div id="lib-more">
+    <button id="full">Full screen (F)</button>
+    <button id="add-songs" hidden>Add songs</button>
+    <button id="open-songs" hidden>Songs folder</button>
+    <button id="look" hidden>Look again</button>
+    <button id="practice" onclick="location.href='./'">Practice page</button>
+    <input id="files" type="file" multiple hidden accept=".txt,audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac,.webm">
+  </div>
   <div id="controls">
+    <button id="mic">Mic: Off</button>
+    <button id="hear">Hear my mic: Off</button>
     <button id="pitch" aria-pressed="true">Pitch bars: On</button>
     <button id="level">Level: Normal</button>
     <button id="lag">Mic delay: 120 ms</button>
     <button id="mel" aria-pressed="true">Melody: On</button>
   </div>
-  <div id="news" hidden role="region" aria-label="What’s new">
-    <h2>What’s new</h2>
-    <ul id="news-list"></ul>
-    <button id="news-ok">Got it</button>
-  </div>
   <ol id="songs" aria-label="Songs"></ol>
-  <p class="meta" id="newer" hidden></p>
-  <p class="meta" id="add"></p>
-  <p class="meta" id="help">Up/down to choose, OK to sing. During a song: OK pauses, Back stops, left/right if the words are early or late.</p>
+  <p class="meta" id="add" aria-live="polite"></p>
+  <p class="meta" id="help">Arrows to choose, Enter to sing. During a song: Enter pauses, Escape stops, left/right if the words are early or late.</p>
 </section>
 <section id="sing" hidden aria-label="Singing">
   <div id="sing-top"><span id="now"></span><span id="score" aria-label="Score">0</span></div>
@@ -85,7 +86,7 @@
   <div id="lyrics" aria-live="off"><div id="dots"></div><p id="line"></p><p id="line2" hidden></p><p id="next"></p></div>
   <div id="progress"><i></i></div>
   <audio id="audio" preload="auto"></audio>
-  <div id="paused" hidden><p>Paused: OK to carry on, Back to stop<br><small>Words early or late? ◀ ▶ moves them (kept for this song)</small></p></div>
+  <div id="paused" hidden><p>Paused: Enter to carry on, Escape to stop<br><small>Words early or late? ◀ ▶ moves them (kept for this song)</small></p></div>
   <div id="offs" hidden role="status"></div>
 </section>
 <section id="done" hidden aria-label="Score">

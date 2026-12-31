@@ -1,0 +1,64 @@
+# The laptop at the TV runs Windows: both start files as he double-clicks them, the songs folder, and the whole karaoke
+# screen with a mic in Windows' own Chromium.
+name: windows
+on:
+  push:
+    branches: [main, laptop]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  laptop:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Updater and songs folder
+        run: |
+          python tools/test_update.py
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/test_songs.py
+      - name: "Start Karaoke on TV.bat, alone in a folder, no git, as on a new laptop"
+        shell: pwsh
+        env:
+          SH_NO_BROWSER: '1'
+          SH_GIT: no-git-here
+          SH_UPDATE_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/tools/update.py
+          SH_ZIP_URL: https://codeload.github.com/${{ github.repository }}/zip/${{ github.sha }}
+        run: |
+          $dir = "$env:RUNNER_TEMP\My Downloads (1)"; mkdir $dir | Out-Null
+          copy "Start Karaoke on TV.bat" $dir
+          $p = Start-Process cmd -ArgumentList '/c', '"Start Karaoke on TV.bat" > out.txt 2>&1' -WorkingDirectory $dir -PassThru -WindowStyle Hidden
+          $ok = $false
+          foreach ($i in 1..60) { Start-Sleep 1; try { $r = Invoke-WebRequest http://127.0.0.1:8000/tv.html -UseBasicParsing; $ok = $r.Content -match 'Hear my mic'; if ($ok) { break } } catch {} }
+          $songs = (Invoke-RestMethod http://127.0.0.1:8000/api/songs).folder; $list = @(Invoke-RestMethod http://127.0.0.1:8000/songs/index.json)
+          Get-Content "$dir\out.txt"; "songs folder: $songs"
+          # double-clicked again while it runs
+          $again = cmd /c "`"$dir\Start Karaoke on TV.bat`" 2>&1"; "again: $again"
+          taskkill /T /F /PID $p.Id | Out-Null
+          if (-not $ok) { throw 'the karaoke screen did not come up' }
+          if ($songs -notmatch 'Singing Helper$') { throw 'no songs folder' }
+          if ("$again" -notmatch 'already running') { throw 'a second start was not noticed' }
+      - name: "Start Singing Helper.bat local"
+        shell: pwsh
+        env:
+          SH_NO_BROWSER: '1'
+        run: |
+          Start-Sleep 2
+          $p = Start-Process cmd -ArgumentList '/c', '"Start Singing Helper.bat" local > out.txt 2>&1 < nul' -PassThru -WindowStyle Hidden
+          $ok = $false
+          foreach ($i in 1..30) { Start-Sleep 1; try { $ok = (Invoke-WebRequest http://127.0.0.1:8000/ -UseBasicParsing).Content -match 'karaoke-open'; if ($ok) { break } } catch {} }
+          Get-Content out.txt; taskkill /T /F /PID $p.Id | Out-Null
+          if (-not $ok) { throw 'the practice page did not come up' }
+      - name: The karaoke screen with a mic, in Chromium on Windows
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install chromium
+          node tests/e2e/laptop.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          node tests/e2e/hear-mic.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          node tests/e2e/tv.cjs

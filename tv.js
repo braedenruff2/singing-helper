@@ -1,91 +1,53 @@
-// Karaoke on the living-room TV (tv.html). The TV plays the song itself and shows the lyrics, big, with a wipe; with
-// pitch bars on, the song's notes scroll past and the singer's pitch is drawn over them and scored. The pitch comes
-// from the phone (Singing Helper app, mic plugged into it), which sends it over Wi-Fi to the Fire TV app; the app
-// passes each message to SHTV.message(). Only one singer: the mic receiver mixes every mic into one signal, so for
-// duets or groups turn pitch bars off and just sing.
-// Songs: songs/index.json next to this page ([{"txt": "songs/x.txt", "audio": "songs/x.mp3"}]; "audio" defaults to
-// the chart's #MP3 next to it), then the built-in songs and carols (karaoke.js builtinSongs: no audio, the TV plays their melody)
-// and three warm-ups from examples/ (no audio; they run on a clock).
-import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, decodeMessage, newer, estimateLag, uploadName, shiftChart, nextOffset, OFFSET_MAX, builtinSongs, isCarol, tvProgress, restoreTvProgress } from './karaoke.js';
+// Karaoke on the living-room TV (tv.html): a laptop plugged into the TV shows this page full screen. It plays the song and
+// shows the lyrics, big, with a wipe; with pitch bars on, the song's notes scroll past and the singer's pitch is drawn over
+// them and scored. The mic is the laptop's own (mic.js), so nothing travels over Wi-Fi. Only one singer: a karaoke
+// receiver mixes every mic into one signal, so for duets or groups turn pitch bars off and just sing.
+// Songs: songs/index.json (tools/server.py makes it from his songs folder: [{"txt": "songs/x.txt", "audio": "songs/x.mp3"}];
+// "audio" defaults to the chart's #MP3 next to it), then the built-in songs and carols (karaoke.js builtinSongs: no audio, their
+// melody is played) and three warm-ups from examples/ (no audio; they run on a clock).
+import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, estimateLag, shiftChart, nextOffset, OFFSET_MAX, builtinSongs, isCarol } from './karaoke.js';
 import { decodeText } from './lyrics.js';
-import { TV_NEWS, TV_USED, unseen, markSeen } from './news.js';
+import { LocalMic } from './mic.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
   get(k, d) { try { const v = localStorage.getItem('tv_' + k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
-  set(k, v) { try { localStorage.setItem('tv_' + k, JSON.stringify(v)); } catch (_) { /* storage off: keep going */ } keep(); },
+  set(k, v) { try { localStorage.setItem('tv_' + k, JSON.stringify(v)); } catch (_) { /* storage off: keep going */ } },
 };
 const boolOr = (v, d) => (typeof v === 'boolean' ? v : d);
 const levelOr = (v) => (typeof v === 'string' && Object.prototype.hasOwnProperty.call(LEVELS, v) ? v : 'normal');
 const lagOr = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 500 ? v : 120);
 const offsOr = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-OFFSET_MAX, Math.min(OFFSET_MAX, v)) : 0);
 const bestOf = (k) => { const v = store.get(k, null); return Number.isInteger(v) && v >= 0 && v <= 10000 ? v : null; };
-// the TV app holds a copy of the scores and settings for its "Back up this TV" page
-function keep() { try { if (window.SHTVAndroid && window.SHTVAndroid.keep) window.SHTVAndroid.keep(JSON.stringify(tvProgress(localStorage))); } catch (_) { /* storage off, or an older app */ } }
 const WARMUPS = ['examples/warmup-scale.txt', 'examples/arpeggios.txt', 'examples/sustain.txt'];
 const LAGS = [0, 40, 80, 120, 160, 200, 250, 300, 400, 500];
-const NATIVE = window.SHTVAndroid || null;
+const HEAR = [0, 20, 40, 60, 80, 100];
 
 const S = {
   songs: [], song: null, chart: null, scorer: null, screen: 'library',
   pitchOn: boolOr(store.get('pitch', true), true), melOn: boolOr(store.get('melody', true), true), // melOn: the TV plays carols' and warm-ups' notes
   level: levelOr(store.get('level', 'normal')), lag: lagOr(store.get('lag', 120)),
   clock: null,  // {base, at}: song ms at performance.now() = at (no audio, or between audio updates)
-  paused: false, trail: [], raw: [], lastSeq: null, phone: null, lastMsg: 0, ended: false,
+  paused: false, trail: [], raw: [], heard: null, ended: false,
+  hear: HEAR.includes(store.get('hear', 0)) ? store.get('hear', 0) : 0,
 };
 
-// ---------------------------------------------------------------- the phone's pitch
-window.SHTV = {
-  // text: one message from the phone (see karaoke.js); arrived: performance.now() when it came in (default now)
-  message(text, arrived) {
-    const m = decodeMessage(text);
-    if (!m) return false;
-    const now = arrived == null ? performance.now() : arrived;
-    // Find TV on the phone: the phone is there, but its mic isn't sending yet (that's "Send my pitch to the TV")
-    if (m.type === 'hello') { S.helloAt = now; S.phone = m.name; S.problem = null; status(); return true; }
-    // the phone app restarted (its numbers start again) or went quiet for a while: a new session
-    if (S.lastSeq != null && (now - S.lastMsg > 2000 || ((S.lastSeq - m.seq) >>> 0) < 0x80000000 && ((S.lastSeq - m.seq) >>> 0) > 500)) { S.lastSeq = null; S.phoneOff = null; }
-    if (!newer(m.seq, S.lastSeq)) return false;
-    S.lastSeq = m.seq; S.lastMsg = now; S.problem = null;
-    if (!S.phone) { S.phone = 'phone'; status(); }
-    if (m.hz > 0) S.heard = { hz: m.hz, at: now };
-    pitch(m.hz, phoneToHere(m.ms, now));
-    if (S.screen === 'library' && now - (S.statusAt || 0) > 250) { S.statusAt = now; status(); } // a few times a second is plenty
-    return true;
-  },
-  // the Android back button: true when the page handled it
+// ---------------------------------------------------------------- the singer's pitch
+const mic = new LocalMic({ onpitch: heard, onchange: () => { controls(); status(); } });
+function heard(hz, at) {
+  if (hz > 0) S.heard = { hz, at: performance.now() };
+  pitch(hz, at);
+  if (S.screen === 'library' && performance.now() - (S.statusAt || 0) > 250) { S.statusAt = performance.now(); status(); } // a few times a second is plenty
+}
+window.SHTV = { // for the tests: a pitch as if sung (at: performance.now() then), Back, and what's going on
+  sing(hz, at = performance.now()) { heard(hz, at); },
   back() { return back(); },
-  // the remote's media keys, from the TV app: 'playpause', 'play' or 'pause' (only while singing)
-  media(kind) {
-    if (S.screen !== 'sing') return false;
-    if (kind === 'playpause' || (kind === 'play' && S.paused) || (kind === 'pause' && !S.paused)) togglePause();
-    return true;
-  },
-  // the TV app: songs were added from a PC; something went wrong listening for the phone
-  songsChanged() { if (S.screen === 'library') loadLibrary().then((ok) => { if (ok && S.screen === 'library' && document.activeElement === document.body) show('library'); }); else S.reload = true; },
-  // "Restore a backup" on the TV's address page: the scores, timing and settings from the file (checked in karaoke.js)
-  restore(text) {
-    const n = restoreTvProgress(localStorage, safeJson(text));
-    keep();
-    S.resettle = true; // the settings change when no song is on (not under the singer)
-    if (S.screen === 'library') { settle(); const i = document.activeElement && document.activeElement.dataset.i; drawLibrary(); const b = i != null && document.querySelector('#songs button[data-i="' + i + '"]'); if (b) b.focus(); }
-    return n;
-  },
-  problem(text) { S.problem = text ? String(text) : null; status(); },
-  // the TV app is leaving the screen (Home, another app): pause the song
-  hide() { if (S.screen === 'sing' && !S.paused) togglePause(); },
+  songsChanged() { songsChanged(); },
+  mic,
   state: () => ({ screen: S.screen, points: S.scorer ? S.scorer.points : 0, song: S.song && S.song.title, pitchOn: S.pitchOn, t: songTime(), paused: S.paused, offset: S.offset || 0, first: S.chart && S.chart.notes[0] ? S.chart.notes[0].t : null, mel: mel ? mel.ctx.state : null }),
 };
-// When the phone says it was sung, on this page's clock: arrival minus the smallest delay seen lately (the packets that
-// came straight through), so a burst of late packets still lands at the moments they were sung.
-function phoneToHere(ms, now) {
-  if (ms == null) return now;
-  const off = now - ms;
-  const o = S.phoneOff;
-  if (!o || off < o.min || now - o.at > 3000) S.phoneOff = { min: off, at: now };
-  else S.phoneOff.min += 0.002 * (off - o.min); // drift up slowly if the network gets slower for good
-  return Math.min(now, ms + S.phoneOff.min);
-}
+// songs were added: the list reloads now, or when he's back on it
+function songsChanged() { if (S.screen === 'library') return loadLibrary().then((ok) => { if (ok && S.screen === 'library' && document.activeElement === document.body) show('library'); }); S.reload = true; return Promise.resolve(); }
 function pitch(hz, arrived) {
   if (S.screen !== 'sing' || !S.pitchOn || S.paused || !S.scorer) return;
   const t = songTime(arrived) - S.lag;
@@ -95,59 +57,21 @@ function pitch(hz, arrived) {
   S.trail.push({ t, midi });
   if (S.trail.length > 400) S.trail.splice(0, S.trail.length - 400);
 }
-// Hosted on a home server instead of inside the TV app: ?ws=ws://host:port relays the phone's messages.
-(function relay() {
-  const u = new URLSearchParams(location.search).get('ws');
-  if (!u || !/^wss?:\/\//.test(u)) return;
-  let ws;
-  const open = () => {
-    try { ws = new WebSocket(u); } catch (_) { return; }
-    ws.onmessage = (e) => window.SHTV.message(String(e.data));
-    ws.onclose = () => setTimeout(open, 3000);
-  };
-  open();
-})();
 
 function status() {
   const el = $('status');
-  const live = S.lastMsg && performance.now() - S.lastMsg < 4000;
-  const info = NATIVE && NATIVE.info ? safeJson(NATIVE.info()) : null;
-  el.className = live ? 'on' : '';
-  // while choosing a song: what the phone hears right now, to check the mic before singing
-  const hearing = live && S.heard && performance.now() - S.heard.at < 400 ? ' · hearing ' + noteName(hzToMidi(S.heard.hz)) : '';
-  const add = $('add');
-  add.textContent = info && info.upload ? 'Add songs or back up scores: on this Wi-Fi, open ' + info.upload + ' and type the code ' + info.code + '.' : '';
-  if (S.problem) el.textContent = S.problem;
-  else if (live) el.textContent = 'Phone mic connected' + (S.phone && S.phone !== 'phone' ? ' (' + S.phone + ')' : '') + hearing;
-  else if (S.helloAt && performance.now() - S.helloAt < 15000) el.textContent = 'Phone found' + (S.phone && S.phone !== 'phone' ? ' (' + S.phone + ')' : '') + ': on the phone, tick “Send my pitch to the TV”';
-  else if (info && info.ip) el.textContent = 'Phone mic: on the phone, Karaoke on TV > ' + info.ip;
-  else el.textContent = S.pitchOn ? 'Phone mic: not connected (pitch bars need the TV app)' : '';
+  el.className = mic.on ? 'on' : '';
+  // while choosing a song: the note the mic hears right now, to check it before singing
+  const hearing = mic.on && S.heard && performance.now() - S.heard.at < 400 ? ' · hearing ' + noteName(hzToMidi(S.heard.hz)) : '';
+  const d = mic.hearPct ? mic.delay() : null;
+  if (mic.on) el.textContent = (mic.missing ? mic.missing + ' isn’t connected, using ' : 'Mic: ') + mic.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/, '') + (d != null ? ' · your voice ' + d + ' ms late, plus the TV’s own delay' : '') + hearing;
+  else if (mic.starting) el.textContent = 'Mic: starting (allow it if the browser asks)…';
+  else if (mic.error) el.textContent = 'Mic ' + mic.error;
+  else el.textContent = S.pitchOn || S.hear ? 'Mic is off: press Mic to turn it on' : '';
 }
 const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 function noteName(midi) { const m = Math.round(midi); return NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); }
-function safeJson(s) { try { return JSON.parse(s); } catch (_) { return null; } }
-// The phone app updates itself; this one can't, so the song list says when GitHub has a newer one. Asked at most every
-// 6 hours, again after 10 minutes when there was no answer (the TV's Wi-Fi is often not up yet at the start). An older app doesn't
-// give its version: nothing is asked.
-const NEWEST = 'https://raw.githubusercontent.com/braedenruff2/singing-helper/main/dist/tv-version.json';
-let askAt = 0;
-async function newerApp() {
-  if (performance.now() < askAt) return;
-  const info = NATIVE && NATIVE.info ? safeJson(NATIVE.info()) : null, mine = info && info.app;
-  askAt = performance.now() + (mine > 0 ? 600e3 : 6 * 3600e3);
-  if (!(mine > 0)) return;
-  try {
-    const sig = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined;
-    const r = await fetch(NEWEST, { cache: 'no-store', ...(sig ? { signal: sig } : {}) });
-    if (!r.ok) return;
-    const v = await r.json();
-    if (!v || !Number.isInteger(v.code)) return;
-    askAt = performance.now() + 6 * 3600e3;
-    $('newer').hidden = v.code <= mine;
-    $('newer').textContent = v.code > mine ? 'A newer version of this app is out: in Downloader, get SingingHelperTV.apk from the same address again and install it over this one. Songs and scores stay.' : '';
-  } catch (_) { /* no internet: singing doesn't need it */ }
-}
-setInterval(() => { if (S.screen === 'library') { status(); newerApp(); } }, 2000);
+setInterval(() => { if (S.screen === 'library') status(); }, 1000);
 
 // ---------------------------------------------------------------- the song list
 // Charts are often saved as Windows-1252 (ANSI) or their #ENCODING code page, not UTF-8: decodeText (as the PC page).
@@ -157,9 +81,6 @@ async function getText(url) {
   const b = await r.arrayBuffer();
   return decodeText(b);
 }
-// The TV app stores uploads under a safe name (TvFiles.safeName: odd characters become _); the chart's #MP3 line
-// still has the original name, so the audio is looked up the same way.
-function audioName(mp3) { return uploadName(mp3, NATIVE); }
 let libTicket = 0;
 async function loadLibrary() {
   const ticket = ++libTicket;
@@ -176,8 +97,8 @@ async function loadLibrary() {
       const text = await getText(e.txt);
       const c = parseUltraStar(text);
       const mp3 = (/^#AUDIO:(.*)$/mi.exec(text) || /^#MP3:(.*)$/mi.exec(text) || [])[1]; // #AUDIO: UltraStar format 1.x
-      const audio = e.builtin ? null : e.audio || (mp3 && mp3.trim() ? new URL(encodeURIComponent(audioName(mp3)), new URL(e.txt, location.href)).href : null);
-      songs.push({ txt: e.txt, text, audio, title: c.title || e.txt.replace(/^.*\//, ''), artist: c.artist || '', warmup: !!e.warmup, parts: c.parts, ...(c.melody || e.warmup ? { melody: true } : {}) }); // warm-ups: no audio either, so the TV plays their notes
+      const audio = e.builtin ? null : e.audio || (mp3 && mp3.trim() ? new URL(encodeURIComponent(mp3.trim()), new URL(e.txt, location.href)).href : null);
+      songs.push({ txt: e.txt, text, audio, title: c.title || e.txt.replace(/^.*\//, ''), artist: c.artist || '', warmup: !!e.warmup, parts: c.parts, ...(c.melody || e.warmup ? { melody: true } : {}) }); // warm-ups: no audio either, so their notes are played
     } catch (_) { /* a bad chart is left out */ }
   }
   if (ticket !== libTicket) return false;
@@ -209,6 +130,9 @@ function drawLibrary() {
   status();
 }
 function controls() {
+  $('mic').textContent = 'Mic: ' + (mic.on ? 'On' : mic.starting ? '…' : 'Off');
+  $('mic').title = mic.on ? 'Press for the next mic' : 'Turn the mic on';
+  $('hear').textContent = 'Hear my mic: ' + (S.hear ? S.hear + '%' : 'Off');
   $('pitch').textContent = 'Pitch bars: ' + (S.pitchOn ? 'On' : 'Off');
   $('pitch').setAttribute('aria-pressed', String(S.pitchOn));
   $('level').textContent = 'Level: ' + S.level[0].toUpperCase() + S.level.slice(1);
@@ -216,9 +140,11 @@ function controls() {
   $('mel').textContent = 'Melody: ' + (S.melOn ? 'On' : 'Off');
   $('mel').setAttribute('aria-pressed', String(S.melOn));
 }
+$('mic').onclick = () => (mic.on ? mic.next() : mic.open());
+$('hear').onclick = () => { S.hear = HEAR[(HEAR.indexOf(S.hear) + 1) % HEAR.length]; store.set('hear', S.hear); mic.hear(S.hear); if (S.hear && !mic.on && !mic.starting) mic.open(); controls(); status(); };
 $('pitch').onclick = () => { S.pitchOn = !S.pitchOn; store.set('pitch', S.pitchOn); controls(); status(); };
 $('level').onclick = () => { const k = Object.keys(LEVELS); S.level = k[(k.indexOf(S.level) + 1) % k.length]; store.set('level', S.level); controls(); };
-// Melody off: sing a carol or warm-up without the TV's tone (also if the phone's mic picks the tone up and scores it)
+// Melody off: sing a carol or warm-up without the tone (also if the mic picks it up and scores it)
 $('mel').onclick = () => { S.melOn = !S.melOn; store.set('melody', S.melOn); controls(); };
 $('lag').onclick = () => { const i = LAGS.findIndex((x) => x > S.lag); S.lag = LAGS[i < 0 ? 0 : i]; store.set('lag', S.lag); controls(); }; // also from a measured value between steps
 
@@ -237,7 +163,7 @@ function start(song) {
   S.song = song;
   S.chart = parseUltraStar(song.text);
   S.lines = duetLines(song.text, S.chart); // a duet shows both singers' words
-  // words early or late against this song's audio: the shift he chose last time (left / right on the remote while singing)
+  // words early or late against this song's audio: the shift he chose last time (left / right while singing)
   S.offset = offsOr(store.get('offs_' + song.txt, 0));
   shiftChart(S.chart, S.lines, S.offset);
   S.endT = songEnd();
@@ -249,6 +175,7 @@ function start(song) {
   $('line').dataset.cur = ''; $('line').textContent = ''; $('line2').hidden = true; $('line2').textContent = ''; $('next').textContent = ''; $('dots').textContent = ''; $('progress').firstElementChild.style.width = '0'; // another song's words must not stay
   show('sing');
   resize();
+  if (S.pitchOn && !mic.on && !mic.starting) mic.open(); // the first time, the browser asks for the mic now
   if (song.audio) {
     audio.src = song.audio;
     audio.currentTime = 0;
@@ -258,7 +185,7 @@ function start(song) {
     if (audio.hasAttribute('src')) { audio.removeAttribute('src'); audio.load(); }
     S.clock = { base: 0, at: performance.now() };
   }
-  if (song.melody && S.melOn) melodyStart(); // a click on the remote: the audio may start now (Melody Off: no stream at all)
+  if (song.melody && S.melOn) melodyStart(); // a key or click: the audio may start now (Melody Off: no stream at all)
 }
 // ---------------------------------------------------------------- the melody of carols and warm-ups (no backing track)
 // A soft tone plays each note of a #MELODY:yes chart, struck at the note's start and fading a little while held, so
@@ -313,13 +240,13 @@ function songTime(now) {
   // (the anchor is always the real present: a pitch sung earlier is placed back from it, below)
   if (audio.paused || audio.readyState < 3 || ct !== anchor.ct) anchor = { ct, at: real };
   const t = ct + Math.max(-250, Math.min(250, real - anchor.at));
-  // a moment in the past (a pitch that arrived late in a Wi-Fi burst): that much before now, while the song plays
+  // a moment in the past (a pitch handled late, after a page stall): that much before now, while the song plays
   return now < real && !audio.paused ? Math.max(0, t - (real - now)) : t;
 }
-// The song's audio won't play (missing file, a format the TV can't play): lyrics and bars run on the clock instead.
+// The song's audio won't play (missing file, a format the browser can't play): lyrics and bars run on the clock instead.
 function noAudio(song) {
   if (S.song !== song || S.screen !== 'sing' || S.clock || S.ended) return;
-  // the audio failed part way (Wi-Fi dropped the file): the words carry on from where it got to, not from the start
+  // the audio failed part way (the file went away): the words carry on from where it got to, not from the start
   const from = Math.max(0, (audio.currentTime || 0) * 1000) || 0;
   S.clock = { base: from, at: performance.now() };
   if (S.paused) S.clock = { base: from, at: 0 };
@@ -370,7 +297,7 @@ function finish() {
   lagOffer();
   show('done');
 }
-// After a song: if the pitch clearly reached the TV later (or earlier) than Mic delay allows for, offer the delay that
+// After a song: if the pitch clearly came later (or earlier) than Mic delay allows for, offer the delay that
 // fits, with the score it would have given. One tap sets it for next time.
 function lagOffer() {
   const box = $('lag-offer'); box.hidden = true; box.innerHTML = '';
@@ -384,7 +311,7 @@ function lagOffer() {
   for (const f of S.raw) now.frame(f.t - S.lag, f.midi);
   if (sc.points <= now.points || sc.points <= (S.scorer ? S.scorer.points : 0)) return; // it wouldn't have scored more: keep his Mic delay
   const nice = Math.round(e.lag / 10) * 10;
-  box.innerHTML = '<p>Your pitch reached the TV about <b>' + nice + ' ms</b> after the song (Mic delay is ' + S.lag + ' ms). With ' + nice + ' ms this would have scored ' + sc.points.toLocaleString() + '.</p>';
+  box.innerHTML = '<p>Your pitch came about <b>' + nice + ' ms</b> after the song (Mic delay is ' + S.lag + ' ms). With ' + nice + ' ms this would have scored ' + sc.points.toLocaleString() + '.</p>';
   const b = document.createElement('button'); b.id = 'lag-use'; b.textContent = 'Use ' + nice + ' ms from now on';
   b.onclick = () => { S.lag = nice; store.set('lag', nice); controls(); box.innerHTML = '<p>Mic delay set to ' + nice + ' ms.</p>'; $('again').focus(); };
   box.appendChild(b); box.hidden = false;
@@ -397,31 +324,25 @@ audio.onended = () => {
   clearTimeout(endTimer);
   endTimer = setTimeout(() => { if (S.song === song && S.screen === 'sing' && !S.ended && !S.clock) finish(); }, S.lag + 300);
 };
-// Home on the remote, or another app: the song pauses (it would keep playing over the home screen)
+// another tab, or the window minimised: the song pauses
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.screen === 'sing' && !S.paused) togglePause(); });
 $('again').onclick = () => start(S.song);
 // (songs added meanwhile: the list reloads, and shows again only if he is still on it, not over a song he just started)
-function settle() {
-  if (!S.resettle) return;
-  S.resettle = false;
-  S.pitchOn = boolOr(store.get('pitch', true), true); S.melOn = boolOr(store.get('melody', true), true); S.level = levelOr(store.get('level', 'normal')); S.lag = lagOr(store.get('lag', 120));
-  document.body.classList.toggle('pitch-off', !S.pitchOn);
-}
-function toLibrary() { settle(); if (S.reload) { S.reload = false; loadLibrary().then((ok) => { if (ok && S.screen === 'library' && document.activeElement === document.body) show('library'); }); } drawLibrary(); show('library'); }
+function toLibrary() { drawLibrary(); show('library'); if (S.reload) { S.reload = false; songsChanged(); } }
 $('back').onclick = toLibrary;
 function back() {
-  if (S.screen === 'library' && !$('news').hidden) { closeNews(); return true; }
   if (S.screen === 'sing') { stopSong(); toLibrary(); return true; }
   if (S.screen === 'done') { toLibrary(); return true; }
-  return false; // the song list: leave the app
+  return false; // the song list: nothing to go back to
 }
 
-// ---------------------------------------------------------------- the remote
-// Fire TV remotes send arrow keys, Enter (OK), Back (handled by the app: SHTV.back) and media keys.
+// ---------------------------------------------------------------- keys
+// Arrows, Enter, Escape or Backspace, and media keys: a keyboard across the room, a wireless presenter or a TV-style remote.
 document.addEventListener('keydown', (e) => {
   const k = e.key;
   // OK held a little long repeats: one press starts a song, it must not then pause and resume it
   if (e.repeat && (k === 'Enter' || k === ' ' || /^Media/.test(k))) { e.preventDefault(); return; }
+  if ((k === 'f' || k === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); fullScreen(); return; }
   if (S.screen === 'sing') {
     if (k === 'Enter' || k === ' ' || k === 'MediaPlayPause' || k === 'MediaPlay' || k === 'MediaPause') { e.preventDefault(); togglePause(); }
     else if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); moveWords(k === 'ArrowRight' ? 1 : -1); }
@@ -540,26 +461,55 @@ function roundRect(x0, y0, w, h, rad) {
 }
 requestAnimationFrame(frame);
 
-// "What's new" after an update (news.js): shown once on an upgraded TV (never on a fresh install) and dismissed with OK or Back.
-function showTvNews() {
-  const items = unseen(localStorage, TV_NEWS, { key: 'tv_news', used: TV_USED });
-  const box = $('news'), ul = $('news-list');
-  ul.innerHTML = '';
-  if (!items.length) { box.hidden = true; return false; }
-  for (const n of items) { const li = document.createElement('li'); li.textContent = n.text; ul.appendChild(li); }
-  box.hidden = false;
-  $('news-ok').focus();
-  return true;
+// ---------------------------------------------------------------- full screen, the screen kept awake
+// Escape stays "Back" in full screen where the browser allows it (Chrome, Edge: holding Escape leaves full screen; F always does)
+async function fullScreen() {
+  try {
+    if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+    await document.documentElement.requestFullscreen();
+    if (navigator.keyboard && navigator.keyboard.lock) await navigator.keyboard.lock(['Escape']);
+  } catch (_) { /* not allowed here: F11 does it */ }
 }
-function closeNews() {
-  markSeen(localStorage, TV_NEWS, { key: 'tv_news' });
-  $('news').hidden = true;
-  const first = document.querySelector('#songs button[data-i="0"]') || $('pitch');
-  if (first) first.focus();
-}
-$('news-ok').onclick = closeNews;
+$('full').onclick = fullScreen;
+document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Leave full screen (F)' : 'Full screen (F)'; });
+let awake = null;
+async function keepAwake() { try { if (!document.hidden && navigator.wakeLock && (!awake || awake.released)) awake = await navigator.wakeLock.request('screen'); } catch (_) { /* battery saver: the screen may dim */ } }
+document.addEventListener('visibilitychange', keepAwake);
 
+// ---------------------------------------------------------------- his songs (tools/server.py keeps them in a folder)
+const say = (t) => { $('add').textContent = t; };
+let folder = '';
+const home = () => { say(folder ? 'Your songs: UltraStar .txt files with their audio, in ' + folder + '. Add songs copies them there, or drop files on this page.' : ''); };
+async function addSongs(files) {
+  const all = Array.from(files); if (!folder || !all.length) return;
+  let done = 0; const bad = [];
+  for (const f of all) {
+    say('Adding ' + f.name + ' (' + (done + bad.length + 1) + ' of ' + all.length + ')…');
+    try {
+      const r = await fetch('api/songs?name=' + encodeURIComponent(f.name), { method: 'PUT', body: f });
+      if (r.ok) done++; else bad.push(f.name + ': ' + ((await r.json().catch(() => ({}))).error || r.status));
+    } catch (_) { bad.push(f.name + ': the Singing Helper window on this laptop was closed'); }
+  }
+  await songsChanged();
+  say((done ? 'Added ' + done + (done === 1 ? ' file. ' : ' files. ') : '') + (bad.length ? 'Not added: ' + bad.join('; ') : ''));
+}
+$('add-songs').onclick = () => $('files').click();
+$('files').onchange = (e) => { addSongs(e.target.files); e.target.value = ''; };
+$('open-songs').onclick = async () => { try { const r = await fetch('api/songs/open', { method: 'POST' }); if (!r.ok) throw 0; say('The folder is open on the laptop (it may be behind this window). Press Look again after changing it.'); } catch (_) { home(); } };
+$('look').onclick = () => songsChanged().then(home);
+document.addEventListener('dragover', (e) => { if (folder) e.preventDefault(); });
+document.addEventListener('drop', (e) => { if (!folder || !e.dataTransfer) return; e.preventDefault(); addSongs(e.dataTransfer.files); });
+(async () => {
+  try { const r = await fetch('api/songs', { cache: 'no-store' }); if (r.ok) folder = (await r.json()).folder || ''; } catch (_) { /* not started with the .bat: built-in songs only */ }
+  for (const id of ['add-songs', 'open-songs', 'look']) $(id).hidden = !folder;
+  home();
+})();
+
+// the mic comes on by itself once he has allowed it; the first time, with the first song or the Mic button
+(async () => {
+  mic.hear(S.hear);
+  try { const p = await navigator.permissions.query({ name: 'microphone' }); if (p.state === 'granted' && (S.pitchOn || S.hear)) mic.open(); } catch (_) { /* Firefox: with the first song */ }
+})();
 controls();
-keep();
-const hasNews = showTvNews();
-loadLibrary().then(() => { show('library'); if (hasNews && S.screen === 'library' && !$('news').hidden) $('news-ok').focus(); });
+keepAwake();
+loadLibrary().then(() => show('library'));

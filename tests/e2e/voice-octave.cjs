@@ -3,7 +3,7 @@
 // little long) and just before one (a little early), where there is no note to go by, and a wrong note far below the
 // lowest bar, which must stay on the screen. What is drawn is read from the canvas calls, so no pixels are compared.
 // node tests/e2e/voice-octave.cjs
-const { test } = require('./lib.cjs');
+const { test, noMic } = require('./lib.cjs');
 // 50 ms beats: C4 0.5-1.3 s, E5 2.1-2.9 s, C4 3.7-4.7 s, then one far off so the song isn't over
 const CHART = '#TITLE:Leaps\n#ARTIST:Tester\n#BPM:300\n#GAP:500\n: 0 16 0 low \n: 32 16 16 high \n: 64 20 0 low\n- 90\n: 110 10 0 end\nE\n';
 const LOW = 60, HIGH = 76;
@@ -48,11 +48,11 @@ test('voice-octave', async ({ url, newPage, check, shot }) => {
     check(`${v}: a wrong note 5 under the lowest bar is on the screen`, late.length > 5 && late.every((p) => p.inside), late.filter((p) => !p.inside).length + ' of ' + late.length + ' outside');
   };
   for (const shift of [-12, 0, 12, -24]) {
-    // ---- the TV, with the phone's pitch as messages
+    // ---- the karaoke screen
     const p = await newPage({ viewport: { width: 960, height: 540 } });
     await p.route('**/songs/index.json', (r) => r.fulfill({ contentType: 'application/json', body: '[{"txt":"songs/leaps.txt"}]' }));
     await p.route('**/songs/leaps.txt', (r) => r.fulfill({ contentType: 'text/plain', body: CHART }));
-    await p.addInitScript(spy);
+    await p.addInitScript(spy); await p.addInitScript(noMic);
     await p.goto(url + 'tv.html');
     await p.waitForSelector('#songs button');
     await p.click('#songs button[data-i="0"]');
@@ -62,7 +62,7 @@ test('voice-octave', async ({ url, newPage, check, shot }) => {
       const iv = setInterval(() => {
         const t = SHTV.state().t - 120, s = sing(t); // 120 ms: the TV's own Mic delay
         kind = s && s[0];
-        SHTV.message(JSON.stringify({ v: 1, type: 'pitch', seq: ++seq, hz: s ? 440 * 2 ** ((s[1] + up - 69) / 12) : 0, conf: 0.9 }));
+        SHTV.sing(s ? 440 * 2 ** ((s[1] + up - 69) / 12) : 0);
         // the drawings since the last message, when this message and the one before were the same kind of singing
         if (from == null) from = window.__frames.length;
         for (let i = kinds.length; i < window.__frames.length - from; i++) kinds.push(kind && kind === was ? kind : null);

@@ -40,6 +40,9 @@ function fixture(def) {
   return def ? path.join(FIXTURES, def) : null;
 }
 
+// A computer with no mic plugged in: only the pitches a test sings (SHTV.sing) count.
+const noMic = () => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no mic', 'NotFoundError')); };
+
 // test(name, async ({url, newPage, check, shot, sleep}) => {...}, {mic: 'sing.wav'})
 async function test(name, fn, opts = {}) {
   fs.mkdirSync(OUT, { recursive: true });
@@ -58,6 +61,7 @@ async function test(name, fn, opts = {}) {
   };
   const newPage = async (o) => {
     const p = await browser.newPage(o);
+    if (opts.noMic) await p.addInitScript(noMic);
     // A 404 is expected: the app asks for api/health, which only tools/server.py answers.
     // Tests that mock failing APIs pass opts.ignore (a RegExp) for the browser's own network log lines.
     p.on('console', (m) => { if (m.type() === 'error' && !/status of 404/.test(m.text()) && !(opts.ignore && opts.ignore.test(m.text()))) errors.push('console: ' + m.text()); });
@@ -92,4 +96,4 @@ function trackJson(id, name, progressMs, extra = {}) {
   return { is_playing: true, progress_ms: Math.round(progressMs), item: { id, name, duration_ms: 600000, artists: [{ name: 'A' }], album: { name: 'B', images: [] } }, ...extra };
 }
 
-module.exports = { test, serve, fixture, fakeSpotifyLogin, trackJson, ROOT, OUT, EXAMPLES, FIXTURES };
+module.exports = { test, serve, fixture, fakeSpotifyLogin, trackJson, noMic, ROOT, OUT, EXAMPLES, FIXTURES };
