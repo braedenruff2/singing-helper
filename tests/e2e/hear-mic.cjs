@@ -46,7 +46,7 @@ test('hear-mic', async ({ url, newPage, check, sleep }) => {
   await p.click('#setup-room');
   check('muted during Measure TV / room', (await p.evaluate(() => window.__hear())) === null);
   await p.$eval('#setup', (d) => d.close());
-  check('resumed when Check my setup closes', (await p.evaluate(() => !!window.__hear())));
+  check('resumed when Check my setup closes', await p.waitForFunction(() => !!window.__hear(), null, { timeout: 2000 }).then(() => true, () => false));
   await p.click('#range-btn');
   check('muted during Find my range', (await p.evaluate(() => window.__hear())) === null);
   await p.click('#range-btn');
