@@ -97,7 +97,9 @@ try:
     out, err, code = run(dict(env, SH_NO_BROWSER="1"), "serve", "8123")
     ran = os.path.join(app, "tools", "ran.txt")
     check("serve: the copy's server.py runs with the port", code == 0 and os.path.isfile(ran) and open(ran).read() == "--port 8123", err)
-    check("network git calls give up on a stalled download", "http.lowSpeedTime" in open(os.path.join(TOOLS, "update.py")).read())
+    upd_src = open(os.path.join(TOOLS, "update.py")).read()
+    check("network git calls give up on a stalled download", "http.lowSpeedTime" in upd_src)
+    check("serve cancels daemon browser timer on exit", "daemon = True" in upd_src and ".cancel()" in upd_src)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
