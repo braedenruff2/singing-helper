@@ -62,7 +62,7 @@ window.SHTV = {
     return true;
   },
   // the TV app: songs were added from a PC; something went wrong listening for the phone
-  songsChanged() { if (S.screen === 'library') loadLibrary().then(() => { if (S.screen === 'library' && document.activeElement === document.body) show('library'); }); else S.reload = true; },
+  songsChanged() { if (S.screen === 'library') loadLibrary().then((ok) => { if (ok && S.screen === 'library' && document.activeElement === document.body) show('library'); }); else S.reload = true; },
   // "Restore a backup" on the TV's address page: the scores, timing and settings from the file (checked in karaoke.js)
   restore(text) {
     const n = restoreTvProgress(localStorage, safeJson(text));
@@ -160,7 +160,9 @@ async function getText(url) {
 // The TV app stores uploads under a safe name (TvFiles.safeName: odd characters become _); the chart's #MP3 line
 // still has the original name, so the audio is looked up the same way.
 function audioName(mp3) { return uploadName(mp3, NATIVE); }
+let libTicket = 0;
 async function loadLibrary() {
+  const ticket = ++libTicket;
   const entries = [];
   try {
     const list = JSON.parse(await getText('songs/index.json'));
@@ -178,12 +180,14 @@ async function loadLibrary() {
       songs.push({ txt: e.txt, text, audio, title: c.title || e.txt.replace(/^.*\//, ''), artist: c.artist || '', warmup: !!e.warmup, parts: c.parts, ...(c.melody || e.warmup ? { melody: true } : {}) }); // warm-ups: no audio either, so the TV plays their notes
     } catch (_) { /* a bad chart is left out */ }
   }
+  if (ticket !== libTicket) return false;
   // the highlighted song stays highlighted, found by its file: songs added above it move it down the list
   const a = document.activeElement, lit = S.screen === 'library' && a && a.dataset.i != null ? S.songs[+a.dataset.i] : null;
   S.songs = songs;
   drawLibrary();
   const at = lit ? songs.findIndex((x) => x.txt === lit.txt) : -1;
   if (S.screen === 'library' && at >= 0) document.querySelector('#songs button[data-i="' + at + '"]').focus();
+  return true;
 }
 function drawLibrary() {
   const ol = $('songs');
@@ -403,7 +407,7 @@ function settle() {
   S.pitchOn = boolOr(store.get('pitch', true), true); S.melOn = boolOr(store.get('melody', true), true); S.level = levelOr(store.get('level', 'normal')); S.lag = lagOr(store.get('lag', 120));
   document.body.classList.toggle('pitch-off', !S.pitchOn);
 }
-function toLibrary() { settle(); if (S.reload) { S.reload = false; loadLibrary().then(() => { if (S.screen === 'library' && document.activeElement === document.body) show('library'); }); } drawLibrary(); show('library'); }
+function toLibrary() { settle(); if (S.reload) { S.reload = false; loadLibrary().then((ok) => { if (ok && S.screen === 'library' && document.activeElement === document.body) show('library'); }); } drawLibrary(); show('library'); }
 $('back').onclick = toLibrary;
 function back() {
   if (S.screen === 'library' && !$('news').hidden) { closeNews(); return true; }

@@ -902,11 +902,11 @@ let droneStarting = false;
 async function toggleDrone() {
   if (droneStarting) return; // a double click while the audio starts would leave a second drone playing
   if (droneOsc) { droneOsc.stop(); droneOsc = null; state.drone = null; $('drone').textContent = 'Drone'; return; }
-  if (calibrating) return; // never play the drone into the mic during calibration
+  if (calibrating || state.rangeFind) return; // never play the drone into the mic during calibration or Find my range
   droneStarting = true;
   try {
     const ctx = await audioCtx(); if (ctx.state !== 'running') await ctx.resume();
-    if (calibrating) return; // calibration began while audio was waking up
+    if (calibrating || state.rangeFind) return; // calibration or Find my range began while audio was waking up
     state.drone = +$('drone-note').value;
     droneOsc = toneVoice(ctx); droneOsc.set(state.drone, true);
     $('drone').textContent = 'Stop drone';
