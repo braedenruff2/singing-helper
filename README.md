@@ -142,7 +142,10 @@ TV and mic.**
    if it's missing, gets the newest Singing Helper from GitHub each time (offline: the last copy; git isn't needed), and opens
    http://127.0.0.1:8000/tv.html. Allow the microphone when the browser asks. Close its window to stop.
 
-**Using it:** arrows and Enter, or the mouse; a small wireless keyboard or presenter works from the sofa. **Full screen (F)**.
+**Using it:** arrows and Enter, or the mouse; a small wireless keyboard or presenter works from the sofa. **Full screen** (F during a song).
+- **Finding a song**: just start typing on the list; only songs whose title or singer fits stay (accents, punctuation and "the" don't matter:
+  "acdc", "dont stop", "beyonce deja"). Enter sings the marked one, Escape shows them all. **Surprise me** picks one: his own songs first,
+  not one sung lately, and only from those found if something is typed. Code: `songMatch` in karaoke.js; tests: `karaoke`, e2e `tv-find`.
 During a song Enter pauses, Escape stops, left/right move the words 50 ms (kept per song, `shiftChart` in karaoke.js).
 - **Mic**: turns it on, then steps through the laptop's mics (the choice is shared with the practice page). The top line shows the mic's
   name and the note it hears. A mic pulled out comes back by itself when it's plugged in again; if the chosen one is missing
@@ -318,6 +321,8 @@ From how the project was built:
 
 ## Changes by the autopilot
 
+- **31 Dec 2026, night (karaoke: finding songs; tests `karaoke`, e2e `tv-find`)**: typing on the song list finds a song; Surprise me. F on
+  the list is now a letter like any other (full screen there: its button).
 - **31 Dec 2026, evening (karaoke: review and Sing with Spotify; tests `mic`, `songs`, `update`, `karaoke`, e2e `laptop-first`, `laptop-audio`, `tv-spotify`)**: "Sing with
   Spotify" (above). Fixed: the Mic button's first press from the default mic chose the same mic again, and never got past two mics with
   the same name; dropped folders were refused, and songs whose chart is always called `notes.txt` would have replaced each other;

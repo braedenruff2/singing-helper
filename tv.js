@@ -7,7 +7,7 @@
 // "audio" defaults to the chart's #MP3 next to it), then the built-in songs and carols (karaoke.js builtinSongs: no audio, their
 // melody is played) and three warm-ups from examples/ (no audio; they run on a clock). And whatever Spotify is playing
 // ("Sing with Spotify"): its words from LRCLIB, and bars and a score when the practice page has a chart for it.
-import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, estimateLag, shiftChart, nextOffset, OFFSET_MAX, builtinSongs, isCarol, songFromFile } from './karaoke.js';
+import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, estimateLag, shiftChart, nextOffset, OFFSET_MAX, builtinSongs, isCarol, songFromFile, songMatch } from './karaoke.js';
 import { decodeText, fetchSyncedLyrics, lineWords, parseLrc } from './lyrics.js';
 import * as sp from './spotify.js';
 import { LocalMic } from './mic.js';
@@ -116,7 +116,7 @@ async function loadLibrary() {
       const c = parseUltraStar(text);
       const mp3 = (/^#AUDIO:(.*)$/mi.exec(text) || /^#MP3:(.*)$/mi.exec(text) || [])[1]; // #AUDIO: UltraStar format 1.x
       const audio = e.builtin ? null : e.audio || (mp3 && mp3.trim() ? new URL(encodeURIComponent(mp3.trim()), new URL(e.txt, location.href)).href : null);
-      songs.push({ txt: e.txt, text, audio, title: c.title || e.txt.replace(/^.*\//, ''), artist: c.artist || '', warmup: !!e.warmup, parts: c.parts, ...(c.melody || e.warmup ? { melody: true } : {}) }); // warm-ups: no audio either, so their notes are played
+      songs.push({ txt: e.txt, text, audio, title: c.title || e.txt.replace(/^.*\//, ''), artist: c.artist || '', warmup: !!e.warmup, builtin: !!e.builtin, parts: c.parts, ...(c.melody || e.warmup ? { melody: true } : {}) }); // warm-ups: no audio either, so their notes are played
     } catch (_) { /* a bad chart is left out */ }
   }
   if (ticket !== libTicket) return false;
@@ -144,9 +144,37 @@ function drawLibrary() {
     b.onclick = () => start(s);
     li.appendChild(b); ol.appendChild(li);
   });
+  filterSongs();
   controls();
   status();
 }
+// Finding a song: whatever is typed on the list goes into the box above it, and only the songs that fit stay. Enter sings the
+// one marked (the best fit), Escape shows them all again.
+let picked = -1;
+const songButton = (i) => document.querySelector('#songs button[data-i="' + i + '"]');
+function filterSongs() {
+  const q = $('find').value; let top = 0, n = 0; picked = -1;
+  S.songs.forEach((s, i) => {
+    const fit = songMatch(q, s), li = songButton(i).parentNode;
+    li.hidden = !fit; li.classList.remove('pick'); if (fit) n++;
+    if (fit > top) { top = fit; picked = i; }
+  });
+  const typed = !!q.trim();
+  if (typed && picked >= 0) { const li = songButton(picked).parentNode; li.classList.add('pick'); li.scrollIntoView({ block: 'nearest' }); }
+  $('none').hidden = n > 0 || !typed;
+  $('none').textContent = 'No song like “' + q.trim() + '” here. ' + (folder ? 'Add songs, or play it in Spotify and press Sing with Spotify.' : 'Play it in Spotify and press Sing with Spotify.');
+}
+function clearFind() { if (!$('find').value) return false; $('find').value = ''; filterSongs(); return true; }
+$('find').oninput = filterSongs;
+// Any song from those on the list: one of his own if there are any, not one of the last sung ones (half the list at most)
+function surprise() {
+  const shown = S.songs.filter((s, i) => !songButton(i).parentNode.hidden), own = shown.filter((s) => !s.builtin), from = own.length ? own : shown.filter((s) => !s.warmup);
+  if (!from.length) return;
+  const sung = sungLately().slice(0, Math.floor(from.length / 2)), fresh = from.filter((s) => !sung.includes(s.txt));
+  start(fresh[Math.floor(Math.random() * fresh.length)]);
+}
+const sungLately = () => { const v = store.get('sung', []); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; };
+$('surprise').onclick = surprise;
 function controls() {
   $('mic').textContent = 'Mic: ' + (mic.on ? 'On' : mic.starting ? '…' : 'Off');
   $('mic').title = mic.on ? 'Press for the next mic' : 'Turn the mic on';
@@ -203,6 +231,8 @@ async function findWords(song) {
   shiftChart(S.chart, S.lines, S.offset); S.endT = songEnd();
 }
 function start(song) {
+  clearFind();
+  store.set('sung', [song.txt, ...sungLately().filter((x) => x !== song.txt)].slice(0, 100));
   S.song = song; S.msg = '';
   S.chart = song.words ? noNotes() : parseUltraStar(song.text);
   S.lines = song.words ? [] : duetLines(song.text, S.chart); // a duet shows both singers' words
@@ -525,7 +555,9 @@ document.addEventListener('keydown', (e) => {
   const k = e.key;
   // OK held a little long repeats: one press starts a song, it must not then pause and resume it
   if (e.repeat && (k === 'Enter' || k === ' ' || /^Media/.test(k))) { e.preventDefault(); return; }
-  if ((k === 'f' || k === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); fullScreen(); return; }
+  if (e.isComposing) return; // typing with an input method: its Enter only picks the word
+  if (S.screen === 'library' && findKey(e)) return;
+  if (S.screen !== 'library' && (k === 'f' || k === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); fullScreen(); return; }
   if (S.screen === 'sing') {
     if (k === 'Enter' || k === ' ' || k === 'MediaPlayPause' || k === 'MediaPlay' || k === 'MediaPause') { e.preventDefault(); togglePause(); }
     else if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); moveWords(k === 'ArrowRight' ? 1 : -1); }
@@ -544,6 +576,24 @@ document.addEventListener('keydown', (e) => {
   all[i].focus();
   all[i].scrollIntoView({ block: 'nearest' });
 });
+
+// Typing on the song list. True: the key was for the find box.
+function findKey(e) {
+  const k = e.key, box = $('find'), inBox = document.activeElement === box, mod = e.ctrlKey || e.metaKey || e.altKey;
+  if (mod && (k === 'f' || k === 'F') && !e.altKey) { e.preventDefault(); box.focus(); box.select(); return true; } // Ctrl+F: this list, not the browser's search
+  if (k === 'Escape' && clearFind()) { e.preventDefault(); show('library'); return true; }
+  if (inBox) {
+    if (k === 'Enter') { e.preventDefault(); if (!e.repeat && box.value.trim() && picked >= 0) start(S.songs[picked]); return true; }
+    if (k === 'ArrowDown') { e.preventDefault(); if (picked >= 0) songButton(picked).focus(); return true; }
+    if (k === 'ArrowUp') { e.preventDefault(); $('mel').focus(); return true; }
+    if (k === 'Escape') { e.preventDefault(); show('library'); return true; }
+    return !/^Media/.test(k); // the rest is typing
+  }
+  // a letter or a digit anywhere on the list, and more of it (a space, Backspace) once something is typed: into the box
+  if (mod || !(/^[\p{L}\p{N}]$/u.test(k) || (box.value && (k === ' ' || k === 'Backspace')))) return false;
+  box.focus(); box.setSelectionRange(box.value.length, box.value.length); // the browser types this same key into it
+  return true;
+}
 
 // ---------------------------------------------------------------- drawing
 const cv = $('bars'), g = cv.getContext('2d');
@@ -658,7 +708,7 @@ async function fullScreen() {
   } catch (_) { /* not allowed here: F11 does it */ }
 }
 $('full').onclick = fullScreen;
-document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Leave full screen (F)' : 'Full screen (F)'; });
+document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });
 let awake = null;
 async function keepAwake() { try { if (!document.hidden && navigator.wakeLock && (!awake || awake.released)) awake = await navigator.wakeLock.request('screen'); } catch (_) { /* battery saver: the screen may dim */ } }
 document.addEventListener('visibilitychange', keepAwake);

@@ -308,5 +308,17 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   is('AC-DC - T.N.T.mp3', 'AC-DC', 'T.N.T');
   is('22.mp3', '', '22');
 }
+{ // finding a song by typing
+  const { songMatch, foldText } = await import('../karaoke.js');
+  const S = [['Déjà Vu', 'Beyoncé'], ['Don’t Stop Believin’', 'Journey'], ['Highway to Hell', 'AC/DC'], ['The Star', 'The Beatles'], ['Star Song', 'Ann'], ['T.N.T.', 'AC/DC'], ['Ang Huling El Bimbo', 'Eraserheads'], ['夜に駆ける', 'YOASOBI'], ['Smørrebrød', 'Bjørn']].map(([title, artist]) => ({ title, artist }));
+  const find = (q) => S.map((s) => [songMatch(q, s), s.title]).filter((x) => x[0]).sort((a, b) => b[0] - a[0]).map((x) => x[1]).join('|');
+  const is = (q, want) => check(`find "${q}"`, find(q) === want, find(q));
+  is('deja', 'Déjà Vu'); is('BEYONCE deja', 'Déjà Vu'); is('dont stop', 'Don’t Stop Believin’'); is("don't st", 'Don’t Stop Believin’'); is('dontstop', 'Don’t Stop Believin’');
+  is('acdc', 'Highway to Hell|T.N.T.'); is('ac/dc hell', 'Highway to Hell'); is('tnt', 'T.N.T.'); is('hell high', 'Highway to Hell');
+  is('star', 'The Star|Star Song'); is('beatles', 'The Star'); is('the beatles', 'The Star'); is('the', 'The Star'); is('the star', 'The Star|Star Song'); is('bimbo', 'Ang Huling El Bimbo'); is('smorre', 'Smørrebrød'); is('夜に', '夜に駆ける');
+  is('zzz', ''); is('op', ''); // inside a word ("Stop"): not a match
+  check('nothing typed, or only marks: every song', S.every((s) => songMatch('  ', s) && songMatch('?!', s)) && foldText(null) === '');
+  check('no artist, odd values: no crash', songMatch('a', { title: 'A' }) === 5 && songMatch('undefined', { title: 'x' }) === 0);
+}
 console.log(fails ? `${fails} karaoke unit test(s) FAILED` : 'karaoke unit tests passed');
 process.exitCode = fails ? 1 : 0;

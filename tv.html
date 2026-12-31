@@ -25,6 +25,10 @@
   #songs button { width: 100%; text-align: left; display: flex; gap: 1em; align-items: baseline; }
   #songs .t { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #songs .a, #songs .best { color: var(--dim); white-space: nowrap; }
+  #find { font: inherit; color: var(--ink); background: var(--panel); border: .12em solid transparent; border-radius: .6em; padding: .35em .9em; width: 100%; margin: 0 0 .45em; }
+  #find::placeholder { color: var(--dim); opacity: 1; }
+  #find:focus { outline: none; border-color: var(--focus); }
+  #songs li.pick button:not(:focus) { border-color: var(--accent); }
   #add, #help { margin: .45em 0 0; }
   #lib-more { display: flex; gap: .6em; flex-wrap: wrap; font-size: .8em; }
   #sing { padding: 3vh 4vw; display: flex; flex-direction: column; gap: 1.5vh; }
@@ -63,7 +67,8 @@
   <div id="lib-top"><h1>Karaoke</h1><div id="status" aria-live="off"></div></div>
   <div id="lib-more">
     <button id="spotify">♫ Sing with Spotify</button>
-    <button id="full">Full screen (F)</button>
+    <button id="surprise">Surprise me</button>
+    <button id="full">Full screen</button>
     <button id="add-songs" hidden>Add songs</button>
     <button id="open-songs" hidden>Songs folder</button>
     <button id="look" hidden>Look again</button>
@@ -78,9 +83,11 @@
     <button id="lag">Mic delay: 120 ms</button>
     <button id="mel" aria-pressed="true">Melody: On</button>
   </div>
+  <input id="find" type="text" autocomplete="off" spellcheck="false" placeholder="Find a song: just start typing" aria-label="Find a song">
   <ol id="songs" aria-label="Songs"></ol>
+  <p class="meta" id="none" role="status" hidden></p>
   <p class="meta" id="add" aria-live="polite"></p>
-  <p class="meta" id="help">Arrows to choose, Enter to sing. During a song: Enter pauses, Escape stops, left/right if the words are early or late.</p>
+  <p class="meta" id="help">Arrows to choose or type to find, Enter to sing. During a song: Enter pauses, Escape stops, left/right if the words are early or late, F full screen.</p>
 </section>
 <section id="sing" hidden aria-label="Singing">
   <div id="sing-top"><span id="now"></span><span id="mic-note" role="status" hidden></span><span id="score" aria-label="Score">0</span></div>

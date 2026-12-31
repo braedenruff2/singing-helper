@@ -103,6 +103,23 @@ export function songFromFile(file) {
   const i = n.search(/\s[-–—]\s/);
   return i > 0 ? { artist: n.slice(0, i).trim(), title: n.slice(i + 3).trim() || n } : { artist: '', title: n };
 }
+// Finding a song by typing: accents, capitals, punctuation and "the" don't matter. foldText('Beyoncé: Déjà Vu') -> 'beyonce deja vu'
+const LETTERS = { ø: 'o', æ: 'ae', œ: 'oe', ß: 'ss', ł: 'l', đ: 'd', ð: 'd', þ: 'th', ı: 'i' };
+export function foldText(s) {
+  return String(s == null ? '' : s).toLowerCase().replace(/['’‘`´]/g, '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[øæœßłđðþı]/g, (c) => LETTERS[c]).replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+// How well a song fits what was typed: 0 = not at all, higher = nearer the top. Every typed word must begin a word of the
+// title or the artist, or the whole of it be in there without its spaces ("acdc", "dontstop").
+export function songMatch(query, song) {
+  const q = foldText(query); if (!q) return 1;
+  const title = foldText(song.title), artist = foldText(song.artist), all = title + ' ' + artist, words = all.split(' ');
+  const bare = (s) => s.replace(/^(the|a|an) (?=.)/, ''), tight = (s) => s.replace(/ /g, '');
+  const typed = q.split(' '), need = typed.length > 1 ? typed.filter((w) => w !== 'the') : typed;
+  const byWord = need.every((w) => words.some((x) => x.startsWith(w)));
+  if (!byWord && !(tight(q).length > 2 && (tight(title).includes(tight(q)) || tight(artist).includes(tight(q))))) return 0;
+  const starts = (s) => s.startsWith(q) || bare(s).startsWith(bare(q));
+  return title === q || bare(title) === bare(q) ? 5 : starts(title) ? 4 : starts(artist) ? 3 : byWord ? 2 : 1;
+}
 export const isCarol = (file) => /(^|\/)carol-[^/]*$/.test(file || '');
 export const LEVELS = { easy: 1.5, normal: 0.75, hard: 0.5 };
 export function foldTo(midi, target) { return midi - 12 * Math.round((midi - target) / 12); }

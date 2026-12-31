@@ -80,13 +80,13 @@ test('laptop', async ({ newPage, check, sleep, shot }) => {
     check('the Mic button picks the next mic, kept for both pages', await p.evaluate(() => JSON.parse(localStorage.getItem('mic')).id !== 'gone' && SHTV.mic.on), await status());
 
     // full screen, with Escape still meaning Back
-    await p.waitForSelector('#songs button'); await p.keyboard.press('f'); await sleep(300);
-    check('F: full screen', await p.evaluate(() => !!document.fullscreenElement && /Leave/.test(document.getElementById('full').textContent)));
-    await p.keyboard.press('F'); await sleep(300);
-    check('F again leaves it', await p.evaluate(() => !document.fullscreenElement));
+    await p.waitForSelector('#songs button'); await p.click('#full'); await sleep(300);
+    check('the button: full screen', await p.evaluate(() => !!document.fullscreenElement && /Leave/.test(document.getElementById('full').textContent)));
+    await p.click('#full'); await sleep(300);
+    check('again leaves it', await p.evaluate(() => !document.fullscreenElement));
     for (const vp of [{ width: 1366, height: 768 }, { width: 1280, height: 632 }, { width: 1920, height: 1080 }]) {
       await p.setViewportSize(vp); await sleep(120);
-      const o = await p.evaluate(() => { const r = [...document.querySelectorAll('#lib-top *, #lib-more button, #controls button, #add, #help')].filter((e) => e.offsetParent && (e.getBoundingClientRect().right > innerWidth || e.getBoundingClientRect().bottom > innerHeight)).map((e) => e.id); return { r, songs: document.getElementById('songs').clientHeight }; });
+      const o = await p.evaluate(() => { const r = [...document.querySelectorAll('#lib-top *, #lib-more button, #controls button, #find, #add, #help')].filter((e) => e.offsetParent && (e.getBoundingClientRect().right > innerWidth || e.getBoundingClientRect().bottom > innerHeight)).map((e) => e.id); return { r, songs: document.getElementById('songs').clientHeight }; });
       check(`the list fits ${vp.width}x${vp.height}, with room for songs`, !o.r.length && o.songs > 150, JSON.stringify(o));
     }
     // back on the practice page: his karaoke score is in "Back up my progress"
