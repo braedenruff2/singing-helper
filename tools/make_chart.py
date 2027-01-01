@@ -410,6 +410,16 @@ def sung_text(text):
     return " ".join(t.split()) if re.search(r"[^\W_]", t) else ""
 
 
+def line_syllables(line):
+    """A line's syllables, the last of each word with its space."""
+    out = []
+    for w in sung_text(line).split():
+        ss = syllables(w)
+        ss[-1] += " "
+        out += ss
+    return out
+
+
 def attach_lyrics(notes, lrc_lines):
     """Give each note a syllable. Returns texts and the note indexes where lines start."""
     texts = ["~"] * len(notes)
@@ -419,19 +429,14 @@ def attach_lyrics(notes, lrc_lines):
     at = [s + (400 if k == 0 or s - (notes[k - 1][0] + notes[k - 1][1]) >= 250 else 150)
           for k, (s, d, m) in enumerate(notes)]
     for li, (t, line) in enumerate(lrc_lines):
-        body = sung_text(line)
-        if not body:
+        sylls = line_syllables(line)
+        if not sylls:
             continue
         end = lrc_lines[li + 1][0] if li + 1 < len(lrc_lines) else t + 8000
         idx = [k for k, a in enumerate(at) if t <= a < end]
         if not idx:
             continue
         line_starts.append(idx[0])
-        sylls = []
-        for w in body.split():
-            ss = syllables(w)
-            ss[-1] += " "
-            sylls += ss
         if len(sylls) > len(idx):  # more syllables than notes: share them out
             per = len(sylls) / len(idx)
             cut = [int(k * per + 0.5) for k in range(len(idx) + 1)]
@@ -444,12 +449,119 @@ def attach_lyrics(notes, lrc_lines):
     return texts, line_starts
 
 
+# ---------------------------------------------------------------- rap and spoken lines
+# 1 Jan 2027, tests/real-rap.py: the share of the voice that holds a pitch, in 3 s pieces, is 0.02-0.29 (middle of each) for seven
+# rappers and 0.52-0.92 for ten singers and a mixed song, so 0.3 tells them apart.
+RAP_STEADY, RAP_NEAR = 0.3, 0.4
+LOUD_DB = 30  # how far under the song's loud singing the voice still counts as heard
+
+
+def heard(db, a, b):
+    """Where the voice is heard between frames a and b: [(start, end)], short gaps (consonants) bridged, clicks left out."""
+    loud = db[a:b] > np.percentile(db, 95) - LOUD_DB
+    edge = np.flatnonzero(np.diff(np.concatenate([[0], loud.astype(int), [0]])))
+    out = []
+    for x, y in zip(edge[::2], edge[1::2]):
+        if out and x + a - out[-1][1] < 12:
+            out[-1][1] = int(y + a)
+        else:
+            out.append([int(x + a), int(y + a)])
+    return [(x, y) for x, y in out if y - x >= 8]
+
+
+def steady(f0, per, db, a, b):
+    """Share of the voice heard between frames a and b that holds a pitch: within 0.5 semitone for 120 ms."""
+    parts = heard(db, a, b)
+    if not parts:
+        return 1.0
+    midi = np.where((per > 0.35) & (f0 > 0), 69 + 12 * np.log2(np.maximum(f0, 1e-6) / 440), np.nan)
+    still = np.zeros(len(midi), bool)
+    w = np.lib.stride_tricks.sliding_window_view(midi[a:b], 12) if b - a >= 12 else np.empty((0, 12))
+    for k in np.flatnonzero(np.ptp(w, axis=1) <= 1.0) if len(w) else []:  # (a NaN in the window compares false)
+        still[a + k:a + k + 12] = True
+    return sum(still[x:y].sum() for x, y in parts) / sum(y - x for x, y in parts)
+
+
+def rap_line(sylls, db, parts, midi):
+    """Notes [(ms, ms, midi)] and texts for a spoken line: its syllables spread over the time the voice is heard, a new one
+    where it comes back after a pause, each change moved to the quietest moment near it."""
+    while len(parts) > len(sylls):  # more pauses than syllables: bridge the shortest
+        k = min(range(len(parts) - 1), key=lambda i: parts[i + 1][0] - parts[i][1])
+        parts = parts[:k] + [(parts[k][0], parts[k + 1][1])] + parts[k + 2:]
+    length = np.array([b - a for a, b in parts], float)
+    share = np.ones(len(parts), int)
+    for _ in range(len(sylls) - len(parts)):  # the next syllable goes where they're longest
+        share[np.argmax(length / share)] += 1
+    notes, texts, k = [], [], 0
+    for (a, b), n in zip(parts, share):
+        n_cut = max(1, min(int(n), (b - a) // 8))  # no room for 80 ms each: some share a note
+        step = (b - a) / n_cut
+        by, cut = int(min(5, step / 4)), [a]
+        for i in range(1, n_cut):
+            near = np.arange(round(a + step * i) - by, round(a + step * i) + by + 1)
+            cut.append(int(near[np.argmin(db[near])]))
+        cut.append(b)
+        mine = sylls[k:k + n]
+        k += n
+        for i, (x, y) in enumerate(zip(cut, cut[1:])):
+            notes.append((x * 10, (y - x) * 10, midi))
+            texts.append("".join(mine[round(i * n / n_cut):round((i + 1) * n / n_cut)]))
+    return notes, texts
+
+
+def find_rap(track, lrc_lines, most=RAP_STEADY, beside=RAP_NEAR):
+    """{line number: (notes, texts)} for the lyric lines that are spoken: a voice is heard, but it hardly holds a pitch
+    (share under most, or under beside for a line next to a spoken one; a short line on its own says too little)."""
+    f0, per, db = track
+    midi = 69 + 12 * np.log2(np.maximum(f0, 1e-6) / 440)
+    lines = []
+    for li, (t, line) in enumerate(lrc_lines):
+        sylls = line_syllables(line)
+        # until the next line, but no longer than it can take (as notes.js singingWindows): then it's the band
+        end = min(lrc_lines[li + 1][0] if li + 1 < len(lrc_lines) else t + 8000, t + max(4000, 250 * len("".join(sylls).replace(" ", ""))))
+        a, b = int(max(0, t - 150) // 10), int(min(len(db), (end - 150) // 10))
+        if not sylls or b - a < 30:
+            continue
+        parts = heard(db, a, b)
+        if sum(y - x for x, y in parts) >= 40:
+            lines.append((li, sylls, parts, steady(f0, per, db, a, b)))
+    spoken = [s < most and (sum(y - x for x, y in parts) >= 200 or any(n[3] < beside for n in lines[max(0, k - 1):k] + lines[k + 1:k + 2]))
+              for k, (_, _, parts, s) in enumerate(lines)]
+    for order in (range(len(lines)), reversed(range(len(lines)))):
+        for k in order:
+            spoken[k] = spoken[k] or lines[k][3] < beside and any(spoken[max(0, k - 1):k + 2])
+    out = {}
+    for (li, sylls, parts, _), yes in zip(lines, spoken):
+        if not yes:
+            continue
+        sure = np.zeros(len(db), bool)
+        for x, y in parts:
+            sure[x:y] = per[x:y] > 0.35
+        out[li] = rap_line(sylls, db, parts, int(round(np.median(midi[sure]))) if sure.any() else 60)
+    return out
+
+
+def chart(track, sound, lrc_lines):
+    """Everything a chart needs: notes, their texts, the notes lines start on, and which notes are rap."""
+    notes = find_notes(track, sound)
+    rap = find_rap(track, lrc_lines)
+    if rap:  # the spoken lines' scraps of pitch go, and their words aren't given to the sung notes around them
+        spoken = [(r[0][0], r[-1][0] + r[-1][1]) for r, _ in rap.values()]
+        notes = [n for n in notes if not any(n[0] < e and n[0] + n[1] > s for s, e in spoken)]
+    texts, starts = attach_lyrics(notes, [(t, "" if li in rap else line) for li, (t, line) in enumerate(lrc_lines)])
+    rows = [(n, x, k in set(starts), False) for k, (n, x) in enumerate(zip(notes, texts))]
+    for r_notes, r_texts in rap.values():
+        rows += [(n, x, k == 0, True) for k, (n, x) in enumerate(zip(r_notes, r_texts))]
+    rows.sort(key=lambda r: r[0][0])
+    return [r[0] for r in rows], [r[1] for r in rows], [k for k, r in enumerate(rows) if r[2]], {k for k, r in enumerate(rows) if r[3]}
+
+
 # ---------------------------------------------------------------- output
 def clean(s):
     return re.sub(r"[\r\n#:]", " ", s or "").strip()  # a title can't break the header it's written in
 
 
-def write_ultrastar(path, notes, texts, line_starts, artist, title):
+def write_ultrastar(path, notes, texts, line_starts, artist, title, rap=()):
     bpm = 60000 / (MS_PER_BEAT * 4)
     out = [f"#TITLE:{clean(title) or 'Unknown'}", f"#ARTIST:{clean(artist) or 'Unknown'}", f"#BPM:{bpm:g}", "#GAP:0",
            "#COMMENT:generated by Singing Helper make_chart.py"]
@@ -459,7 +571,7 @@ def write_ultrastar(path, notes, texts, line_starts, artist, title):
         b, n = int(s // MS_PER_BEAT), max(1, int(d // MS_PER_BEAT))
         if k in starts and k > 0:  # the break goes after the previous note ends, never inside it (legato into the line)
             out.append(f"- {min(b, max(prev_end, b - 1))}")
-        out.append(f": {b} {n} {m - 60} {txt}")
+        out.append(f"{'R' if k in rap else ':'} {b} {n} {m - 60} {txt}")
         prev_end = b + n
     out.append("E")
     with open(path, "w", encoding="utf-8") as f:
@@ -485,16 +597,15 @@ def main():
     finally:
         if vocals != a.audio:  # <tmp>/<model>/<name>/vocals.wav: Demucs' temp folder (~80 MB a song)
             shutil.rmtree(os.path.dirname(os.path.dirname(os.path.dirname(vocals))), ignore_errors=True)
-    notes = find_notes(track_pitch(sound.mean(axis=0), a.crepe_model, a.device), sound)
-    print(f"{len(notes)} notes found", file=sys.stderr)
+    lrc = open(a.lyrics, encoding="utf-8").read() if a.lyrics else (
+        fetch_lrc(a.artist, a.title, sound.shape[1] / 16000) if a.title else None)
+    notes, texts, starts, rap = chart(track_pitch(sound.mean(axis=0), a.crepe_model, a.device), sound, parse_lrc(lrc or ""))
+    print(f"{len(notes)} notes found" + (f", {len(rap)} of them rap" if rap else ""), file=sys.stderr)
     if not notes:  # an instrumental (or silence): a chart with no notes would only be "not a valid UltraStar file"
         sys.exit("no singing found in this audio (an instrumental?): no chart written")
 
-    lrc = open(a.lyrics, encoding="utf-8").read() if a.lyrics else (
-        fetch_lrc(a.artist, a.title, sound.shape[1] / 16000) if a.title else None)
-    texts, starts = attach_lyrics(notes, parse_lrc(lrc)) if lrc else (["~"] * len(notes), [])
     out = a.out or os.path.splitext(a.audio)[0] + ".txt"
-    write_ultrastar(out, notes, texts, starts, a.artist, a.title)
+    write_ultrastar(out, notes, texts, starts, a.artist, a.title, rap)
     print("wrote " + out, file=sys.stderr)
 
 

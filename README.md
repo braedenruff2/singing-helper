@@ -232,6 +232,7 @@ clock works after the Spotify login expired.
   the karaoke Scorer, against their own notes). 26 Dec 2026, Normal: median 8,886 points (lowest 7,585); a semitone off 3,493;
   100 ms late 6,455 and 500 ms late 2,125, so a right Mic delay matters; the delay finder was within 10 ms for all 40.
 - The page and `tools/make_chart.py` put lyrics on notes by the same rules: `node tests/chart-parity.mjs` runs both on the same input and compares every chart line (in run-all when numpy is installed).
+- Rap or singing (chart maker): `python tests/real-rap.py` (optional; `RAP=<folder outside the repo>`).
 - Live song pitch on real songs: `python tests/real-song.py`, then `node tests/melody-songs.mjs` (optional; `SONGS=<folder outside the repo>`).
 - The chart maker with the real Demucs and CREPE: `VOCADITO=<folder> python tests/real-chart.py` (optional, about 3 minutes a singer; needs `tools/requirements.txt`). 26 Dec 2026, singers 1, 5, 9, 13: right note 82% of the sung time from the voice alone and 81% mixed with a band and separated; 73% of the listener's notes found (start within 0.1 s, right pitch), 87-88% of the chart's notes real; under 0.1 s of notes where only the band plays. Singer 13 is the weak one (57%).
 - Live song pitch on real singers: `node tests/melody-real.mjs` (Vocadito voices over a synthetic band in the singer's key,
@@ -345,6 +346,12 @@ From how the project was built:
   on real produced songs for the first time: 73.3% of the lead's sung time on the right note in mono. `SongMelody` (melody.js)
   turns down what lies beside the singer's place in the stereo sound, which it learns from the last 15 s (the middle at
   first): 78.5%, octave errors 3.3 -> 2.5%; one song 0.8 points worse, one (mono) unchanged, the others 3 to 11 better.
+- **1 Jan 2027 (chart maker, rap; tests `make_chart`, real-rap.py)**: a lyric line that's spoken or rapped gets rap notes
+  (`R`): its syllables spread over the time the voice is heard, scored for being on time at any pitch. Before, such a line
+  kept a few scraps of pitch with the words crammed on them (37% of the time the voice is heard had a note). A line counts
+  as rap when under 30% of the voice in it holds a pitch. On real voices: 98 of 112 rap lines (one of the seven rappers
+  half sings) and 1 of 92 sung ones. It needs synced lyrics; the made-up lines of the test aren't a check of the word
+  times themselves, and no real song of his with rap has been tried. "Make notes from this song" on the page doesn't do this.
 - **30 Dec 2026 (chart maker, backing singers and fast notes; tests `make_chart`, real-song.py)**: on eight real songs (90 s
   each): notes charted while the lead rests 46.8 -> 29.5 s in all, because the ones off the lead's place in the stereo sound
   are left out (`drop_backing`; not when that would be over a quarter of the singing: a duet). And pieces under 90 ms are no

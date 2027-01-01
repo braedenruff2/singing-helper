@@ -134,6 +134,55 @@ texts, starts = mc.attach_lyrics([(700, 200, 60), (1000, 300, 60), (4000, 300, 6
 check("a pickup before the line belongs to it; music marks aren't sung", texts == ["a ", "rose ", "~"] and starts == [0], (texts, starts))
 check("CJK: one character per note", mc.syllables("我爱你") == ["我", "爱", "你"] and mc.syllables("きゃっと") == ["きゃっ", "と"])
 
+# ---- rap and spoken lines (S43)
+def spoken(secs, syl=15, sure=0.6, seed=3):
+    """A spoken stretch: every syllable (syl frames) glides several semitones, with a dip in loudness between two."""
+    r = np.random.default_rng(seed)
+    f0, per, db = [], [], []
+    for _ in range(int(secs * 100) // syl):
+        m0, by = 48 + 6 * r.random(), r.choice([-1, 1]) * (4 + 3 * r.random())
+        for k in range(syl):
+            f0.append(440 * 2 ** ((m0 + by * k / syl - 69) / 12)); per.append(sure); db.append(-34.0 if k < 2 else -22.0)
+    return np.array(f0), np.array(per), np.array(db)
+
+
+def joined(*tracks):
+    return tuple(np.concatenate(x) for x in zip(*tracks))
+
+
+quiet = track([(None, 50)])
+song = joined(quiet, track([(60, 50), (62, 50), (64, 50), (60, 50)]), quiet, spoken(1.5), track([(None, 40)]), spoken(0.9, seed=5), quiet, track([(65, 100), (64, 100)]), quiet)
+silent = np.zeros((1, 16 * 10 * len(song[0])), np.float32)
+words = [(500.0, "la la la la"), (3000.0, "this is what I said to you all"), (5800.0, "ah oh")]
+rap = mc.find_rap(song, words)
+check("only the spoken line is rap", list(rap) == [1], list(rap))
+rn, rt = rap[1]
+check("every word of it, in order", "".join(rt) == "this is what I said to you all ", rt)
+check("it starts with the voice and comes back with it after the pause", rn[0][0] == 3000 and 4900 in [n[0] for n in rn] and not any(4500 <= n[0] < 4900 for n in rn), rn)
+check("its notes follow each other, all on one pitch, none under 50 ms", all(a[0] + a[1] <= b[0] for a, b in zip(rn, rn[1:])) and len({n[2] for n in rn}) == 1
+      and min(n[1] for n in rn) >= 50, rn)
+check("the changes are at the dips between syllables", all(min((n[0] - 3000) % 150, -(n[0] - 3000) % 150) <= 20 for n in rn if n[0] < 4500), rn)
+cn, ct, cs, cr = mc.chart(song, silent, words)
+check("the chart has sung and rap notes in time order, each line starting a line", [k in cr for k in range(len(cn))] == [False] * 4 + [True] * len(rn) + [False] * 2
+      and cs == [0, 4, 4 + len(rn)] and ct[:4] == ["la "] * 4 and ct[-2:] == ["ah ", "oh "], (cn, ct, cs, cr))
+with tempfile.TemporaryDirectory() as d:
+    mc.write_ultrastar(os.path.join(d, "c.txt"), cn, ct, cs, "A", "B", cr)
+    txt = open(os.path.join(d, "c.txt"), encoding="utf-8").read().splitlines()
+check("rap notes are written as R, sung ones as :", [x[0] for x in txt if x[0] in "R:-"] == list("::::-" + "R" * len(rn) + "-::"), txt)
+plain = mc.chart(song, silent, [])
+check("without lyrics nothing changes", plain[0] == mc.find_notes(song, silent) and not plain[3] and plain[2] == [] and set(plain[1]) == {"~"})
+check("a whispered line (no pitch at all) is rap too", list(mc.find_rap(joined(quiet, spoken(2.5, sure=0.1), quiet, track([(60, 200)])), [(500.0, "psst come here"), (3400.0, "la")])) == [0])
+check("a line with nobody heard, or only a music mark, isn't", mc.find_rap(joined(song, track([(None, 400)])), [(11000.0, "hello there")]) == {} and mc.find_rap(song, [(3000.0, "♪")]) == {})
+short = joined(track([(60, 150)]), spoken(1.2), quiet, track([(62, 150)]), spoken(1.2), quiet, spoken(1.2, seed=9), quiet)
+got = mc.find_rap(short, [(0.0, "la la"), (1500.0, "hey you there"), (3200.0, "la la"), (4700.0, "one two three"), (6400.0, "four five six")])
+check("one short line that wobbles between sung ones stays sung; two in a row are rap", list(got) == [3, 4], list(got))
+got = mc.rap_line(mc.line_syllables("so many many words for such a tiny little moment"), song[2], [(300, 330), (340, 360)], 50)
+check("too many syllables for the time: they share notes, none lost", "".join(got[1]) == "so many many words for such a tiny little moment " and min(n[1] for n in got[0]) >= 40, got)
+got = mc.rap_line(["hey "], song[2], [(300, 330), (340, 360), (390, 420)], 50)
+check("fewer syllables than pauses: the pauses are bridged", got == ([(3000, 1200, 50)], ["hey "]), got)
+vib = mc.find_rap(joined(quiet, track([(60, 100), (64, 100)], vib=0.4), quiet), [(500.0, "oh oh")])
+check("singing with vibrato isn't rap", vib == {}, vib)
+
 # ---- write_ultrastar round trip
 with tempfile.TemporaryDirectory() as d:
     p = os.path.join(d, "c.txt")
