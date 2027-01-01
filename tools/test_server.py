@@ -92,7 +92,7 @@ c = http.client.HTTPConnection("127.0.0.1", port)
 c.request("GET", "/api/health"); r = c.getresponse()
 check("no chart packages: health says off", r.status == 404 and json.loads(r.read()) == {"ok": False})
 c.request("POST", "/api/chart?name=a.wav", body=b"x" * 10); r = c.getresponse()
-check("no chart packages: make-notes refused with a hint", r.status == 503 and "pip install" in json.loads(r.read())["error"])
+check("no chart packages: make-notes refused with a hint", r.status == 503 and "Make pitch bars" in json.loads(r.read())["error"])
 for f, want in [("/app.js", "text/javascript"), ("/pitch-worklet.js", "text/javascript"), ("/manifest.webmanifest", "application/manifest+json"), ("/", "text/html")]:
     c.request("GET", f); r = c.getresponse(); r.read()
     check(f"serves {f} as {want}", r.status == 200 and r.getheader("Content-Type", "").startswith(want), r.getheader("Content-Type"))

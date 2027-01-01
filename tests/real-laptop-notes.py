@@ -84,6 +84,12 @@ def main():
             ask("api/songs/notes", {"songs": [{"audio": url, "artist": "snowflake", "title": "no such song at all"}]})
             done = wait(20)
             print(f"30 s of M4A: {(time.monotonic() - t0) / 60:.1f} min", flush=True)
+            # the practice page's "Make notes from audio" with the same parts
+            req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/chart?name=x.mp3", data=mp3[:600_000], headers={"Origin": f"http://127.0.0.1:{PORT}"})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=1200) as r:
+                n = json.load(r)["notes"]
+            print("ok  " if n >= 15 else "FAIL", "the practice page:", n, "notes")
+            bad += n < 15
         for what, r in done.items():
             print("ok  " if r["ok"] else "FAIL", what, r.get("why", ""))
             bad += not r["ok"]

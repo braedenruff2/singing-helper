@@ -41,7 +41,13 @@ CHART_PACKAGES = ("numpy", "soundfile", "torch", "torchaudio", "torchcrepe")
 
 
 def chart_ready():
+    """This Python has the chart packages itself."""
     return mc is not None and all(importlib.util.find_spec(p) is not None for p in CHART_PACKAGES)
+
+
+def can_chart():
+    """... or the karaoke screen's setup brought them (song_notes.py)."""
+    return chart_ready() or song_notes.tool() is not None
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAX_UPLOAD = 200 * 1024 * 1024
@@ -181,7 +187,13 @@ def safe_folder(rel):
     return out[:5]
 
 
-def build_chart(audio_path, artist, title, opts, name=None):
+def build_chart(audio_path, artist, title, opts, name=None, here=True):
+    if not here:  # the packages are in the karaoke screen's own Python
+        text = MAKER.one(audio_path, artist, title)
+        if not title:  # (no lyrics looked up by a file's name; it's still what the chart is called)
+            text = text.replace("#TITLE:Unknown\n", "#TITLE:" + (re.sub(r"[\r\n#:]", " ", os.path.splitext(name or "")[0]).strip() or "Unknown") + "\n", 1)
+        lines = [re.match(r"([:*RGF]) +-?\d+ +\d+ +-?\d+ ?(.*)", x) for x in text.splitlines()]
+        return text, sum(m is not None and m.group(1) != "F" for m in lines), any(m and m.group(2).strip(" ~") for m in lines)
     vocals = audio_path if opts.no_separate else mc.separate_vocals(audio_path, opts.demucs_model, opts.device)
     try:
         return _build(audio_path, vocals, artist, title, opts, name)
@@ -226,7 +238,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if path.startswith("/api/health"):
-            ready = chart_ready() if self.ready is None else self.ready
+            ready = can_chart() if self.ready is None else self.ready
             return self.reply(200 if ready else 404, {"ok": ready})
         if path in ("/api/songs", "/api/songs/notes") or path.startswith("/songs/"):
             if not self.local():
@@ -355,9 +367,9 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path != "/api/chart":
             self.close_connection = True
             return self.reply(404, {"error": "not found"})
-        if not (chart_ready() if self.ready is None else self.ready):
+        if not (can_chart() if self.ready is None else self.ready):
             self.close_connection = True
-            return self.reply(503, {"error": "install the chart packages first: pip install -r tools/requirements.txt"})
+            return self.reply(503, {"error": "its parts aren't set up yet: \"Make pitch bars\" on the karaoke screen gets them (or: pip install -r tools/requirements.txt)"})
         # only accept requests from the page itself
         origin = self.headers.get("Origin", "")
         if origin and urllib.parse.urlparse(origin).hostname not in ("127.0.0.1", "localhost"):
@@ -391,9 +403,10 @@ class Handler(SimpleHTTPRequestHandler):
                 code, obj = 400, {"error": "upload incomplete, try again"}
             else:
                 with LOCK:
-                    text, count, has_lyrics = build_chart(path, q.get("artist", [""])[0], q.get("title", [""])[0], self.opts, name)
+                    text, count, has_lyrics = build_chart(path, q.get("artist", [""])[0], q.get("title", [""])[0], self.opts, name,
+                                                                here=self.ready or chart_ready())
                 code, obj = 200, {"chart": text, "notes": count, "lyrics": has_lyrics}
-        except mc.ChartError as e:
+        except (song_notes.Failed, *([mc.ChartError] if mc else [])) as e:
             code, obj = 422, {"error": str(e)}
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
@@ -449,8 +462,8 @@ def main():
     Handler.opts = ap.parse_args()
     srv = ThreadingHTTPServer(("127.0.0.1", Handler.opts.port), partial(Handler, directory=APP_DIR))
     print(f"Singing Helper on http://127.0.0.1:{Handler.opts.port}/  (karaoke: /tv.html, songs in {songs_dir()})", file=sys.stderr)
-    if not chart_ready():
-        print("(\"Make notes from audio\" is off: pip install -r tools/requirements.txt to turn it on)", file=sys.stderr)
+    if not can_chart():
+        print("(making notes from your own songs is off: \"Make pitch bars\" on the karaoke screen sets it up)", file=sys.stderr)
     try:
         srv.serve_forever()
     finally:

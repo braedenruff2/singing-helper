@@ -81,6 +81,10 @@ class Stopped(Exception):
     pass
 
 
+class Failed(Exception):
+    """No chart, with the reason in plain words."""
+
+
 class Maker:
     def __init__(self, find, busy=None):
         """find() -> {url: (audio file, its words' file or None)} for the songs that have no chart yet.
@@ -192,6 +196,24 @@ class Maker:
         if self.stopping:
             raise Stopped
         return code, log
+
+    def one(self, audio, artist, title):
+        """The chart (its text) of one sound file, now, for the practice page; raises Failed with the reason."""
+        cmd = tool()
+        if cmd is None:
+            raise Failed("its parts aren't set up on this computer")
+        env = own_folders()
+        tmp = tempfile.mkdtemp(prefix="n_", dir=env["TEMP"])
+        try:
+            out = os.path.join(tmp, "chart.txt")
+            r = subprocess.run(cmd + [audio, "-o", out, "--artist=" + artist, "--title=" + title, "--shift=0"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.PIPE, env={**os.environ, "PYTHONUTF8": "1", **env, "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp})
+            if r.returncode or not os.path.isfile(out):
+                raise Failed(last_line(r.stderr.decode("utf-8", "replace")) or f"it stopped (code {r.returncode})")
+            with open(out, encoding="utf-8") as f:
+                return f.read()
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def make(self, job):
         cmd, found = tool(), self.find().get(job["audio"])

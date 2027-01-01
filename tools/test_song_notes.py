@@ -176,6 +176,27 @@ try:
     ask({"songs": [song("Album/02 b.mp3")]})
     check("after a stop it works again", until(idle)["done"].get(url("Album/02 b.mp3")) == {"ok": True})
 
+    # "Make notes from audio" on the practice page uses the same parts when this Python has none of its own
+    def upload(name, title=""):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        c.request("POST", "/api/chart?" + urllib.parse.urlencode({"name": name, "artist": "A", "title": title}), body=b"sound", headers=ME)
+        r = c.getresponse()
+        return r.status, json.loads(r.read())
+    real_ready, server.chart_ready = server.chart_ready, lambda: False
+    c = http.client.HTTPConnection("127.0.0.1", port)
+    c.request("GET", "/api/health")
+    check("the practice page can make notes too", json.loads(c.getresponse().read()) == {"ok": True})
+    code, j = upload("My song.mp3", "Real title")
+    check("... with the same parts", code == 200 and j["notes"] == 1 and j["lyrics"] is True and j["chart"].startswith("#TITLE:Real title\n"), (code, j))
+    with open(TOOL, encoding="utf-8") as f:
+        src = f.read()
+    with open(TOOL, "w", encoding="utf-8") as f:
+        f.write('import sys\nsys.exit("no singing found in this audio")')
+    check("... and the same reasons", upload("x.mp3") == (422, {"error": "no singing found in this audio"}))
+    with open(TOOL, "w", encoding="utf-8") as f:
+        f.write(src)
+    server.chart_ready = real_ready
+
     # the setup: its own Python environment; here without the big downloads
     real_run, asked = song_notes.Maker.run, []
     song_notes.Maker.run = lambda self, cmd, env, seen: asked.append(cmd) or (seen("Collecting torch>=2\n  Downloading torch-2.16-cp313.whl (120 MB)\n"), (0, ""))[1]

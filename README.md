@@ -67,7 +67,8 @@ python tools/server.py
 
 (`python3` on macOS/Linux. `python -m http.server 8000 --bind 127.0.0.1` also works, except on Windows PCs whose registry
 gives `.js` files the wrong type, which stops the page loading; `tools/server.py` always sends the right type.) To also turn
-on "make notes from your own copy of the song", install its packages once: `pip install -r tools/requirements.txt`.
+on "make notes from your own copy of the song": put a song in the songs folder and press **Make pitch bars** on the karaoke screen once (it gets
+the parts, for this page too), or install them by hand: `pip install -r tools/requirements.txt`.
 
 Open **http://127.0.0.1:8000/** in Chrome or Edge. Use `127.0.0.1`, not `localhost`: Spotify only accepts loopback IPs for http redirects. Click **Start mic**. Use wired headphones while singing along so the song doesn't leak into the mic.
 
