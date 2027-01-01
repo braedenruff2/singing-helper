@@ -25,14 +25,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WINDOWS = os.name == "nt"
 # packages make_chart.py needs; checked without importing them
 PACKAGES = ("numpy", "soundfile", "torch", "torchaudio", "torchcrepe", "demucs")
+TRY = "import " + ", ".join(PACKAGES)
 ROOM = 5 << 30  # free space to ask for before the setup (it ends at 1.5 GB, and needs the downloads beside it)
 
 
 def notes_dir():
-    if os.environ.get("SH_NOTES_DIR"):
-        return os.environ["SH_NOTES_DIR"]
     base = os.environ.get("LOCALAPPDATA")
-    return os.path.join(base, "SingingHelper", "notes") if base else os.path.join(os.path.expanduser("~"), ".singing-helper", "notes")
+    d = os.environ.get("SH_NOTES_DIR") or (os.path.join(base, "SingingHelper", "notes") if base else os.path.join(os.path.expanduser("~"), ".singing-helper", "notes"))
+    return os.path.realpath(d)  # (Python from the Microsoft Store writes to another place than it says; not tried on one yet)
 
 
 def own_python():
@@ -41,6 +41,14 @@ def own_python():
 
 def set_up():
     return os.path.isfile(os.path.join(notes_dir(), "ready")) and os.path.isfile(own_python())
+
+
+def own_folders():
+    """Where its programs keep their models and temporary files: in that folder too, so deleting it leaves nothing behind."""
+    d = notes_dir()
+    tmp = os.path.join(d, "tmp")
+    os.makedirs(tmp, exist_ok=True)
+    return {"TMPDIR": tmp, "TEMP": tmp, "TMP": tmp, **({"TORCH_HOME": os.path.join(d, "models"), "HF_HOME": os.path.join(d, "models")} if set_up() else {})}
 
 
 def tool():
@@ -80,6 +88,7 @@ class Maker:
         self.find, self.busy = find, busy or threading.Lock()
         self.lock = threading.Lock()
         self.wait, self.now, self.done, self.proc, self.stopping, self.thread = [], None, {}, None, False, None
+        self.tidy = True
 
     # ---- what the page sees
     def state(self):
@@ -123,6 +132,9 @@ class Maker:
 
     # ---- the work
     def work(self):
+        if self.tidy:  # left by a window that was closed in the middle of a song
+            self.tidy = False
+            shutil.rmtree(os.path.join(notes_dir(), "tmp"), ignore_errors=True)
         while True:
             with self.lock:
                 if not self.wait:
@@ -187,7 +199,8 @@ class Maker:
             return {"ok": False, "why": "it isn't in the songs folder any more, or has notes already"}
         audio, lrc = found
         # everything it leaves behind when it's stopped half way (Demucs' separated voice) is in here
-        tmp = tempfile.mkdtemp(prefix="notes_")
+        env = own_folders()
+        tmp = tempfile.mkdtemp(prefix="n_", dir=env["TEMP"])
         try:
             out = os.path.join(tmp, "chart.txt")
             cmd = cmd + [audio, "-o", out, "--artist=" + job["artist"], "--title=" + job["title"]] + (["--lyrics", lrc] if lrc else [])
@@ -197,7 +210,7 @@ class Maker:
                 pct = re.findall(r"(\d+)%\|", log)
                 self.step("finding the notes" if at >= 0 else "separating the voice" + (f", {pct[-1]}%" if pct else ""))
 
-            code, log = self.run(cmd, {"TMPDIR": tmp, "TEMP": tmp, "TMP": tmp}, seen)
+            code, log = self.run(cmd, {**env, "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp}, seen)
             if code or not os.path.isfile(out):
                 if not os.environ.get("SH_CHART_TOOL") and set_up() and not works(own_python()):
                     os.remove(os.path.join(notes_dir(), "ready"))  # say the Python it was made with is gone: set it up again
@@ -230,12 +243,13 @@ class Maker:
         for cmd in ([sys.executable, "-m", "venv", "--clear", os.path.join(d, "venv")],
                     [own_python(), "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--progress-bar", "off", *cpu,
                      "-r", os.path.join(HERE, "requirements.txt"), "imageio-ffmpeg"]):
-            code, log = self.run(cmd, {}, seen)
+            code, log = self.run(cmd, own_folders(), seen)
             if code:
                 net = re.search(r"NewConnectionError|getaddrinfo|Max retries|Name or service|ReadTimeout|ConnectionReset", log)
                 return {"ok": False, "why": "the download didn't get through: is the laptop online?" if net else last_line(log) or f"code {code}"}
         self.step("trying it")
-        if not works(own_python()):
+        shutil.rmtree(os.path.join(d, "tmp"), ignore_errors=True)
+        if self.run([own_python(), "-c", TRY], {}, lambda log: None)[0]:
             return {"ok": False, "why": "the parts were installed but don't start on this computer"}
         with open(mark, "w", encoding="utf-8") as f:
             f.write("ok\n")
@@ -244,7 +258,7 @@ class Maker:
 
 def works(python):
     try:
-        return subprocess.run([python, "-c", "import " + ", ".join(PACKAGES)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        return subprocess.run([python, "-c", TRY], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, timeout=300).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False

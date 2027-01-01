@@ -213,6 +213,19 @@ check("fewer syllables than pauses: the pauses are bridged", got == ([(3000, 120
 vib = mc.find_rap(joined(quiet, track([(60, 100), (64, 100)], vib=0.4), quiet), [(500.0, "oh oh")])
 check("singing with vibrato isn't rap", vib == {}, vib)
 
+# ---- a lyric line nobody was heard for still shows (freestyle, not scored)
+t3 = joined(track([(60, 200)]), quiet, quiet, quiet, track([(62, 200)]))
+ms = len(t3[0]) * 10
+gap = len(quiet[0]) * 10
+fn, ft, fs, fk = mc.chart(t3, np.zeros((1, ms * 16), np.float32), [(0.0, "la la"), (2200.0, "whisper this"), (2000.0 + 3 * gap, "oh"), (ms + 5000.0, "after the end")])
+free = [k for k in range(len(fn)) if fk.get(k) == "F"]
+check("its words go on freestyle notes at its time, between the sung ones", "".join(ft[k] for k in free) == "whisper this " and fn[free[0]][0] == 2200 and free[0] in fs
+      and all(a[0] + a[1] <= b[0] for a, b in zip(fn, fn[1:])) and "".join(ft).endswith("oh ") and "after" not in "".join(ft), (fn, ft))
+with tempfile.TemporaryDirectory() as d:
+    mc.write_ultrastar(os.path.join(d, "c.txt"), fn, ft, fs, "A", "B", fk)
+    check("... written as F", sum(x.startswith("F ") for x in open(os.path.join(d, "c.txt"), encoding="utf-8")) == len(free))
+check("no notes at all: no freestyle either", mc.chart(quiet, np.zeros((1, 16000), np.float32), [(0.0, "hello there")])[0] == [])
+
 # ---- write_ultrastar round trip
 with tempfile.TemporaryDirectory() as d:
     p = os.path.join(d, "c.txt")

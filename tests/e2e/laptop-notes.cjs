@@ -33,8 +33,7 @@ test('laptop-notes', async ({ newPage, check, sleep }) => {
   try {
     for (let i = 0; i < 50; i++) { try { await fetch(url + 'api/songs'); break; } catch (_) { await sleep(100); } }
     const p = await newPage({ viewport: { width: 1366, height: 768 } });
-    let online = false;
-    await p.route('https://lrclib.net/**', (r) => (!online ? r.fulfill({ status: 404, json: [] }) : r.fulfill({ json: { syncedLyrics: '[00:00.20] words found later\n[00:03.00] and more' } })));
+    await p.route('https://lrclib.net/**', (r) => r.fulfill({ json: { syncedLyrics: '[00:00.20] words found later\n[00:03.00] and more' } }));
     await p.goto(url + 'tv.html'); await p.waitForSelector('#notes:not([hidden])');
     const label = () => p.textContent('#notes'), said = () => p.textContent('#making');
     const until = (re, sel = '#making') => p.waitForFunction(([s, r]) => new RegExp(r).test(document.querySelector(s).textContent), [sel, re], { timeout: 15000 }).then(() => true, () => false);
@@ -45,6 +44,7 @@ test('laptop-notes', async ({ newPage, check, sleep }) => {
     check('the button stops it now', /Stop/.test(await label()), await label());
     await p.focus('#songs button:has-text("One")'); await p.keyboard.press('Enter'); await p.waitForSelector('#sing:not([hidden])');
     check('singing that song meanwhile: as before, no bars yet', !(await p.isVisible('#bars')));
+    await p.waitForFunction(() => /words found/.test(document.getElementById('line').textContent)); await p.keyboard.press('ArrowRight');
     fs.writeFileSync(go, '');
     await sleep(2600);
     check('songs finishing don\'t interrupt the singing', await p.isVisible('#sing'));
@@ -52,15 +52,25 @@ test('laptop-notes', async ({ newPage, check, sleep }) => {
     check('back on the list: what was made, what not and why', await until('Pitch bars made for One, Two\\. .*Not made: Ab band: no singing found'), await said());
     check('the charts are beside the songs', fs.existsSync(path.join(songs, 'Aa Queen - One.txt')) && !fs.existsSync(path.join(songs, 'Ab band.txt')), fs.readdirSync(songs).join());
     check('nothing left to make: the button goes', await p.waitForSelector('#notes', { state: 'hidden', timeout: 5000 }).then(() => true, () => false), await label());
+    check('the highlight stays on that song, though its address changed', await p.evaluate(() => document.activeElement.textContent.startsWith('One')), await p.evaluate(() => document.activeElement.textContent));
     await p.click('#songs button:has-text("One")'); await sleep(500);
+    check('the shift he chose for its words before is kept', await p.evaluate(() => SHTV.state().offset === 50)); await p.keyboard.press('ArrowLeft');
     check('the song has bars, a score and its words now', await p.isVisible('#bars') && await p.isVisible('#score') && /la la/.test(await p.textContent('#line')), await p.textContent('#line'));
     await p.evaluate(() => { const t = SHTV.state().t; window.__x = setInterval(() => SHTV.sing(SHTV.state().t < 1400 ? 261.63 : 293.66), 20); return t; });
     await p.waitForSelector('#done:not([hidden])', { timeout: 15000 }); await p.evaluate(() => clearInterval(window.__x));
     check('sung: scored', Number((await p.textContent('#final')).replace(/\D/g, '')) > 4000 && !(await p.isVisible('#want')), await p.textContent('#final'));
     await p.click('#back');
 
+    // its notes are made while he sings it: the last screen knows
+    fs.unlinkSync(go); put('Ag Late - Four.wav', wav(5)); await p.click('#look'); await p.click('#notes'); await until('Making pitch bars for Four');
+    await p.click('#songs button:has-text("Four")'); await p.waitForSelector('#sing:not([hidden])'); fs.writeFileSync(go, '');
+    await p.waitForSelector('#done:not([hidden])', { timeout: 15000 });
+    check('made while he sang it: not offered again, sung again with them', await until('with pitch bars', '#again') && !(await p.isVisible('#want')), await p.textContent('#again'));
+    await p.click('#again'); await sleep(400);
+    check('… and they are there', await p.isVisible('#bars') && await p.isVisible('#score'));
+    await p.keyboard.press('Escape');
+
     // a chart made without internet has notes but no words: they're looked up when it's sung
-    online = true;
     await p.click('#songs button:has-text("Two")');
     check('notes without words: the words are looked up when it\'s sung', await until('words found later', '#line') && await p.isVisible('#bars'), await p.textContent('#line'));
     await p.keyboard.press('ArrowRight'); await sleep(200);

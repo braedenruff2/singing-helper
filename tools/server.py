@@ -126,8 +126,9 @@ def list_songs(top):
             if head is not None:
                 a = find_audio(head, f, files, not parts)
                 used.add(a)
-                pack = pack or OURS not in head
-                background.update(same(n) for n in named_files(head, b"VIDEO") + [os.path.splitext(f)[0] + v for v in VIDEO])
+                ours = OURS in head  # (made for the audio: a karaoke video of the same name stays a song of its own)
+                pack = pack or not ours
+                background.update(same(n) for n in named_files(head, b"VIDEO") + [os.path.splitext(f)[0] + v for v in VIDEO if not ours])
                 out.append({"txt": url(f), **({"audio": url(a)} if a else {})})
         if parts and pack:
             continue

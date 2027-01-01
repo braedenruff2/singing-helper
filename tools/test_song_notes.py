@@ -134,7 +134,7 @@ try:
     with open(os.path.join(top, "Words.txt"), encoding="utf-8") as f:
         check("the words come from the .lrc beside it", "from the file" in f.read())
     check("on the list they're charts now", listed()[url("Queen - One é.mp3")] is True and listed()[url("Words.mp3")] is True)
-    check("nothing is left in the temp folder", not glob.glob(os.path.join(tempfile.gettempdir(), "notes_*")))
+    check("nothing is left in the temp folder", not glob.glob(os.path.join(tmp, "parts", "tmp", "*")))
 
     ask({"songs": [song("Words.mp3"), song("../outside.mp3"), song("video.mp4"), song("Pack/vocals only.mp3"), song("nope.mp3")]})
     check("not for a song with a chart, a pack's extra audio, a video, or a file that isn't there", idle(ask()[1]))
@@ -147,6 +147,11 @@ try:
     check("a crash: its last line", s["done"][url("crash.mp3")]["why"] == "ValueError: something new", s["done"][url("crash.mp3")])
     check("one song of an album gets its notes: the others stay on the list", listed()[url("Album/01 a.mp3")] is True and listed().get(url("Album/02 b.mp3")) is False, listed())
     check("a downloaded pack still hides its extra audio", url("Pack/vocals only.mp3") not in listed())
+
+    put("Album/02 b.mp4")
+    check("a karaoke video named like a song with notes stays on the list", url("Album/02 b.mp4") in listed())
+    put("Album/01 a.mp4")
+    check("... also when its notes were made here", url("Album/01 a.mp4") in listed())
 
     put("slow.mp3")
     ask({"songs": [song("slow.mp3"), song("Album/02 b.mp3")]})
@@ -167,14 +172,13 @@ try:
         except OSError:
             return False
     time.sleep(.3)
-    check("what it had started is gone too, and its temp folder", not alive() and not glob.glob(os.path.join(tempfile.gettempdir(), "notes_*")))
+    check("what it had started is gone too, and its temp folder", not alive() and not glob.glob(os.path.join(tmp, "parts", "tmp", "*")))
     ask({"songs": [song("Album/02 b.mp3")]})
     check("after a stop it works again", until(idle)["done"].get(url("Album/02 b.mp3")) == {"ok": True})
 
     # the setup: its own Python environment; here without the big downloads
     real_run, asked = song_notes.Maker.run, []
     song_notes.Maker.run = lambda self, cmd, env, seen: asked.append(cmd) or (seen("Collecting torch>=2\n  Downloading torch-2.16-cp313.whl (120 MB)\n"), (0, ""))[1]
-    real_works, song_notes.works = song_notes.works, lambda p: True
     ask({"setup": True})
     s = until(idle)
     check("setup: an environment, then the packages in it", s["done"].get("setup") == {"ok": True} and asked[0][1:4] == ["-m", "venv", "--clear"] and asked[1][0] == song_notes.own_python()
@@ -187,7 +191,7 @@ try:
     ask({"setup": True})
     s = until(lambda s: idle(s) and "setup" in s["done"])
     check("setup on a full disk: says how much it needs", "GB free" in s["done"]["setup"]["why"], s)
-    song_notes.ROOM, song_notes.Maker.run, song_notes.works = real_room, real_run, real_works
+    song_notes.ROOM, song_notes.Maker.run = real_room, real_run
     check("a Python without the packages doesn't count as set up", song_notes.works(sys.executable) is all(song_notes.importlib.util.find_spec(p) for p in song_notes.PACKAGES))
 finally:
     server.MAKER.stop()

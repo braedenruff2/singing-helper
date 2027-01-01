@@ -474,20 +474,24 @@ def line_syllables(line):
     return out
 
 
-def attach_lyrics(notes, lrc_lines):
-    """Give each note a syllable. Returns texts and the note indexes where lines start."""
-    texts = ["~"] * len(notes)
-    line_starts = []
+def sung_lines(notes, lrc_lines):
+    """For each lyric line with words: (its number, its syllables, the indexes of its notes, when it ends at the latest)."""
     # a note right after a rest may come in up to 400 ms before its line's time (a pickup); otherwise only 150 ms, so a
     # line's last syllable sung just before the next line's time stays on its own line
     at = [s + (400 if k == 0 or s - (notes[k - 1][0] + notes[k - 1][1]) >= 250 else 150)
           for k, (s, d, m) in enumerate(notes)]
     for li, (t, line) in enumerate(lrc_lines):
         sylls = line_syllables(line)
-        if not sylls:
-            continue
-        end = lrc_lines[li + 1][0] if li + 1 < len(lrc_lines) else t + 8000
-        idx = [k for k, a in enumerate(at) if t <= a < end]
+        if sylls:
+            end = lrc_lines[li + 1][0] if li + 1 < len(lrc_lines) else t + 8000
+            yield li, sylls, [k for k, a in enumerate(at) if t <= a < end], end
+
+
+def attach_lyrics(notes, lrc_lines):
+    """Give each note a syllable. Returns texts and the note indexes where lines start."""
+    texts = ["~"] * len(notes)
+    line_starts = []
+    for _, sylls, idx, _ in sung_lines(notes, lrc_lines):
         if not idx:
             continue
         line_starts.append(idx[0])
@@ -501,6 +505,24 @@ def attach_lyrics(notes, lrc_lines):
             for si, syl in enumerate(sylls):
                 texts[idx[int(si * span)]] = syl
     return texts, line_starts
+
+
+def free_lines(notes, lrc_lines, until, taken):
+    """[(note, text, starts a line)] for the lyric lines no note was found for (whispered, or buried in the band), until the
+    sound ends: their words on freestyle notes, which aren't scored, so that every line still shows. taken: all the notes, rap too."""
+    out = []
+    for li, sylls, idx, end in sung_lines(notes, lrc_lines):
+        t = lrc_lines[li][0]
+        a = max([t] + [s + d for s, d, _ in taken if s < t])  # a note held into the line ends first
+        b = min([until, end - 150, a + max(1500, 250 * len(sylls))] + [s for s, _, _ in taken if s >= t])
+        if idx or b - a < 300:
+            continue
+        near = min(taken, key=lambda n: abs(n[0] - t))[2]
+        n = min(len(sylls), int((b - a) // 80))
+        cut = [a + (b - a) * i / n for i in range(n + 1)]
+        out += [((int(x), int(y) - int(x), near), "".join(sylls[round(i * len(sylls) / n):round((i + 1) * len(sylls) / n)]), i == 0)
+                for i, (x, y) in enumerate(zip(cut, cut[1:]))]
+    return out
 
 
 # ---------------------------------------------------------------- rap and spoken lines
@@ -605,18 +627,21 @@ def find_rap(track, lrc_lines, notes=(), most=RAP_STEADY, beside=RAP_NEAR):
 
 
 def chart(track, sound, lrc_lines):
-    """Everything a chart needs: notes, their texts, the notes lines start on, and which notes are rap."""
+    """Everything a chart needs: notes, their texts, the notes lines start on, and the notes that are rap ("R") or freestyle ("F")."""
     notes = find_notes(track, sound)
     rap = find_rap(track, lrc_lines, notes)
     if rap:  # the spoken lines' scraps of pitch go, and their words aren't given to the sung notes around them
         spoken = [(r[0][0], r[-1][0] + r[-1][1]) for r, _ in rap.values()]
         notes = [n for n in notes if not any(n[0] < e and n[0] + n[1] > s for s, e in spoken)]
-    texts, starts = attach_lyrics(notes, [(t, "" if li in rap else line) for li, (t, line) in enumerate(lrc_lines)])
-    rows = [(n, x, k in set(starts), False) for k, (n, x) in enumerate(zip(notes, texts))]
+    others = [(t, "" if li in rap else line) for li, (t, line) in enumerate(lrc_lines)]
+    texts, starts = attach_lyrics(notes, others)
+    rows = [(n, x, k in set(starts), None) for k, (n, x) in enumerate(zip(notes, texts))]
     for r_notes, r_texts in rap.values():
-        rows += [(n, x, k == 0, True) for k, (n, x) in enumerate(zip(r_notes, r_texts))]
+        rows += [(n, x, k == 0, "R") for k, (n, x) in enumerate(zip(r_notes, r_texts))]
+    if rows:
+        rows += [(n, x, first, "F") for n, x, first in free_lines(notes, others, sound.shape[1] / 16, [r[0] for r in rows])]
     rows.sort(key=lambda r: r[0][0])
-    return [r[0] for r in rows], [r[1] for r in rows], [k for k, r in enumerate(rows) if r[2]], {k for k, r in enumerate(rows) if r[3]}
+    return [r[0] for r in rows], [r[1] for r in rows], [k for k, r in enumerate(rows) if r[2]], {k: r[3] for k, r in enumerate(rows) if r[3]}
 
 
 # ---------------------------------------------------------------- output
@@ -624,7 +649,7 @@ def clean(s):
     return re.sub(r"[\r\n#:]", " ", s or "").strip()  # a title can't break the header it's written in
 
 
-def write_ultrastar(path, notes, texts, line_starts, artist, title, rap=(), audio=None):
+def write_ultrastar(path, notes, texts, line_starts, artist, title, kind=None, audio=None):
     bpm = 60000 / (MS_PER_BEAT * 4)
     out = [f"#TITLE:{clean(title) or 'Unknown'}", f"#ARTIST:{clean(artist) or 'Unknown'}", *([f"#MP3:{audio}"] if audio else []), f"#BPM:{bpm:g}", "#GAP:0",
            "#COMMENT:generated by Singing Helper make_chart.py"]
@@ -634,7 +659,7 @@ def write_ultrastar(path, notes, texts, line_starts, artist, title, rap=(), audi
         b, n = int(s // MS_PER_BEAT), max(1, int(d // MS_PER_BEAT))
         if k in starts and k > 0:  # the break goes after the previous note ends, never inside it (legato into the line)
             out.append(f"- {min(b, max(prev_end, b - 1))}")
-        out.append(f"{'R' if k in rap else ':'} {b} {n} {m - 60} {txt}")
+        out.append(f"{(kind or {}).get(k, ':')} {b} {n} {m - 60} {txt}")
         prev_end = b + n
     out.append("E")
     with open(path, "w", encoding="utf-8") as f:
@@ -665,7 +690,8 @@ def main():
     lrc = read_lrc(a.lyrics) if a.lyrics else (
         find_lrc(a.artist, a.title, sound.shape[1] / 16000) if a.title else None)
     notes, texts, starts, rap = chart(track_pitch(sound.mean(axis=0), a.crepe_model, a.device), sound, parse_lrc(lrc or ""))
-    print(f"{len(notes)} notes found" + (f", {len(rap)} of them rap" if rap else ""), file=sys.stderr)
+    n_rap = list(rap.values()).count("R")
+    print(f"{len(notes)} notes found" + (f", {n_rap} of them rap" if n_rap else ""), file=sys.stderr)
     if not notes:  # an instrumental (or silence): a chart with no notes would only be "not a valid UltraStar file"
         raise ChartError(NO_SINGING)
 
