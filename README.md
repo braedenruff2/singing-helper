@@ -348,7 +348,7 @@ From how the project was built:
   first): 78.5%, octave errors 3.3 -> 2.5%; one song 0.8 points worse, one (mono) unchanged, the others 3 to 11 better.
 - **1 Jan 2027 (chart maker, rap; tests `make_chart`, real-rap.py)**: a lyric line that's spoken or rapped gets rap notes
   (`R`): its syllables spread over the time the voice is heard, scored for being on time at any pitch. Before, such a line
-  kept a few scraps of pitch with the words crammed on them (37% of the time the voice is heard had a note). A line counts
+  kept a few scraps of pitch with the words crammed on them (on one mixed rap song, a note for 37% of the time the voice is heard). A line counts
   as rap when under 30% of the voice in it holds a pitch. On real voices: 98 of 112 rap lines (one of the seven rappers
   half sings) and 1 of 92 sung ones. It needs synced lyrics; the made-up lines of the test aren't a check of the word
   times themselves, and no real song of his with rap has been tried. "Make notes from this song" on the page doesn't do this.
