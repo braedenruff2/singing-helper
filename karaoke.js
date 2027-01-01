@@ -120,6 +120,21 @@ export function songMatch(query, song) {
   const starts = (s) => s.startsWith(q) || bare(s).startsWith(bare(q));
   return title === q || bare(title) === bare(q) ? 5 : starts(title) ? 4 : starts(artist) ? 3 : byWord ? 2 : 1;
 }
+// Several singers taking turns: their names as saved (any damage dropped), whose turn comes after someone's, and tonight's
+// scores (runs: [{who, pts (null: no score), at}], the last 12 hours), best first.
+export const NAME_MAX = 20, SINGERS_MAX = 12, TONIGHT = 12 * 3600e3;
+export const cleanName = (s) => (typeof s === 'string' ? Array.from(s.replace(/\s+/g, ' ').trim()).slice(0, NAME_MAX).join('').trim() : '');
+export function readSingers(v) {
+  const out = [];
+  for (const x of Array.isArray(v) ? v : []) { const n = cleanName(x); if (n && out.length < SINGERS_MAX && !out.some((o) => o.toLowerCase() === n.toLowerCase())) out.push(n); }
+  return out;
+}
+export function singerAfter(names, who) { return names.length ? names[(names.indexOf(who) + 1) % names.length] : null; }
+export const readRuns = (v, now = Date.now()) => (Array.isArray(v) ? v : []).filter((r) => r && typeof r.who === 'string' && (r.pts === null || (Number.isInteger(r.pts) && r.pts >= 0 && r.pts <= 10000)) && r.at <= now && r.at > now - TONIGHT);
+export function ranking(runs, names) {
+  return names.map((who) => { const mine = runs.filter((r) => r.who === who), scored = mine.filter((r) => r.pts != null); return { who, songs: mine.length, best: scored.length ? Math.max(...scored.map((r) => r.pts)) : null }; })
+    .filter((x) => x.songs).sort((a, b) => (b.best == null ? -1 : b.best) - (a.best == null ? -1 : a.best));
+}
 export const isCarol = (file) => /(^|\/)carol-[^/]*$/.test(file || '');
 export const LEVELS = { easy: 1.5, normal: 0.75, hard: 0.5 };
 export function foldTo(midi, target) { return midi - 12 * Math.round((midi - target) / 12); }

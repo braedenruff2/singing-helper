@@ -147,6 +147,10 @@ TV and mic.**
   "acdc", "dont stop", "beyonce deja"). Enter sings the marked one, Escape shows them all. **Surprise me** picks one: his own songs first,
   not one sung lately, and only from those found if something is typed. Code: `songMatch` in karaoke.js; tests: `karaoke`, e2e `tv-find`.
 During a song Enter pauses, Escape stops, left/right move the words 50 ms (kept per song, `shiftChart` in karaoke.js).
+- **Singers** (31 Dec 2026): put in names and you take turns. The title says whose turn it is, the song shows the name, and at the end the
+  score goes to that singer, with the order so far (best song of each, last 12 hours) and who is next. **Next singer** skips one; a song
+  stopped with Escape doesn't use up the turn; **Sing again** is the same singer. Kept in the browser on that laptop only. Not in Sing with
+  Spotify. Code: `turnOver` in tv.js, `readSingers` / `ranking` in karaoke.js; tests: `karaoke`, e2e `tv-singers`.
 - **Mic**: turns it on, then steps through the laptop's mics (the choice is shared with the practice page). The top line shows the mic's
   name and the note it hears. A mic pulled out comes back by itself when it's plugged in again; if the chosen one is missing
   the default is used, and it says so.
@@ -321,7 +325,7 @@ From how the project was built:
 
 ## Changes by the autopilot
 
-- **31 Dec 2026, night (karaoke: finding songs; tests `karaoke`, e2e `tv-find`)**: typing on the song list finds a song; Surprise me. F on
+- **31 Dec 2026, night (karaoke: finding songs, taking turns; tests `karaoke`, e2e `tv-find`, `tv-singers`)**: Singers (above); typing on the song list finds a song; Surprise me. F on
   the list is now a letter like any other (full screen there: its button).
 - **31 Dec 2026, evening (karaoke: review and Sing with Spotify; tests `mic`, `songs`, `update`, `karaoke`, e2e `laptop-first`, `laptop-audio`, `tv-spotify`)**: "Sing with
   Spotify" (above). Fixed: the Mic button's first press from the default mic chose the same mic again, and never got past two mics with

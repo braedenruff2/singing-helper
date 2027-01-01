@@ -7,7 +7,7 @@
 // "audio" defaults to the chart's #MP3 next to it), then the built-in songs and carols (karaoke.js builtinSongs: no audio, their
 // melody is played) and three warm-ups from examples/ (no audio; they run on a clock). And whatever Spotify is playing
 // ("Sing with Spotify"): its words from LRCLIB, and bars and a score when the practice page has a chart for it.
-import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, estimateLag, shiftChart, nextOffset, OFFSET_MAX, builtinSongs, isCarol, songFromFile, songMatch } from './karaoke.js';
+import { parseUltraStar, Scorer, LEVELS, foldTo, foldNear, hzToMidi, rating, lyricView, duetLines, estimateLag, shiftChart, nextOffset, OFFSET_MAX, builtinSongs, isCarol, songFromFile, songMatch, cleanName, readSingers, singerAfter, readRuns, ranking, SINGERS_MAX } from './karaoke.js';
 import { decodeText, fetchSyncedLyrics, lineWords, parseLrc } from './lyrics.js';
 import * as sp from './spotify.js';
 import { LocalMic } from './mic.js';
@@ -32,6 +32,7 @@ const S = {
   level: levelOr(store.get('level', 'normal')), lag: lagOr(store.get('lag', 120)),
   clock: null,  // {base, at}: song ms at performance.now() = at (no audio, or between audio updates)
   paused: false, trail: [], raw: [], heard: null, ended: false,
+  names: readSingers(store.get('singers', [])), turn: store.get('turn', null), who: null, // several singers taking turns: whose turn it is, and who sings the song that's on
   hear: HEAR.includes(store.get('hear', 0)) ? store.get('hear', 0) : 0,
 };
 
@@ -173,6 +174,50 @@ function surprise() {
   const sung = sungLately().slice(0, Math.floor(from.length / 2)), fresh = from.filter((s) => !sung.includes(s.txt));
   start(fresh[Math.floor(Math.random() * fresh.length)]);
 }
+// Several singers: names once, then the list says whose turn it is; a song sung to its end gives its score to its singer and the turn
+// goes on (a song stopped with Escape doesn't count).
+const turn = () => (S.names.includes(S.turn) ? S.turn : S.names[0] || null);
+function setTurn(who) { S.turn = who; store.set('turn', who); drawTurn(); }
+function drawTurn() {
+  const who = turn();
+  $('whose').textContent = who ? ': ' + who + '’s turn' : '';
+  $('skip').hidden = S.names.length < 2; $('skip').textContent = 'Next singer (' + singerAfter(S.names, who) + ')';
+  $('singers-open').textContent = S.names.length ? 'Singers: ' + S.names.length : 'Singers';
+}
+$('skip').onclick = () => setTurn(singerAfter(S.names, turn()));
+$('singers-open').onclick = () => { drawSingers(); show('singers'); };
+function drawSingers(note = '') {
+  $('who-list').innerHTML = '';
+  for (const n of S.names) {
+    const b = document.createElement('button'); b.textContent = n + ' ✕'; b.title = 'Take ' + n + ' off the list';
+    b.onclick = () => { // whose turn it was: the one after takes it
+      const now = turn(), then = singerAfter(S.names, n), i = S.names.indexOf(n);
+      S.names = S.names.filter((x) => x !== n); store.set('singers', S.names); if (now === n) setTurn(then); else drawTurn();
+      drawSingers(); ($('who-list').children[Math.min(i, S.names.length - 1)] || $('who')).focus();
+    };
+    $('who-list').appendChild(b);
+  }
+  $('who-note').textContent = note;
+}
+$('who-form').onsubmit = (e) => {
+  e.preventDefault();
+  const n = cleanName($('who').value); $('who').value = '';
+  if (!n) { $('who-done').focus(); return; } // Enter again: back to the songs
+  const had = S.names.length; S.names = readSingers([...S.names, n]); store.set('singers', S.names);
+  drawSingers(S.names.length > had ? '' : had >= SINGERS_MAX ? 'That’s the most: ' + SINGERS_MAX + ' singers' : n + ' is on the list already'); drawTurn(); $('who').focus();
+};
+$('who-done').onclick = () => toLibrary();
+// the song is over: its score to its singer, the turn to the next
+function turnOver(pts) {
+  const el = $('tonight'); el.hidden = true; el.innerHTML = '';
+  if (!S.who || !S.names.includes(S.who)) return;
+  const runs = [...readRuns(store.get('tonight', [])), { who: S.who, pts, at: Date.now() }].slice(-300);
+  store.set('tonight', runs); setTurn(singerAfter(S.names, S.who));
+  const rank = ranking(runs, S.names).filter((r) => r.best != null), bit = (t, tag) => { const x = document.createElement(tag || 'span'); x.textContent = t; el.appendChild(x); };
+  if (rank.length > 1) { bit('So far: '); rank.forEach((r, i) => { bit((i ? ' · ' : '') + (i + 1) + '. '); bit(r.who, 'b'); bit(' ' + r.best.toLocaleString()); }); }
+  if (S.names.length > 1) { if (rank.length > 1) el.appendChild(document.createElement('br')); bit('Next: '); bit(turn(), 'b'); }
+  el.hidden = !el.firstChild;
+}
 const sungLately = () => { const v = store.get('sung', []); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; };
 $('surprise').onclick = surprise;
 function controls() {
@@ -199,14 +244,15 @@ const audio = $('audio');
 let micPerm = null; // whether the browser will ask for the mic
 function show(screen) {
   S.screen = screen;
-  for (const id of ['library', 'sing', 'done']) $(id).hidden = id !== screen;
+  for (const id of ['library', 'sing', 'done', 'singers']) $(id).hidden = id !== screen;
   document.body.classList.toggle('pitch-off', !S.pitchOn);
   if (screen !== 'sing') document.body.classList.remove('no-notes');
   // the song he last sang, found by its file (after songs are added the list holds new objects for the same songs)
   const at = S.song ? S.songs.findIndex((x) => x === S.song || x.txt === S.song.txt) : 0;
-  const first = screen === 'library' ? (document.querySelector('#songs button[data-i="' + Math.max(0, at) + '"]') || $('pitch')) : screen === 'done' ? $('again') : null;
+  const first = screen === 'library' ? (document.querySelector('#songs button[data-i="' + Math.max(0, at) + '"]') || $('pitch')) : screen === 'done' ? $('again') : screen === 'singers' ? $('who') : null;
   if (first) first.focus();
 }
+const nowLine = (song, more) => (S.who ? S.who + ': ' : '') + song.title + (more || (song.artist ? ' · ' + song.artist : ''));
 const noNotes = () => ({ notes: [], lines: [], parts: 1, part: 1, partNames: ['Singer 1'] });
 const lrcLines = (l) => l.filter((x) => x.text).map((x) => ({ t: x.t, end: x.end, text: x.text, words: lineWords(x).map((w) => ({ ...w })) }));
 // A song file without a chart: its timed words, from the .lrc beside it or looked up by its name and length. The song plays
@@ -230,7 +276,8 @@ async function findWords(song) {
   S.msg = ''; S.lines = lines; S.chart.lines = lines;
   shiftChart(S.chart, S.lines, S.offset); S.endT = songEnd();
 }
-function start(song) {
+function start(song, who = turn()) {
+  S.who = who;
   clearFind();
   store.set('sung', [song.txt, ...sungLately().filter((x) => x !== song.txt)].slice(0, 100));
   S.song = song; S.msg = '';
@@ -244,7 +291,7 @@ function start(song) {
   document.body.classList.toggle('no-notes', !!song.words);
   $('offs').hidden = true;
   S.trail = []; S.raw = []; S.voiced = false; S.due = 0; S.dueAt = null; S.paused = false; S.ended = false; S.holding = false; $('paused').hidden = true;
-  $('now').textContent = song.title + (song.artist ? ' · ' + song.artist : '');
+  $('now').textContent = nowLine(song);
   $('score').textContent = '0';
   $('line').dataset.cur = ''; $('line').textContent = ''; $('line2').hidden = true; $('line2').textContent = ''; $('next').textContent = ''; $('dots').textContent = ''; $('progress').firstElementChild.style.width = '0'; // another song's words must not stay
   show('sing');
@@ -334,7 +381,7 @@ function noAudio(song) {
   S.clock = { base: from, at: performance.now() };
   if (S.paused) S.clock = { base: from, at: 0 };
   if (song.words && !S.lines.length) { S.endT = Infinity; S.msg = 'This browser can’t play this file (Escape: back to the songs)'; return; } // nothing to show without it
-  $('now').textContent = song.title + ' · (no sound: the audio file didn’t play)';
+  $('now').textContent = nowLine(song, ' · (no sound: the audio file didn’t play)');
 }
 audio.onerror = () => { if (S.song && S.song.audio && S.screen === 'sing') noAudio(S.song); };
 function togglePause(hold = false) {
@@ -379,12 +426,14 @@ function finish() {
   stopSong();
   const scored = S.pitchOn && !!S.scorer, pts = scored ? S.scorer.points : 0, key = 'best_' + S.song.txt, best = bestOf(key);
   if (scored && (best == null || pts > best)) store.set(key, pts);
-  $('done-title').textContent = S.song.title;
+  $('done-title').textContent = (S.who ? S.who + ': ' : '') + S.song.title;
   $('final').textContent = scored ? pts.toLocaleString() : '♪';
   $('rating').textContent = scored ? rating(pts) : 'Nice singing';
-  $('best').textContent = !S.scorer ? 'This song has no notes to score.' : S.pitchOn ? (best == null || pts > best ? 'Your best for this song' : 'Your best: ' + best.toLocaleString()) : 'Pitch bars were off, so no score.';
+  $('best').textContent = !S.scorer ? 'This song has no notes to score.' : S.pitchOn ? (best == null || pts > best ? (S.who ? 'The best yet for this song' : 'Your best for this song') : (S.who ? 'Best for this song: ' : 'Your best: ') + best.toLocaleString()) : 'Pitch bars were off, so no score.';
+  turnOver(scored ? pts : null);
   lagOffer();
   show('done');
+  if (S.who && S.names.length > 1) $('back').focus(); // the next singer picks a song
 }
 // After a song: if the pitch clearly came later (or earlier) than Mic delay allows for, offer the delay that
 // fits, with the score it would have given. One tap sets it for next time.
@@ -535,7 +584,7 @@ audio.onended = () => {
 };
 // another tab, or the window minimised: the song pauses
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.screen === 'sing' && !S.paused && !S.sp) togglePause(); if (!document.hidden) spotifyPoll(); }); // (Spotify plays on: he may be choosing the next song in it)
-$('again').onclick = () => start(S.song);
+$('again').onclick = () => start(S.song, S.who);
 // (songs added meanwhile: the list reloads, and shows again only if he is still on it, not over a song he just started)
 function toLibrary() { drawLibrary(); show('library'); if (S.reload) { S.reload = false; songsChanged(); } }
 $('back').onclick = toLibrary;
@@ -545,7 +594,7 @@ function back() {
     stopSong(); toLibrary(); if (said) say(said);
     return true;
   }
-  if (S.screen === 'done') { toLibrary(); return true; }
+  if (S.screen === 'done' || S.screen === 'singers') { toLibrary(); return true; }
   return false; // the song list: nothing to go back to
 }
 
@@ -557,6 +606,11 @@ document.addEventListener('keydown', (e) => {
   if (e.repeat && (k === 'Enter' || k === ' ' || /^Media/.test(k))) { e.preventDefault(); return; }
   if (e.isComposing) return; // typing with an input method: its Enter only picks the word
   if (S.screen === 'library' && findKey(e)) return;
+  if (document.activeElement === $('who')) { // typing a name (its form takes Enter)
+    if (k === 'Escape') { e.preventDefault(); toLibrary(); return; }
+    if (k !== 'ArrowDown' && k !== 'ArrowUp') return;
+    e.preventDefault(); ($('who-list').querySelector('button') || $('who-done')).focus(); return;
+  }
   if (S.screen !== 'library' && (k === 'f' || k === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); fullScreen(); return; }
   if (S.screen === 'sing') {
     if (k === 'Enter' || k === ' ' || k === 'MediaPlayPause' || k === 'MediaPlay' || k === 'MediaPause') { e.preventDefault(); togglePause(); }
@@ -763,6 +817,7 @@ document.addEventListener('drop', (e) => { if (!folder || !e.dataTransfer) retur
   mic.hear(S.hear);
   try { const p = micPerm = await navigator.permissions.query({ name: 'microphone' }); if (p.state === 'granted' && (S.pitchOn || S.hear)) mic.open(); } catch (_) { /* Firefox: with the first song */ }
 })();
+drawTurn();
 controls();
 keepAwake();
 // opened from the practice page while Spotify plays: straight to that song

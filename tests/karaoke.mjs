@@ -320,5 +320,12 @@ for (const f of readdirSync(ex).filter((f) => f.endsWith('.txt'))) {
   check('nothing typed, or only marks: every song', S.every((s) => songMatch('  ', s) && songMatch('?!', s)) && foldText(null) === '');
   check('no artist, odd values: no crash', songMatch('a', { title: 'A' }) === 5 && songMatch('undefined', { title: 'x' }) === 0);
 }
+{ // several singers taking turns
+  const { readSingers, singerAfter, readRuns, ranking } = await import('../karaoke.js');
+  check('singers: cleaned, no doubles, 12 at most, damage dropped', readSingers([' Ann  Lee ', 'ann lee', '', null, 5, 'Bo', 'x'.repeat(40)]).join() === 'Ann Lee,Bo,' + 'x'.repeat(20) && readSingers('Ann').length === 0 && readSingers(Array.from({ length: 30 }, (_, i) => 'n' + i)).length === 12);
+  check('turns: round and round; someone who left: the first', singerAfter(['a', 'b'], 'a') === 'b' && singerAfter(['a', 'b'], 'b') === 'a' && singerAfter(['a', 'b'], 'z') === 'a' && singerAfter([], 'a') === null);
+  const now = 1e12, runs = readRuns([{ who: 'a', pts: 500, at: now - 1 }, { who: 'b', pts: 900, at: now - 5 }, { who: 'a', pts: 700, at: now - 9 }, { who: 'c', pts: null, at: now - 9 }, { who: 'b', pts: 9999, at: now - 13 * 3600e3 }, { who: 'a', pts: 99999, at: now - 1 }, { who: 'a', pts: 9000, at: now + 1e6 }, null, 'x'], now);
+  check('tonight: the last 12 hours, best first, songs without a score last', runs.length === 4 && ranking(runs, ['a', 'b', 'c', 'd']).map((r) => r.who + r.best + '/' + r.songs).join() === 'b900/1,a700/2,cnull/1', JSON.stringify(ranking(runs, ['a', 'b', 'c', 'd'])));
+}
 console.log(fails ? `${fails} karaoke unit test(s) FAILED` : 'karaoke unit tests passed');
 process.exitCode = fails ? 1 : 0;
