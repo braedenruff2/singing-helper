@@ -1879,6 +1879,7 @@ function showStage() {
 }
 const toggleStage = (on) => {
   const st = document.body.classList.toggle('stage', on);
+  document.body.classList.toggle('no-autopilot-bar', st); // Stage view is for singing: nothing but the notes and words
   if (st) scrollTo({ top: 0, behavior: 'instant' });
   $('stage').textContent = st ? 'Show settings' : 'Stage view';
   $('stage').title = st ? 'Show settings (S or Esc)' : 'Hide settings (S)';
