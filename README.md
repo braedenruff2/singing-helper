@@ -186,6 +186,9 @@ delay + 0.3 s after its end before the score, so the last note counts.
 (more than 10 s longer or shorter than the known recording: none, they'd be at the wrong time). No bars or score. A chart's own folder
 doesn't list its extra audio (vocals-only, instrumental). Test: e2e `laptop-audio`.
 
+**Karaoke videos** (`.mp4`, `.m4v`, or `.webm` with a picture) fill the screen; the words are in the picture, so none are looked up, and there's
+no score. With an `.lrc` of the same name beside it, those words show over the picture. A chart's own background video isn't shown or listed. Test: e2e `laptop-video`.
+
 **Sing with Spotify** (button on the song list; or open the karaoke screen from the practice page while Spotify plays): the screen
 follows whatever Spotify plays, on this laptop or another of his devices, from song to song: its timed words (LRCLIB) big, with the
 wipe. When the practice page has a chart for that song (loaded, or made with "Make notes from this song"), also the bars and a score;
@@ -326,7 +329,9 @@ From how the project was built:
 ## Changes by the autopilot
 
 - **31 Dec 2026, night (karaoke: finding songs, taking turns; tests `karaoke`, e2e `tv-find`, `tv-singers`)**: Singers (above); typing on the song list finds a song; Surprise me. F on
-  the list is now a letter like any other (full screen there: its button).
+  the list is now a letter like any other (full screen there: its button). Karaoke videos (test e2e `laptop-video`). Fixed: a readme or plain
+  lyrics `.txt` beside a song took that song off the list (now only a `.txt` with a chart's tags counts; test `songs`); with no words, the
+  progress bar was full from the start and left/right claimed to move them.
 - **31 Dec 2026, evening (karaoke: review and Sing with Spotify; tests `mic`, `songs`, `update`, `karaoke`, e2e `laptop-first`, `laptop-audio`, `tv-spotify`)**: "Sing with
   Spotify" (above). Fixed: the Mic button's first press from the default mic chose the same mic again, and never got past two mics with
   the same name; dropped folders were refused, and songs whose chart is always called `notes.txt` would have replaced each other;

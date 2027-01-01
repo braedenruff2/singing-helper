@@ -246,7 +246,7 @@ function show(screen) {
   S.screen = screen;
   for (const id of ['library', 'sing', 'done', 'singers']) $(id).hidden = id !== screen;
   document.body.classList.toggle('pitch-off', !S.pitchOn);
-  if (screen !== 'sing') document.body.classList.remove('no-notes');
+  if (screen !== 'sing') document.body.classList.remove('no-notes', 'video', 'lrc');
   // the song he last sang, found by its file (after songs are added the list holds new objects for the same songs)
   const at = S.song ? S.songs.findIndex((x) => x === S.song || x.txt === S.song.txt) : 0;
   const first = screen === 'library' ? (document.querySelector('#songs button[data-i="' + Math.max(0, at) + '"]') || $('pitch')) : screen === 'done' ? $('again') : screen === 'singers' ? $('who') : null;
@@ -257,14 +257,16 @@ const noNotes = () => ({ notes: [], lines: [], parts: 1, part: 1, partNames: ['S
 const lrcLines = (l) => l.filter((x) => x.text).map((x) => ({ t: x.t, end: x.end, text: x.text, words: lineWords(x).map((w) => ({ ...w })) }));
 // A song file without a chart: its timed words, from the .lrc beside it or looked up by its name and length. The song plays
 // meanwhile (and without words if there are none).
+const hasPicture = (song) => /\.(mp4|m4v|webm)$/i.test(song.audio) && audio.videoWidth > 0; // (not a cover inside an .mp3)
 async function findWords(song) {
   const still = () => S.song === song && S.screen === 'sing' && !S.ended && !S.lines.length;
   S.msg = 'Looking up the words…';
   try {
+    if (!(audio.duration > 0)) await new Promise((r) => { for (const e of ['loadedmetadata', 'error']) audio.addEventListener(e, r, { once: true }); });
+    if (!still()) return;
+    if (hasPicture(song)) { document.body.classList.add('video'); document.body.classList.toggle('lrc', !!song.lrc); if (!song.lrc) { S.msg = ''; return; } } // its words are in the picture
     if (!song.found && song.lrc) song.found = parseLrc(await getText(song.lrc));
     if (!song.found || !song.found.some((l) => l.text)) {
-      if (!(audio.duration > 0)) await new Promise((r) => { for (const e of ['loadedmetadata', 'error']) audio.addEventListener(e, r, { once: true }); });
-      if (!still()) return;
       const durationMs = audio.duration * 1000, ask = (name, firstArtist) => fetchSyncedLyrics({ name, firstArtist, durationMs });
       if (!Number.isFinite(durationMs)) throw new Error('no length');
       song.found = await ask(song.title, song.artist) || (song.artist && await ask(song.artist, song.title)) || []; // "Title - Artist" too
@@ -288,7 +290,7 @@ function start(song, who = turn()) {
   shiftChart(S.chart, S.lines, S.offset);
   S.endT = songEnd();
   S.scorer = song.words ? null : new Scorer(S.chart, { tolerance: LEVELS[S.level] || LEVELS.normal });
-  document.body.classList.toggle('no-notes', !!song.words);
+  document.body.classList.toggle('no-notes', !!song.words); document.body.classList.remove('video', 'lrc');
   $('offs').hidden = true;
   S.trail = []; S.raw = []; S.voiced = false; S.due = 0; S.dueAt = null; S.paused = false; S.ended = false; S.holding = false; $('paused').hidden = true;
   $('now').textContent = nowLine(song);
@@ -380,7 +382,7 @@ function noAudio(song) {
   const from = Math.max(0, (audio.currentTime || 0) * 1000) || 0;
   S.clock = { base: from, at: performance.now() };
   if (S.paused) S.clock = { base: from, at: 0 };
-  if (song.words && !S.lines.length) { S.endT = Infinity; S.msg = 'This browser can’t play this file (Escape: back to the songs)'; return; } // nothing to show without it
+  if (song.words && !S.lines.length) { document.body.classList.remove('video'); S.endT = Infinity; S.msg = 'This browser can’t play this file (Escape: back to the songs)'; return; } // nothing to show without it
   $('now').textContent = nowLine(song, ' · (no sound: the audio file didn’t play)');
 }
 audio.onerror = () => { if (S.song && S.song.audio && S.screen === 'sing') noAudio(S.song); };
@@ -400,7 +402,7 @@ function togglePause(hold = false) {
 // Left / right while singing: the words (and pitch bars) come earlier / later, 50 ms a press, kept for this song.
 let offsTimer = null;
 function moveWords(dir) {
-  if (S.screen !== 'sing' || !S.chart) return;
+  if (S.screen !== 'sing' || !S.chart || (S.song.words && !S.lines.length)) return; // no words: nothing to move
   const to = nextOffset(S.offset, dir), d = to - (S.offset || 0);
   if (!d) return;
   shiftChart(S.chart, S.lines, d);
@@ -696,7 +698,7 @@ function frame() {
     Array.from(el.children).forEach((s, i) => { const f = words[i] ? words[i].frac : 0; s.style.setProperty('--p', (f * 100).toFixed(1) + '%'); });
   });
   $('dots').textContent = v.countdown > 0 ? '•'.repeat(Math.ceil(v.countdown * 3)) : '';
-  const total = (S.sp && S.sp.track && S.sp.track.durationMs) || S.endT || 1;
+  const total = (S.sp && S.sp.track && S.sp.track.durationMs) || (S.song.words && audio.duration * 1000) || S.endT || 1;
   $('progress').firstElementChild.style.width = Math.max(0, Math.min(100, (t / total) * 100)).toFixed(1) + '%';
   // how long there have been notes to sing (ms), for "nothing heard"
   if (S.pitchOn && S.scorer && !S.voiced && !S.paused) { if (S.dueAt != null && t > S.dueAt && t - S.dueAt < 500 && S.scorer.noteAt(t) >= 0) S.due += t - S.dueAt; S.dueAt = t; }
@@ -770,25 +772,27 @@ document.addEventListener('visibilitychange', keepAwake);
 // ---------------------------------------------------------------- his songs (tools/server.py keeps them in a folder)
 const say = (t) => { $('add').textContent = t; };
 let folder = '';
-const home = () => { say(folder ? 'Your songs: audio files, best with their UltraStar .txt, in ' + folder + '. Add songs copies them there, or drop files or whole song folders on this page.' : ''); };
+const home = () => { say(folder ? 'Your songs: audio files, best with their UltraStar .txt, or karaoke videos, in ' + folder + '. Add songs copies them there, or drop files or whole song folders on this page.' : ''); };
 // what was dropped, folders and all: [{file, folder}] (downloaded songs are a folder each, often all with a "notes.txt" in
-// it, so each keeps its folder; the covers and videos in them stay behind)
+// it, so each keeps its folder; the covers and a chart's video stay behind)
 async function dropped(dt) {
   const roots = Array.from(dt.items || []).map((x) => x.webkitGetAsEntry && x.webkitGetAsEntry()).filter(Boolean); // now: gone after the first await
   if (!roots.some((e) => e.isDirectory)) return Array.from(dt.files, (file) => ({ file, folder: '' }));
   const out = [];
   const walk = async (e, folder, deep) => {
-    if (e.isFile) { const file = await new Promise((ok, no) => e.file(ok, no)); if (!folder || /\.(txt|lrc|mp3|m4a|ogg|opus|wav|flac|webm)$/i.test(file.name)) out.push({ file, folder }); return; }
+    if (e.isFile) { const file = await new Promise((ok, no) => e.file(ok, no)); if (!folder || /\.(txt|lrc|mp3|m4a|ogg|opus|wav|flac|webm|mp4|m4v)$/i.test(file.name)) out.push({ file, folder }); return; }
     if (deep > 5) return;
     const rd = e.createReader(), sub = folder + (folder ? '/' : '') + e.name;
     for (;;) { const some = await new Promise((ok, no) => rd.readEntries(ok, no)); if (!some.length) break; for (const x of some) await walk(x, sub, deep + 1); } // it hands them out 100 at a time
   };
   for (const e of roots) await walk(e, '', 1).catch(() => { /* a folder that can't be read: the others still go */ });
-  return out;
+  const charted = new Set(); // a chart's own video is only its background (beside a readme it is the song)
+  for (const x of out) if (/\.txt$/i.test(x.file.name) && /^\s*#\s*\w+\s*:/m.test((await x.file.slice(0, 8192).text().catch(() => '')).replace(/\0/g, ''))) charted.add(x.folder);
+  return out.filter((x) => !x.folder || !/\.(mp4|m4v)$/i.test(x.file.name) || !charted.has(x.folder));
 }
 async function addSongs(all) {
   if (!folder) return;
-  if (!all.length) { say('No songs in there: a song is an audio file, best with its UltraStar .txt file.'); return; }
+  if (!all.length) { say('No songs in there: a song is an audio file, best with its UltraStar .txt file, or a karaoke video.'); return; }
   let done = 0; const bad = [];
   for (const { file: f, folder: sub } of all) {
     say('Adding ' + f.name + ' (' + (done + bad.length + 1) + ' of ' + all.length + ')…');

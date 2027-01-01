@@ -103,6 +103,25 @@ try:
     free = {urllib.parse.unquote(x["audio"]): urllib.parse.unquote(x.get("lrc", "-")) for x in index() if "txt" not in x}
     check("audio without a chart is listed, with its .lrc", free == {"songs/plain.ogg": "-", "songs/Karaoke/Queen - One.mp3": "songs/Karaoke/queen - one.LRC", "songs/Karaoke/Two.m4a": "-"}, free)
     check("... the .lrc is served", ask("GET", "/songs/Karaoke/queen%20-%20one.LRC")[1].startswith(b"[00:01"))
+    # a .txt that is no chart (a readme, the words as plain text) must not take its folder's only song off the list
+    write("Bought/info.txt", b"Thank you for your purchase\nSong: One\n")
+    write("Bought/Queen - Two.mp3", b"x")
+    write("plain.txt", b"just\nthe words\n")
+    write("Utf16/n.txt", "\ufeff#TITLE:Wide\n#MP3:w.mp3\n".encode("utf-16-le"))
+    write("Utf16/w.mp3", b"x")
+    write("Bom/n.txt", "\ufeff#TITLE:Bom\n".encode())
+    write("Late/n.txt", b"\n\n  #TITLE:Late\n")
+    e = [urllib.parse.unquote(x.get("txt") or x["audio"]) for x in index()]
+    check("a readme beside a song doesn't hide it, and isn't a song", "songs/Bought/Queen - Two.mp3" in e and "songs/plain.ogg" in e and "songs/Bought/info.txt" not in e and "songs/plain.txt" not in e, e)
+    check("... every way a chart is saved still counts", {"songs/Utf16/n.txt", "songs/Bom/n.txt", "songs/Late/n.txt"} <= set(e))
+    # karaoke videos
+    write("Karaoke/Abba - Three (Karaoke).MP4", audio)
+    write("Two/clip.mp4", b"x")
+    e = [urllib.parse.unquote(x["audio"]) for x in index() if "txt" not in x]
+    check("a karaoke video is listed; the video beside a chart isn't", "songs/Karaoke/Abba - Three (Karaoke).MP4" in e and not any("clip" in x for x in e), e)
+    s, b, h = ask("GET", "/songs/Karaoke/Abba%20-%20Three%20%28Karaoke%29.MP4", headers={**ME, "Range": "bytes=10-19"})
+    check("... and plays in parts", s == 206 and b == audio[10:20] and h["Content-Type"] == "video/mp4", h)
+    check("... and can be added", put("clip.mp4", b"x")[0] == 200)
     # only charts and audio, only inside the folder, only from this page
     secret = os.path.join(tmp, "secret.txt")
     open(secret, "w").write("private")

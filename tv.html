@@ -40,6 +40,14 @@
   #lyrics { text-align: center; min-height: 6.5em; }
   .pitch-off #bars, .no-notes #bars, .no-notes #score { display: none; }
   .pitch-off #lyrics, .no-notes #lyrics { flex: 1; display: flex; flex-direction: column; justify-content: center; font-size: 1.35em; }
+  /* a karaoke video: its picture fills the screen, the song's name goes after a moment (the words are in the picture) */
+  #audio { display: none; }
+  .video #audio { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .video #sing-top, .video #lyrics, .video #progress { position: relative; }
+  .video #now { flex: 0 1 auto; color: var(--ink); background: rgba(5, 8, 20, .7); border-radius: .4em; padding: .1em .6em; animation: away 1s 5s forwards; }
+  @keyframes away { to { opacity: 0; } }
+  .video #lyrics { flex: none; margin-top: auto; font-size: 1em; min-height: 0; background: rgba(5, 8, 20, .7); border-radius: .4em; padding: .3em .8em; }
+  .video:not(.lrc) #lyrics { visibility: hidden; }
   #line { font-size: 2.1em; font-weight: 700; margin: 0; min-height: 1.3em; }
   #line span { background: linear-gradient(90deg, var(--gold) var(--p, 0%), var(--ink) var(--p, 0%)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   #line[data-part="2"] span, #line2[data-part="2"] span { background: linear-gradient(90deg, var(--good) var(--p, 0%), var(--ink) var(--p, 0%)); -webkit-background-clip: text; background-clip: text; }
@@ -83,7 +91,7 @@
     <button id="open-songs" hidden>Songs folder</button>
     <button id="look" hidden>Look again</button>
     <button id="practice" onclick="location.href='./'">Practice page</button>
-    <input id="files" type="file" multiple hidden accept=".txt,.lrc,audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac,.webm">
+    <input id="files" type="file" multiple hidden accept=".txt,.lrc,audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac,.webm,video/mp4,.mp4,.m4v">
   </div>
   <div id="controls">
     <button id="mic">Mic: Off</button>
@@ -100,11 +108,11 @@
   <p class="meta" id="help">Arrows to choose or type to find, Enter to sing. During a song: Enter pauses, Escape stops, left/right if the words are early or late, F full screen.</p>
 </section>
 <section id="sing" hidden aria-label="Singing">
+  <video id="audio" preload="auto" playsinline></video>
   <div id="sing-top"><span id="now"></span><span id="mic-note" role="status" hidden></span><span id="score" aria-label="Score">0</span></div>
   <canvas id="bars" aria-hidden="true"></canvas>
   <div id="lyrics" aria-live="off"><div id="dots"></div><p id="line"></p><p id="line2" hidden></p><p id="next"></p></div>
   <div id="progress"><i></i></div>
-  <audio id="audio" preload="auto"></audio>
   <div id="paused" hidden><p><span id="paused-why">Paused: Enter to carry on, Escape to stop</span><br><small>Words early or late? ◀ ▶ moves them (kept for this song)</small></p></div>
   <div id="offs" hidden role="status"></div>
 </section>
