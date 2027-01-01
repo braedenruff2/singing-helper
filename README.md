@@ -346,6 +346,10 @@ From how the project was built:
   on real produced songs for the first time: 73.3% of the lead's sung time on the right note in mono. `SongMelody` (melody.js)
   turns down what lies beside the singer's place in the stereo sound, which it learns from the last 15 s (the middle at
   first): 78.5%, octave errors 3.3 -> 2.5%; one song 0.8 points worse, one (mono) unchanged, the others 3 to 11 better.
+- **1 Jan 2027 (chart maker, instrumentals; tests `make_chart`, `server`)**: an instrumental, or a karaoke version without its singer,
+  now says "no singing found" when the separated voice is 25 dB or more under the song (only what the band leaves there), before the
+  slow pitch tracking; it used to become 40-60 notes nobody sings. Measured on 16 instrumentals and 8 songs from ccMixter: ten of
+  the instrumentals are caught; a cello, a guitar lead or voice samples still pass for a singer. None of the songs is near the limit.
 - **1 Jan 2027 (chart maker, rap; tests `make_chart`, real-rap.py)**: a lyric line that's spoken or rapped gets rap notes
   (`R`): its syllables spread over the time the voice is heard, scored for being on time at any pitch. Before, such a line
   kept a few scraps of pitch with the words crammed on them (on one mixed rap song, a note for 37% of the time the voice is heard). A line counts

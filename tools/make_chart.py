@@ -108,6 +108,25 @@ def load_mono_16k(path):
     return load_16k(path).mean(axis=0)
 
 
+NO_SINGING = "no singing found in this audio (an instrumental, or a karaoke version without the singer?)"
+
+
+def loudness(sound):
+    """How loud the loud moments are, in dB (64 ms windows; 98%: a song with one short sung part still has them)."""
+    x = sound.mean(axis=0)
+    n = len(x) // 1024
+    return 20 * np.log10(np.percentile(np.sqrt((x[:n * 1024].reshape(n, 1024) ** 2).mean(axis=1)), 98) + 1e-9) if n else -180.0
+
+
+# 1 Jan 2027, 60 s each from ccMixter: eight songs' voices were 0-7 dB under the song, what ten of sixteen instrumentals left there
+# 28-63 dB (the other six have a cello, a guitar lead or voice samples that Demucs takes for a singer: 7-15 dB, not told apart).
+def check_singing(vocals, song, under_db=25):
+    """Stops (ChartError) when the separated voice is only what the band left there, before the slow pitch tracking: those
+    leftovers hold a pitch here and there, and used to become a chart of notes nobody sings."""
+    if loudness(vocals) < loudness(song) - under_db:
+        raise ChartError(NO_SINGING)
+
+
 # ---------------------------------------------------------------- pitch
 def track_pitch(audio16k, model, device):
     import torch
@@ -603,6 +622,8 @@ def main():
     vocals = a.audio if a.no_separate else separate_vocals(a.audio, a.demucs_model, a.device)
     try:
         sound = load_16k(vocals)
+        if vocals != a.audio:
+            check_singing(sound, load_16k(a.audio))
     finally:
         if vocals != a.audio:  # <tmp>/<model>/<name>/vocals.wav: Demucs' temp folder (~80 MB a song)
             shutil.rmtree(os.path.dirname(os.path.dirname(os.path.dirname(vocals))), ignore_errors=True)
@@ -611,7 +632,7 @@ def main():
     notes, texts, starts, rap = chart(track_pitch(sound.mean(axis=0), a.crepe_model, a.device), sound, parse_lrc(lrc or ""))
     print(f"{len(notes)} notes found" + (f", {len(rap)} of them rap" if rap else ""), file=sys.stderr)
     if not notes:  # an instrumental (or silence): a chart with no notes would only be "not a valid UltraStar file"
-        sys.exit("no singing found in this audio (an instrumental?): no chart written")
+        raise ChartError(NO_SINGING)
 
     out = a.out or os.path.splitext(a.audio)[0] + ".txt"
     write_ultrastar(out, notes, texts, starts, a.artist, a.title, rap)

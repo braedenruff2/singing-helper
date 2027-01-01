@@ -155,10 +155,6 @@ def safe_folder(rel):
     return out[:5]
 
 
-class NoSinging(Exception):
-    """The audio has no sung notes (an instrumental, or silence): there's no chart to make."""
-
-
 def build_chart(audio_path, artist, title, opts, name=None):
     vocals = audio_path if opts.no_separate else mc.separate_vocals(audio_path, opts.demucs_model, opts.device)
     try:
@@ -170,10 +166,12 @@ def build_chart(audio_path, artist, title, opts, name=None):
 
 def _build(audio_path, vocals, artist, title, opts, name=None):
     sound = mc.load_16k(vocals)
+    if vocals != audio_path:
+        mc.check_singing(sound, mc.load_16k(audio_path))
     lrc = mc.fetch_lrc(artist, title, sound.shape[1] / 16000) if title else None
     notes, texts, starts, rap = mc.chart(mc.track_pitch(sound.mean(axis=0), opts.crepe_model, opts.device), sound, mc.parse_lrc(lrc or ""))
     if not notes:  # a chart with no notes is "Not a valid UltraStar file" on the page: say why instead
-        raise NoSinging("no singing found in this audio (an instrumental?): there are no notes to make a chart from")
+        raise mc.ChartError(mc.NO_SINGING)
     out = audio_path + ".txt"
     name = os.path.splitext(name or os.path.basename(audio_path))[0]
     mc.write_ultrastar(out, notes, texts, starts, artist, title or name, rap)
@@ -363,7 +361,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with LOCK:
                     text, count, has_lyrics = build_chart(path, q.get("artist", [""])[0], q.get("title", [""])[0], self.opts, name)
                 code, obj = 200, {"chart": text, "notes": count, "lyrics": has_lyrics}
-        except (NoSinging, mc.ChartError) as e:
+        except mc.ChartError as e:
             code, obj = 422, {"error": str(e)}
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()

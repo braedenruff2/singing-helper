@@ -144,8 +144,18 @@ c = http.client.HTTPConnection("127.0.0.1", port)
 c.request("POST", "/api/chart?name=inst.wav", body=b"RIFF" + b"\0" * 2000)
 r = c.getresponse(); j = json.loads(r.read())
 check("instrumental: 422 'no singing found', no empty chart", r.status == 422 and "no singing" in j.get("error", "") and "chart" not in j, (r.status, j))
-mc.track_pitch = real_tp
 real_load = mc.load_16k
+server.Handler.opts.no_separate = False
+mc.load_16k = lambda p: np.full((2, 48000), .001 if p.endswith("vocals.wav") else .3, dtype=np.float32)
+def not_reached(*a): raise AssertionError("pitch tracking ran")
+mc.track_pitch = not_reached
+c = http.client.HTTPConnection("127.0.0.1", port)
+c.request("POST", "/api/chart?name=band.wav", body=b"RIFF" + b"\0" * 2000)
+r = c.getresponse(); j = json.loads(r.read())
+check("only the band's leftovers in the voice: the same answer, without the slow pitch tracking", r.status == 422 and "no singing" in j.get("error", ""), (r.status, j))
+server.Handler.opts.no_separate = True
+mc.track_pitch = real_tp
+mc.load_16k = real_load
 def cannot(p): raise mc.ChartError(mc.unreadable(p))
 mc.load_16k = cannot
 c = http.client.HTTPConnection("127.0.0.1", port)

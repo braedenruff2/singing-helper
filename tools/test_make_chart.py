@@ -134,6 +134,23 @@ texts, starts = mc.attach_lyrics([(700, 200, 60), (1000, 300, 60), (4000, 300, 6
 check("a pickup before the line belongs to it; music marks aren't sung", texts == ["a ", "rose ", "~"] and starts == [0], (texts, starts))
 check("CJK: one character per note", mc.syllables("我爱你") == ["我", "爱", "你"] and mc.syllables("きゃっと") == ["きゃっ", "と"])
 
+# ---- instrumentals: what the band leaves in the separated voice isn't singing
+def refused(voice, song):
+    try:
+        mc.check_singing(voice, song)
+    except mc.ChartError as e:
+        return str(e)
+
+
+tone = np.sin(np.arange(16000 * 20) * 2 * np.pi * 220 / 16000)
+band = np.stack([tone, tone]).astype(np.float32) * 0.3
+check("leftovers of the band, 35 dB under it: no singing", "no singing" in (refused(band * 10 ** (-35 / 20), band) or ""))
+check("a voice well under a loud band is singing", refused(band * 10 ** (-15 / 20), band) is None)
+check("... in a quiet recording too", refused(band * 10 ** (-60 / 20), band * 10 ** (-50 / 20)) is None)
+once = np.zeros_like(band); once[:, 16000:24000] = band[:, 16000:24000] * .5
+check("one half-second of singing in 20 s is singing", refused(once, band) is None)
+check("silence, and a file with hardly any sound in it: no crash", refused(band * 0, band) is not None and refused(band[:, :10], band[:, :10]) is None)
+
 # ---- rap and spoken lines (S43)
 def spoken(secs, syl=15, sure=0.6, seed=3):
     """A spoken stretch: every syllable (syl frames) glides several semitones, with a dip in loudness between two."""
