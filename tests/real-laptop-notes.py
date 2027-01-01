@@ -75,6 +75,7 @@ def main():
         print(f"setup and one song: {(time.monotonic() - t0) / 60:.1f} min; the parts take {size(parts) / 1e9:.2f} GB", flush=True)
         py = os.path.join(parts, "venv", "Scripts" if os.name == "nt" else "bin", "python")
         if done.get("setup", {}).get("ok"):
+            bad += subprocess.run([py, os.path.join(ROOT, "tests", "real-quick.py")]).returncode != 0
             exe = subprocess.run([py, "-c", "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"], capture_output=True, text=True).stdout.strip()
             m4a = os.path.join(songs, "iTunes - Song.m4a")
             subprocess.run([exe, "-v", "error", "-i", os.path.join(songs, "snowflake - My Reflection.mp3"), "-t", "30", "-vn", "-c:a", "aac", m4a], check=True)

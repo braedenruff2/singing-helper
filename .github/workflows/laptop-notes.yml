@@ -4,7 +4,7 @@ name: laptop-notes
 on:
   push:
     branches: [main, laptop]
-    paths: [tools/make_chart.py, tools/song_notes.py, tools/requirements.txt, tests/real-laptop-notes.py, .github/workflows/laptop-notes.yml]
+    paths: [tools/make_chart.py, tools/song_notes.py, tools/requirements.txt, tests/real-laptop-notes.py, tests/real-quick.py, .github/workflows/laptop-notes.yml]
   workflow_dispatch:
 permissions:
   contents: read

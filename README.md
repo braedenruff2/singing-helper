@@ -189,12 +189,14 @@ doesn't list its extra audio (vocals-only, instrumental). Test: e2e `laptop-audi
 **Make pitch bars** (1 Jan 2027; button above the list, shown when a song has none; also offered after singing one): the laptop
 works out the notes of his own songs itself and writes a chart beside each (`Artist - Title.txt`, never over an existing file), so they
 get bars and a score. One song at a time in the background at low priority, the last sung ones first, while the karaoke goes on; a line says
-how far it is, **Stop** ends it. A few minutes a song (a 1-minute piece took about 3 on a 2-core computer without a graphics card).
+how far it is, **Stop** ends it. A few minutes a song (about as long as the song itself on a 2-core computer without a graphics card).
 It works on recordings with the singer in them: a karaoke version has no voice to follow, and says "no singing found" (not tried again).
 The first time it asks to download its parts (Demucs, CREPE, torch and an ffmpeg, so M4A works too): about 400 MB, 1.5 GB on the disk, into
 `%LOCALAPPDATA%\SingingHelper\notes` and nowhere else; deleting that folder undoes it. A chart made while offline has no words; they're
 looked up when it's sung. Code: `tools/song_notes.py` (queue and setup), `/api/songs/notes` in `tools/server.py`, "pitch bars for his own songs" in `tv.js`.
-Tests: `song_notes`, e2e `laptop-notes` (chart maker faked), and for real `tests/real-laptop-notes.py` (workflow "laptop-notes", Windows).
+Lyric lines no note was found for still show, on freestyle notes (`F`, not scored).
+Tests: `song_notes`, e2e `laptop-notes` (chart maker faked), and for real `tests/real-laptop-notes.py` (workflow "laptop-notes", on Windows with
+Python 3.13 and 3.14; not with Python from the Microsoft Store).
 
 **Karaoke videos** (`.mp4`, `.m4v`, or `.webm` with a picture) fill the screen; the words are in the picture, so none are looked up, and there's
 no score. With an `.lrc` of the same name beside it, those words show over the picture. A chart's own background video (its `#VIDEO:`, or the chart's name) isn't shown or listed; a chart whose `#MP3:` is a video plays its sound. Test: e2e `laptop-video`.
@@ -357,6 +359,9 @@ From how the project was built:
   on real produced songs for the first time: 73.3% of the lead's sung time on the right note in mono. `SongMelody` (melody.js)
   turns down what lies beside the singer's place in the stereo sound, which it learns from the last 15 s (the middle at
   first): 78.5%, octave errors 3.3 -> 2.5%; one song 0.8 points worse, one (mono) unchanged, the others 3 to 11 better.
+- **1 Jan 2027 (chart maker, speed; tests/real-quick.py)**: CREPE's pitch tracking is about 7 times faster on a processor (37 -> 254 frames
+  a second on 2 cores) with the same numbers out (within 0.000001): its long filters are worked out as a matrix product and
+  through the Fourier transform (`quicken` in make_chart.py). A minute of song: 28 s instead of 2 min 45 s.
 - **1 Jan 2027 (chart maker, instrumentals; tests `make_chart`, `server`)**: an instrumental, or a karaoke version without its singer,
   now says "no singing found" when the separated voice is 25 dB or more under the song (only what the band leaves there), before the
   slow pitch tracking; it used to become 40-60 notes nobody sings. Measured on 16 instrumentals and 8 songs from ccMixter: ten of

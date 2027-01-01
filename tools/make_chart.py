@@ -146,6 +146,40 @@ def check_singing(vocals, song, under_db=25):
 
 
 # ---------------------------------------------------------------- pitch
+# 1 Jan 2027: CREPE on a processor spent nearly all its time in convolutions with very long filters (512 and 64 samples). The same
+# sums done as a matrix product (the first layer) and through the Fourier transform (the others) are about 7 times faster: 38 ->
+# 280 frames a second on 2 cores, 100 of them being a second of song. The result is the same (within 0.000001; tests/real-quick.py).
+def quicken(net):
+    """Swaps the convolutions of torchcrepe's network for faster ones that give the same numbers."""
+    import torch
+
+    class Direct(torch.nn.Module):
+        def __init__(self, conv):
+            super().__init__()
+            self.w, self.b, self.step = conv.weight.detach()[:, 0, :, 0].contiguous(), conv.bias.detach(), conv.stride[0]
+
+        def forward(self, x):  # (batch, 1, time, 1) -> (batch, filters, time, 1)
+            windows = x[:, 0, :, 0].unfold(1, self.w.shape[1], self.step)
+            return torch.nn.functional.linear(windows, self.w, self.b).transpose(1, 2)[..., None]
+
+    class Fourier(torch.nn.Module):
+        def __init__(self, conv):
+            super().__init__()
+            self.raw, self.b, self.n = conv.weight.detach()[..., 0], conv.bias.detach()[None, :, None], 0
+
+        def forward(self, x):  # (batch, channels, time, 1) -> (batch, filters, time - filter length + 1, 1)
+            x = x[..., 0]
+            size = next(n for n in (64, 72, 81, 96, 128, 144, 162, 192, 256, 384, 512, 768, 1024, 1536, 2048) if n >= x.shape[2])  # quick ones
+            if size != self.n:
+                self.n, self.w = size, torch.fft.rfft(self.raw, size).conj().permute(2, 1, 0).contiguous()
+            y = torch.bmm(torch.fft.rfft(x, size).permute(2, 0, 1), self.w).permute(1, 2, 0)
+            return (torch.fft.irfft(y, size)[..., :x.shape[2] - self.raw.shape[2] + 1] + self.b)[..., None]
+
+    net.conv1 = Direct(net.conv1)
+    for k in range(2, 7):
+        setattr(net, f"conv{k}", Fourier(getattr(net, f"conv{k}")))
+
+
 def track_pitch(audio16k, model, device):
     import torch
     import torchcrepe
@@ -153,6 +187,12 @@ def track_pitch(audio16k, model, device):
     hop = 160  # 10 ms
     a = torch.from_numpy(audio16k)[None]
     print("Tracking pitch...", file=sys.stderr)
+    if (device or "cpu") == "cpu" and getattr(torchcrepe.infer, "capacity", None) != model:
+        torchcrepe.load.model("cpu", model)
+        try:
+            quicken(torchcrepe.infer.model)
+        except (AttributeError, RuntimeError, IndexError):  # another version of torchcrepe, built differently: as it comes
+            torchcrepe.load.model("cpu", model)
     f0, per = torchcrepe.predict(a, 16000, hop, 65.0, 1100.0, model, batch_size=1024,
                                  device=device or "cpu", return_periodicity=True,
                                  decoder=torchcrepe.decode.viterbi)
