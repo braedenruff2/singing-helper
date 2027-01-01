@@ -21,6 +21,8 @@ jobs:
           python tools/test_update.py
           if ($LASTEXITCODE) { exit 1 }
           python tools/test_songs.py
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/test_song_notes.py
       - name: "Start Karaoke on TV.bat, alone in a folder, no git, as on a new laptop"
         shell: pwsh
         env:
@@ -60,5 +62,7 @@ jobs:
           node tests/e2e/laptop.cjs
           if ($LASTEXITCODE) { exit 1 }
           node tests/e2e/hear-mic.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          node tests/e2e/laptop-notes.cjs
           if ($LASTEXITCODE) { exit 1 }
           node tests/e2e/tv.cjs

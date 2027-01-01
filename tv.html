@@ -29,7 +29,7 @@
   #find::placeholder, #who::placeholder { color: var(--dim); opacity: 1; }
   #find:focus { outline: none; border-color: var(--focus); }
   #songs li.pick button:not(:focus) { border-color: var(--accent); }
-  #add, #help { margin: .45em 0 0; }
+  #add, #help, #making { margin: .45em 0 0; }
   #lib-more { display: flex; gap: .6em; flex-wrap: wrap; font-size: .8em; }
   #sing { padding: 3vh 4vw; display: flex; flex-direction: column; gap: 1.5vh; }
   #sing-top { display: flex; align-items: baseline; gap: 1em; }
@@ -90,6 +90,7 @@
     <button id="add-songs" hidden>Add songs</button>
     <button id="open-songs" hidden>Songs folder</button>
     <button id="look" hidden>Look again</button>
+    <button id="notes" hidden>Pitch bars for my songs</button>
     <button id="practice" onclick="location.href='./'">Practice page</button>
     <input id="files" type="file" multiple hidden accept=".txt,.lrc,audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac,.webm,video/mp4,.mp4,.m4v">
   </div>
@@ -104,6 +105,7 @@
   <input id="find" type="text" autocomplete="off" spellcheck="false" placeholder="Find a song: just start typing" aria-label="Find a song">
   <ol id="songs" aria-label="Songs"></ol>
   <p class="meta" id="none" role="status" hidden></p>
+  <p class="meta" id="making" role="status" hidden></p>
   <p class="meta" id="add" aria-live="polite"></p>
   <p class="meta" id="help">Arrows to choose or type to find, Enter to sing. During a song: Enter pauses, Escape stops, left/right if the words are early or late, F full screen.</p>
 </section>
@@ -131,6 +133,7 @@
   <p class="meta" id="best"></p>
   <p id="tonight" hidden></p>
   <div id="lag-offer" class="meta" hidden></div>
+  <p class="meta" id="want" hidden><button id="want-notes">Make pitch bars for this song</button></p>
   <div class="row"><button id="again">Sing again</button><button id="back">Back to songs</button></div>
 </section>
 <script type="module" src="tv.js"></script>

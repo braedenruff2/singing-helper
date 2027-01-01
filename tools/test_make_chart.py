@@ -229,6 +229,14 @@ with tempfile.TemporaryDirectory() as d:
     txt = open(os.path.join(d, "c.txt"), encoding="utf-8").read().splitlines()
 check("a title with : # or a new line stays inside its header line", txt[:3] == ["#TITLE:Song   2", "#ARTIST:A B", "#BPM:1500"], txt[:3])
 
+with tempfile.TemporaryDirectory() as d:
+    mc.write_ultrastar(os.path.join(d, "c.txt"), notes[:1], ["a"], [0], "A", "T", audio="A - T é.mp3")
+    check("the chart names its audio file", "#MP3:A - T é.mp3" in open(os.path.join(d, "c.txt"), encoding="utf-8").read().splitlines())
+    for enc, b in [("Windows-1252", "[00:01.00]é".encode("cp1252")), ("UTF-8 with its mark", b"\xef\xbb\xbf[00:01.00]\xc3\xa9"), ("UTF-16", "[00:01.00]é".encode("utf-16"))]:
+        with open(os.path.join(d, "w.lrc"), "wb") as f:
+            f.write(b)
+        check(f"words saved as {enc} are read", mc.parse_lrc(mc.read_lrc(os.path.join(d, "w.lrc"))) == [(1000.0, "é")], mc.read_lrc(os.path.join(d, "w.lrc")))
+
 # ---- fetch_lrc: exact match, search fallback, duration limit (network faked)
 calls = []
 
@@ -256,9 +264,12 @@ try:
     check("LRCLIB: a version 60 s longer is not used", mc.fetch_lrc("A", "T", 200) is None)
     mc._lrclib = fake({"get": OSError("offline"), "search": OSError("offline")})
     check("LRCLIB offline -> no lyrics, no crash", mc.fetch_lrc("A", "T", 200) is None)
+    mc._lrclib = lambda e, p: {"syncedLyrics": "[00:01.00]hit"} if e == "get" and p["artist_name"] == "Singer" else [] if e == "search" else {}
+    check("a file named Title - Artist finds its words too", mc.find_lrc("Song", "Singer", 200) == "[00:01.00]hit" and mc.find_lrc("", "Singer", 200) is None)
 finally:
     mc._lrclib = real
 
+sys.modules["imageio_ffmpeg"] = None  # (this computer may have it: not for these)
 # Demucs failing (no ffmpeg, bad file) leaves no temp folder behind
 import glob  # noqa: E402
 before = set(glob.glob(os.path.join(tempfile.gettempdir(), "chart_*")))

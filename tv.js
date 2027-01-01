@@ -148,6 +148,7 @@ function drawLibrary() {
   filterSongs();
   controls();
   status();
+  drawMaker();
 }
 // Finding a song: whatever is typed on the list goes into the box above it, and only the songs that fit stay. Enter sings the
 // one marked (the best fit), Escape shows them all again.
@@ -260,25 +261,26 @@ const lrcLines = (l) => l.filter((x) => x.text).map((x) => ({ t: x.t, end: x.end
 // meanwhile (and without words if there are none).
 const hasPicture = (song) => /\.(mp4|m4v|webm)$/i.test(song.audio) && audio.videoWidth > 0; // (not a cover inside an .mp3)
 async function findWords(song) {
-  const still = () => S.song === song && S.screen === 'sing' && !S.ended && !S.lines.length;
+  const still = () => S.song === song && S.screen === 'sing' && !S.ended && !worded(S.lines);
   S.msg = 'Looking up the words…';
   try {
     if (!(audio.duration > 0)) await new Promise((r) => { for (const e of ['loadedmetadata', 'error']) audio.addEventListener(e, r, { once: true }); });
     if (!still()) return;
-    if (hasPicture(song)) { document.body.classList.add('video'); document.body.classList.toggle('lrc', !!song.lrc); if (!song.lrc) { S.msg = ''; return; } } // its words are in the picture
+    if (song.words && hasPicture(song)) { document.body.classList.add('video'); document.body.classList.toggle('lrc', !!song.lrc); if (!song.lrc) { S.msg = ''; return; } } // its words are in the picture
     if (!song.found && song.lrc) song.found = parseLrc(await getText(song.lrc));
     if (!song.found || !song.found.some((l) => l.text)) {
       const durationMs = audio.duration * 1000, ask = (name, firstArtist) => fetchSyncedLyrics({ name, firstArtist, durationMs });
       if (!Number.isFinite(durationMs)) throw new Error('no length');
       song.found = await ask(song.title, song.artist) || (song.artist && await ask(song.artist, song.title)) || []; // "Title - Artist" too
     }
-  } catch (_) { if (still() && !S.clock) S.msg = 'Couldn’t look up the words (no internet?)'; return; }
+  } catch (_) { if (still() && !song.words) S.msg = ''; else if (still() && !S.clock) S.msg = 'Couldn’t look up the words (no internet?)'; return; }
   if (!still()) return;
   const lines = lrcLines(song.found);
-  if (!lines.length) { S.msg = 'No timed words found for this song. It goes by the file’s name: Artist - Title'; return; }
+  if (!lines.length) { S.msg = !song.words ? '' : 'No timed words found for this song. It goes by the file’s name: Artist - Title'; return; }
   S.msg = ''; S.lines = lines; S.chart.lines = lines;
-  shiftChart(S.chart, S.lines, S.offset); S.endT = songEnd();
+  shiftChart({ notes: [], lines: [] }, S.lines, S.offset); S.endT = songEnd(); // (a chart's notes moved when the song began)
 }
+const worded = (lines) => (lines || []).some((l) => l.text);
 function start(song, who = turn()) {
   S.who = who;
   clearFind();
@@ -309,7 +311,7 @@ function start(song, who = turn()) {
     S.clock = { base: 0, at: performance.now() };
   }
   if (song.melody && S.melOn) melodyStart(); // a key or click: the audio may start now (Melody Off: no stream at all)
-  if (song.words) findWords(song);
+  if (song.words || (song.audio && !worded(S.lines))) findWords(song); // (also a chart made when there was no internet: notes without words)
   if ((song.words ? S.hear : S.pitchOn) && !mic.on && !mic.starting) {
     const opening = mic.open();
     // the first time the browser asks for the mic: the song waits for the answer (or Enter), its start isn't missed
@@ -435,6 +437,7 @@ function finish() {
   $('best').textContent = !S.scorer ? 'This song has no notes to score.' : S.pitchOn ? (best == null || pts > best ? (S.who ? 'The best yet for this song' : 'Your best for this song') : (S.who ? 'Best for this song: ' : 'Your best: ') + best.toLocaleString()) : 'Pitch bars were off, so no score.';
   turnOver(scored ? pts : null);
   lagOffer();
+  $('want').hidden = !(maker && maker.ready && !scored && toMake().includes(S.songs.find((x) => x.txt === S.song.txt)) && !making(S.song.txt));
   show('done');
   if (S.who && S.names.length > 1) $('back').focus(); // the next singer picks a song
 }
@@ -817,12 +820,75 @@ $('add-songs').onclick = () => $('files').click();
 $('files').onchange = (e) => { const f = Array.from(e.target.files, (file) => ({ file, folder: '' })); if (f.length) addSongs(f); e.target.value = ''; };
 $('open-songs').onclick = async () => { try { const r = await fetch('api/songs/open', { method: 'POST' }); if (!r.ok) throw 0; say('The folder is open on the laptop (it may be behind this window). Press Look again after changing it.'); } catch (_) { home(); } };
 $('look').onclick = () => songsChanged().then(home);
+// ---------------------------------------------------------------- pitch bars for his own songs
+// A song without a chart gets one on this laptop (tools/song_notes.py), in the background: the voice is separated, its notes
+// written beside the song. A few minutes a song; the first time it needs a big download, so that's asked first.
+let maker = null, makerAsk = false, makerTimer = null, made = [], unmade = [];
+const noSinging = () => { const v = store.get('nosinging', []); return Array.isArray(v) ? v : []; };
+const making = (url) => !!maker && ((maker.now && maker.now.audio === url) || maker.wait.includes(url));
+// his songs that can get them (a video has its words in the picture; an instrumental was tried already), the last sung ones first
+function toMake() {
+  const not = noSinging(), sung = sungLately(), at = (s) => { const i = sung.indexOf(s.txt); return i < 0 ? sung.length : i; };
+  return S.songs.filter((s) => s.words && !/\.(mp4|m4v|webm)$/i.test(s.txt) && !not.includes(s.txt) && !making(s.txt)).sort((a, b) => at(a) - at(b));
+}
+const songName = (url) => { const s = S.songs.find((x) => x.txt === url || x.audio === url); return s ? s.title : decodeURIComponent(url).replace(/^.*\//, ''); };
+function drawMaker() {
+  const b = $('notes'), p = $('making'), n = maker ? toMake().length : 0, busy = !!maker && (!!maker.now || maker.wait.length > 0);
+  b.hidden = !maker || !(busy || n);
+  if (busy) makerAsk = false;
+  b.textContent = busy ? 'Stop making pitch bars' : makerAsk ? 'Yes, get it' : 'Make pitch bars (' + n + (n === 1 ? ' song)' : ' songs)');
+  let t = '';
+  if (busy) {
+    const now = maker.now || { audio: maker.wait[0], step: 'waiting', seconds: 0 }, rest = maker.wait.filter((x) => x !== now.audio && x !== 'setup').length;
+    const min = now.seconds >= 60 ? ', ' + Math.floor(now.seconds / 60) + ' min so far' : '';
+    t = (now.audio === 'setup' ? 'Getting the parts for pitch bars: ' : 'Making pitch bars for ' + songName(now.audio) + ': ') + now.step + min + (rest ? ' · ' + rest + ' more after it' : '') + '. You can go on singing.';
+  } else if (makerAsk) {
+    t = 'This laptop can work out the notes of your songs itself, for pitch bars and a score. Once, that needs a download of about 400 MB (1.5 GB on the disk); then a few minutes a song, while you sing.';
+  } else {
+    if (made.length) t = 'Pitch bars made for ' + (made.length > 3 ? made.length + ' songs' : made.map(songName).join(', ')) + '. ';
+    if (unmade.length) t += 'Not made: ' + unmade.slice(-3).map(([u, why]) => (u === 'setup' ? '' : songName(u) + ': ') + why).join('; ');
+  }
+  if (p.textContent !== t) p.textContent = t;
+  p.hidden = !t;
+}
+async function askMaker(body) {
+  clearTimeout(makerTimer);
+  let next = null;
+  try {
+    const r = await fetch('api/songs/notes', body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
+    if (r.ok) next = await r.json();
+  } catch (_) { /* the Singing Helper window was closed, or it's an older one: no button */ }
+  const ok = !!next && Array.isArray(next.wait) && !!next.done, was = maker;
+  if (!ok && body == null && was && (was.now || was.wait.length)) { makerTimer = setTimeout(askMaker, 10000); return; } // one answer missed
+  maker = ok ? next : null;
+  let fresh = false;
+  if (ok && was) for (const [u, r] of Object.entries(next.done)) { // what's finished since the last look
+    if (was.done[u] && was.done[u].ok === r.ok && was.done[u].why === r.why) continue;
+    if (r.ok) { if (u !== 'setup') { made.push(u); fresh = true; } } else {
+      unmade.push([u, r.why]);
+      if (/^no singing/.test(r.why)) store.set('nosinging', [...noSinging().filter((x) => x !== u), u].slice(-2000));
+    }
+  }
+  drawMaker();
+  if (fresh) songsChanged();
+  if (ok && (next.now || next.wait.length)) makerTimer = setTimeout(askMaker, 2000);
+}
+const askFor = (songs) => songs.map((s) => ({ audio: s.txt, artist: s.artist, title: s.title }));
+$('notes').onclick = () => {
+  if (!maker) return;
+  if (maker.now || maker.wait.length) { askMaker({ stop: true }); return; }
+  if (!maker.ready && !makerAsk) { makerAsk = true; drawMaker(); return; }
+  made = []; unmade = []; makerAsk = false;
+  askMaker({ setup: !maker.ready, songs: askFor(toMake()) });
+};
+$('want-notes').onclick = () => { $('want').hidden = true; made = []; unmade = []; askMaker({ songs: askFor([S.song]), first: true }); $('back').focus(); };
 document.addEventListener('dragover', (e) => { if (folder) e.preventDefault(); });
 document.addEventListener('drop', (e) => { if (!folder || !e.dataTransfer) return; e.preventDefault(); dropped(e.dataTransfer).then(addSongs); });
 (async () => {
   try { const r = await fetch('api/songs', { cache: 'no-store' }); if (r.ok) folder = (await r.json()).folder || ''; } catch (_) { /* not started with the .bat: built-in songs only */ }
   for (const id of ['add-songs', 'open-songs', 'look']) $(id).hidden = !folder;
   home();
+  if (folder) askMaker();
 })();
 
 // the mic comes on by itself once he has allowed it; the first time, with the first song or the Mic button

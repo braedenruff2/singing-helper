@@ -52,8 +52,8 @@ if (process.env.MELODY_REAL) step('melody-real', 'melody-real.mjs', false); // r
 // "Start Singing Helper.bat" serves GitHub's newest copy (tools/update.py): needs Python and git only
 {
   const py = ['python3', 'python', 'py'].find((c) => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
-  if (py && (!only.length || only.some((o) => 'update songs'.includes(o)))) {
-    for (const t of ['update', 'songs']) { // songs: the karaoke songs folder in tools/server.py
+  if (py && (!only.length || only.some((o) => 'update songs song_notes'.includes(o)))) {
+    for (const t of ['update', 'songs', 'song_notes']) { // songs: the karaoke songs folder in tools/server.py; song_notes: its pitch bars, made in the background
       const r = spawnSync(py, [path.join(here, '..', 'tools', `test_${t}.py`)], { encoding: 'utf8' });
       process.stdout.write(r.stdout + r.stderr);
       results.push({ name: t, ok: r.status === 0, tries: 1 });

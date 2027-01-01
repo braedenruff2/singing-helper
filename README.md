@@ -186,6 +186,16 @@ delay + 0.3 s after its end before the score, so the last note counts.
 (more than 10 s longer or shorter than the known recording: none, they'd be at the wrong time). No bars or score. A chart's own folder
 doesn't list its extra audio (vocals-only, instrumental). Test: e2e `laptop-audio`.
 
+**Make pitch bars** (1 Jan 2027; button above the list, shown when a song has none; also offered after singing one): the laptop
+works out the notes of his own songs itself and writes a chart beside each (`Artist - Title.txt`, never over an existing file), so they
+get bars and a score. One song at a time in the background at low priority, the last sung ones first, while the karaoke goes on; a line says
+how far it is, **Stop** ends it. A few minutes a song (a 1-minute piece took about 3 on a 2-core computer without a graphics card).
+It works on recordings with the singer in them: a karaoke version has no voice to follow, and says "no singing found" (not tried again).
+The first time it asks to download its parts (Demucs, CREPE, torch and an ffmpeg, so M4A works too): about 400 MB, 1.5 GB on the disk, into
+`%LOCALAPPDATA%\SingingHelper\notes` and nowhere else; deleting that folder undoes it. A chart made while offline has no words; they're
+looked up when it's sung. Code: `tools/song_notes.py` (queue and setup), `/api/songs/notes` in `tools/server.py`, "pitch bars for his own songs" in `tv.js`.
+Tests: `song_notes`, e2e `laptop-notes` (chart maker faked), and for real `tests/real-laptop-notes.py` (workflow "laptop-notes", Windows).
+
 **Karaoke videos** (`.mp4`, `.m4v`, or `.webm` with a picture) fill the screen; the words are in the picture, so none are looked up, and there's
 no score. With an `.lrc` of the same name beside it, those words show over the picture. A chart's own background video (its `#VIDEO:`, or the chart's name) isn't shown or listed; a chart whose `#MP3:` is a video plays its sound. Test: e2e `laptop-video`.
 
@@ -280,6 +290,7 @@ clock works after the Spotify login expired.
 | `Start Karaoke on TV.bat` | The laptop's one-file start (Python needed, git not) |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Offline/installable app (network-first cache) |
 | `examples/` | Exercise charts: scale warm-up, arpeggios, sustain, echo, and the carols and songs (`carol-*.txt`, `song-*.txt`, made by `tools/make-carols.cjs`) |
+| `tools/song_notes.py` | "Make pitch bars" on the karaoke screen: queue in the background, one-time setup of its packages |
 | `tools/make_chart.py`, `tools/server.py`, `tools/requirements.txt` | Chart generator and local server with POST `/api/chart` (listens on 127.0.0.1 only) |
 | `tests/run-all.cjs`, `tests/unit.mjs`, `tests/bench.cjs`, `tests/e2e/` | Test runner, unit tests, benchmark and browser tests (with WAV fixtures) |
 

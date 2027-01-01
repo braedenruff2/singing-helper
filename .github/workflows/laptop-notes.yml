@@ -1,0 +1,26 @@
+# "Make pitch bars" on the karaoke screen, for real on Windows: the download of its parts into their own folder, then a real song.
+# Only when the chart maker or its setup changes (about 10 minutes, 400 MB); or by hand.
+name: laptop-notes
+on:
+  push:
+    branches: [main, laptop]
+    paths: [tools/make_chart.py, tools/song_notes.py, tools/requirements.txt, tests/real-laptop-notes.py, .github/workflows/laptop-notes.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python tests/real-laptop-notes.py
+        env:
+          PYTHONUTF8: '1'
