@@ -453,6 +453,7 @@ def attach_lyrics(notes, lrc_lines):
 # 1 Jan 2027, tests/real-rap.py: the share of the voice that holds a pitch, in 3 s pieces, is 0.02-0.29 (middle of each) for seven
 # rappers and 0.52-0.92 for ten singers and a mixed song, so 0.3 tells them apart.
 RAP_STEADY, RAP_NEAR = 0.3, 0.4
+VOICE_DB = -40  # the loud parts of a separated voice are at -7 to -24 dB; what an instrumental leaves there was at -48 and -50
 LOUD_DB = 30  # how far under the song's loud singing the voice still counts as heard
 
 
@@ -509,10 +510,13 @@ def rap_line(sylls, db, parts, midi):
     return notes, texts
 
 
-def find_rap(track, lrc_lines, most=RAP_STEADY, beside=RAP_NEAR):
+def find_rap(track, lrc_lines, notes=(), most=RAP_STEADY, beside=RAP_NEAR):
     """{line number: (notes, texts)} for the lyric lines that are spoken: a voice is heard, but it hardly holds a pitch
-    (share under most, or under beside for a line next to a spoken one; a short line on its own says too little)."""
+    (share under most, or under beside for a line next to a spoken one; a short line on its own says too little).
+    notes: the sung ones; one that lies mostly outside the line (held into it, or the next line's early start) keeps its time."""
     f0, per, db = track
+    if not len(db) or np.percentile(db, 95) < VOICE_DB:
+        return {}
     midi = 69 + 12 * np.log2(np.maximum(f0, 1e-6) / 440)
     lines = []
     for li, (t, line) in enumerate(lrc_lines):
@@ -522,8 +526,13 @@ def find_rap(track, lrc_lines, most=RAP_STEADY, beside=RAP_NEAR):
         a, b = int(max(0, t - 150) // 10), int(min(len(db), (end - 150) // 10))
         if not sylls or b - a < 30:
             continue
-        parts = heard(db, a, b)
-        if sum(y - x for x, y in parts) >= 40:
+        for s, d, _ in notes:
+            x, y = s // 10, (s + d) // 10
+            if 0 < min(b, y) - max(a, x) < (y - x) / 2:
+                a, b = (y, b) if x < a else (a, x)
+        parts = heard(db, a, b) if b - a >= 30 else []
+        voice = sum(y - x for x, y in parts)
+        if voice >= 40 and sum((per[x:y] > 0.35).sum() for x, y in parts) >= 0.04 * voice:  # (none at all: drums, noise)
             lines.append((li, sylls, parts, steady(f0, per, db, a, b)))
     spoken = [s < most and (sum(y - x for x, y in parts) >= 200 or any(n[3] < beside for n in lines[max(0, k - 1):k] + lines[k + 1:k + 2]))
               for k, (_, _, parts, s) in enumerate(lines)]
@@ -544,7 +553,7 @@ def find_rap(track, lrc_lines, most=RAP_STEADY, beside=RAP_NEAR):
 def chart(track, sound, lrc_lines):
     """Everything a chart needs: notes, their texts, the notes lines start on, and which notes are rap."""
     notes = find_notes(track, sound)
-    rap = find_rap(track, lrc_lines)
+    rap = find_rap(track, lrc_lines, notes)
     if rap:  # the spoken lines' scraps of pitch go, and their words aren't given to the sung notes around them
         spoken = [(r[0][0], r[-1][0] + r[-1][1]) for r, _ in rap.values()]
         notes = [n for n in notes if not any(n[0] < e and n[0] + n[1] > s for s, e in spoken)]

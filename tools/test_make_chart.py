@@ -171,7 +171,20 @@ with tempfile.TemporaryDirectory() as d:
 check("rap notes are written as R, sung ones as :", [x[0] for x in txt if x[0] in "R:-"] == list("::::-" + "R" * len(rn) + "-::"), txt)
 plain = mc.chart(song, silent, [])
 check("without lyrics nothing changes", plain[0] == mc.find_notes(song, silent) and not plain[3] and plain[2] == [] and set(plain[1]) == {"~"})
-check("a whispered line (no pitch at all) is rap too", list(mc.find_rap(joined(quiet, spoken(2.5, sure=0.1), quiet, track([(60, 200)])), [(500.0, "psst come here"), (3400.0, "la")])) == [0])
+check("a line with hardly any pitch in it is rap too", list(mc.find_rap(joined(quiet, spoken(2.5, sure=0.3), spoken(.3), quiet, track([(60, 200)])), [(500.0, "psst come here"), (3700.0, "la")])) == [0])
+still = lambda level: (np.full(2000, 100.0), np.full(2000, 0.05), np.full(2000, level) + np.random.default_rng(1).normal(0, 2, 2000))
+said = [(1000.0, "there is nobody singing here"), (5000.0, "not a word"), (9000.0, "only the band")]
+check("an instrumental with lyrics gets no rap: silence, faint leftovers of the band, drums", [mc.chart(still(v), np.zeros((1, 320000), np.float32), said)[0] for v in (-180.0, -75.0, -25.0)] == [[], [], []])
+faint = joined(quiet, spoken(6), quiet)
+check("nor do faint leftovers with some pitch in them", mc.find_rap((faint[0], faint[1], faint[2] - 30), said) == {})
+# sung notes at the edges of a spoken line
+t2 = joined(quiet, spoken(2.5), track([(None, 20), (64, 300)]), quiet)
+cn, ct, cs, cr = mc.chart(t2, np.zeros((1, 160 * len(t2[0])), np.float32), [(500.0, "what I said to all of you"), (3450.0, "Oh")])
+check("the next line comes in early: its note and word stay, the rap ends before it", cn[-1] == (3100, 3000, 64) and ct[-1] == "Oh " and len(cn) - 1 in cs and len(cr) == len(cn) - 1
+      and all(n[0] + n[1] <= 3100 for n in cn[:-1]) and "".join(ct[:-1]) == "what I said to all of you ", (cn, ct))
+t2 = joined(quiet, track([(60, 50), (62, 50), (64, 180)]), spoken(2.5), quiet)
+cn, ct, cs, cr = mc.chart(t2, np.zeros((1, 160 * len(t2[0])), np.float32), [(500.0, "love you so"), (3300.0, "what I said to all of you")])
+check("a note held until the spoken line starts stays whole", cn[:3] == [(500, 500, 60), (1000, 500, 62), (1500, 1800, 64)] and ct[:3] == ["love ", "you ", "so "] and min(cr) == 3 and cn[3][0] == 3300, (cn, ct))
 check("a line with nobody heard, or only a music mark, isn't", mc.find_rap(joined(song, track([(None, 400)])), [(11000.0, "hello there")]) == {} and mc.find_rap(song, [(3000.0, "♪")]) == {})
 short = joined(track([(60, 150)]), spoken(1.2), quiet, track([(62, 150)]), spoken(1.2), quiet, spoken(1.2, seed=9), quiet)
 got = mc.find_rap(short, [(0.0, "la la"), (1500.0, "hey you there"), (3200.0, "la la"), (4700.0, "one two three"), (6400.0, "four five six")])

@@ -350,7 +350,8 @@ From how the project was built:
   (`R`): its syllables spread over the time the voice is heard, scored for being on time at any pitch. Before, such a line
   kept a few scraps of pitch with the words crammed on them (on one mixed rap song, a note for 37% of the time the voice is heard). A line counts
   as rap when under 30% of the voice in it holds a pitch. On real voices: 98 of 112 rap lines (one of the seven rappers
-  half sings) and 1 of 92 sung ones. It needs synced lyrics; the made-up lines of the test aren't a check of the word
+  half sings) and 1 of 92 sung ones. An instrumental gets none when the
+  separated voice is next to nothing (two of three tried; the third left loud guitars there). It needs synced lyrics; the made-up lines of the test aren't a check of the word
   times themselves, and no real song of his with rap has been tried. "Make notes from this song" on the page doesn't do this.
 - **30 Dec 2026 (chart maker, backing singers and fast notes; tests `make_chart`, real-song.py)**: on eight real songs (90 s
   each): notes charted while the lead rests 46.8 -> 29.5 s in all, because the ones off the lead's place in the stereo sound
