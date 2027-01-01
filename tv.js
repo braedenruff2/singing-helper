@@ -152,7 +152,7 @@ function drawLibrary() {
 // Finding a song: whatever is typed on the list goes into the box above it, and only the songs that fit stay. Enter sings the
 // one marked (the best fit), Escape shows them all again.
 let picked = -1;
-const songButton = (i) => document.querySelector('#songs button[data-i="' + i + '"]');
+const songButton = (i) => $('songs').children[i].firstElementChild; // (not a search through the list: a big one is filtered at every key)
 function filterSongs() {
   const q = $('find').value; let top = 0, n = 0; picked = -1;
   S.songs.forEach((s, i) => {
@@ -185,7 +185,7 @@ function drawTurn() {
   $('singers-open').textContent = S.names.length ? 'Singers: ' + S.names.length : 'Singers';
 }
 $('skip').onclick = () => setTurn(singerAfter(S.names, turn()));
-$('singers-open').onclick = () => { drawSingers(); show('singers'); };
+$('singers-open').onclick = () => { clearFind(); drawSingers(); show('singers'); };
 function drawSingers(note = '') {
   $('who-list').innerHTML = '';
   for (const n of S.names) {
@@ -199,14 +199,15 @@ function drawSingers(note = '') {
   }
   $('who-note').textContent = note;
 }
-$('who-form').onsubmit = (e) => {
-  e.preventDefault();
+$('who-form').onsubmit = (e) => { e.preventDefault(); if (!addSinger()) $('who-done').focus(); }; // Enter on nothing, and again: back to the songs
+function addSinger() {
   const n = cleanName($('who').value); $('who').value = '';
-  if (!n) { $('who-done').focus(); return; } // Enter again: back to the songs
+  if (!n) return false;
   const had = S.names.length; S.names = readSingers([...S.names, n]); store.set('singers', S.names);
   drawSingers(S.names.length > had ? '' : had >= SINGERS_MAX ? 'That’s the most: ' + SINGERS_MAX + ' singers' : n + ' is on the list already'); drawTurn(); $('who').focus();
-};
-$('who-done').onclick = () => toLibrary();
+  return true;
+}
+$('who-done').onclick = () => { addSinger(); toLibrary(); }; // a name typed but not added yet counts
 // the song is over: its score to its singer, the turn to the next
 function turnOver(pts) {
   const el = $('tonight'); el.hidden = true; el.innerHTML = '';
@@ -462,7 +463,7 @@ function lagOffer() {
 const SP_EVERY = 1500, SP_RETRY = 15000;
 function startSpotify() {
   if (!sp.isLoggedIn()) { say('Connect Spotify once on the practice page (Practice page, then Connect Spotify), then come back here.'); return; }
-  stopSong();
+  clearFind(); stopSong();
   S.sp = { track: null, none: 0, failed: 0, seq: 0, wait: 0, busy: false, timer: setInterval(spotifyPoll, SP_EVERY) };
   if (audio.hasAttribute('src')) { audio.removeAttribute('src'); audio.load(); }
   spotifyBlank('', 'Asking Spotify what’s playing…');
@@ -613,6 +614,11 @@ document.addEventListener('keydown', (e) => {
     if (k !== 'ArrowDown' && k !== 'ArrowUp') return;
     e.preventDefault(); ($('who-list').querySelector('button') || $('who-done')).focus(); return;
   }
+  // a letter on the singers' screen is the start of a name, wherever the focus is (Backspace there: nothing, not away)
+  if (S.screen === 'singers' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (/^[\p{L}\p{N}]$/u.test(k)) { $('who').focus(); return; }
+    if (k === 'Backspace') { e.preventDefault(); $('who').focus(); return; }
+  }
   if (S.screen !== 'library' && (k === 'f' || k === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); fullScreen(); return; }
   if (S.screen === 'sing') {
     if (k === 'Enter' || k === ' ' || k === 'MediaPlayPause' || k === 'MediaPlay' || k === 'MediaPause') { e.preventDefault(); togglePause(); }
@@ -623,7 +629,7 @@ document.addEventListener('keydown', (e) => {
   if (k === 'Escape' || k === 'Backspace' || k === 'GoBack' || k === 'BrowserBack') { if (back()) e.preventDefault(); return; }
   if (!/^Arrow(Up|Down|Left|Right)$/.test(k)) return;
   const sec = $(S.screen);
-  const all = Array.from(sec.querySelectorAll('button')).filter((b) => !b.hidden && b.offsetParent !== null);
+  const all = Array.from(sec.querySelectorAll('button, #who')).filter((b) => !b.hidden && b.offsetParent !== null);
   if (!all.length) return;
   e.preventDefault();
   let i = all.indexOf(document.activeElement);
@@ -786,9 +792,12 @@ async function dropped(dt) {
     for (;;) { const some = await new Promise((ok, no) => rd.readEntries(ok, no)); if (!some.length) break; for (const x of some) await walk(x, sub, deep + 1); } // it hands them out 100 at a time
   };
   for (const e of roots) await walk(e, '', 1).catch(() => { /* a folder that can't be read: the others still go */ });
-  const charted = new Set(); // a chart's own video is only its background (beside a readme it is the song)
-  for (const x of out) if (/\.txt$/i.test(x.file.name) && /^\s*#\s*\w+\s*:/m.test((await x.file.slice(0, 8192).text().catch(() => '')).replace(/\0/g, ''))) charted.add(x.folder);
-  return out.filter((x) => !x.folder || !/\.(mp4|m4v)$/i.test(x.file.name) || !charted.has(x.folder));
+  const charted = new Map(); // a chart's own video is only its background (beside a readme it is the song), unless the chart's sound is in it
+  for (const x of out) if (/\.txt$/i.test(x.file.name)) {
+    const head = (await x.file.slice(0, 8192).text().catch(() => '')).replace(/\0/g, '');
+    if (/^\s*#\s*\w+\s*:/m.test(head)) charted.set(x.folder, (charted.get(x.folder) || '') + Array.from(head.matchAll(/^\s*#(?:MP3|AUDIO):(.*)$/gmi), (m) => '\n' + m[1].trim().toLowerCase() + '\n').join(''));
+  }
+  return out.filter((x) => !x.folder || !/\.(mp4|m4v)$/i.test(x.file.name) || !charted.has(x.folder) || charted.get(x.folder).includes('\n' + x.file.name.toLowerCase() + '\n'));
 }
 async function addSongs(all) {
   if (!folder) return;
@@ -825,4 +834,4 @@ drawTurn();
 controls();
 keepAwake();
 // opened from the practice page while Spotify plays: straight to that song
-loadLibrary().then(() => { if (S.screen !== 'library') return; show('library'); if (location.hash === '#spotify') { history.replaceState(null, '', location.pathname); if (sp.isLoggedIn()) startSpotify(); } });
+loadLibrary().then(() => { if (S.screen !== 'library') return; if (!$('find').value) show('library'); /* (typing already: the focus stays there) */ if (location.hash === '#spotify') { history.replaceState(null, '', location.pathname); if (sp.isLoggedIn()) startSpotify(); } });

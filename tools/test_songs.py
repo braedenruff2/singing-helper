@@ -119,6 +119,11 @@ try:
     write("Two/clip.mp4", b"x")
     e = [urllib.parse.unquote(x["audio"]) for x in index() if "txt" not in x]
     check("a karaoke video is listed; the video beside a chart isn't", "songs/Karaoke/Abba - Three (Karaoke).MP4" in e and not any("clip" in x for x in e), e)
+    for f, d in (("Picked.txt", b"#TITLE:P\n#MP3:Picked.mp3\n#VIDEO:Bg of it.MP4\n"), ("Picked.mp3", b"x"), ("picked.mp4", b"x"), ("bg of it.mp4", b"x"), ("Sound.txt", b"#TITLE:S\n#MP3:sound in it.mp4\n"), ("Sound in it.mp4", b"x")):
+        write(f, d)
+    e = index()
+    check("a chart's background video, loose in the songs folder, isn't a song", not any("picked.mp4" in str(x) or "bg%20of" in str(x) for x in e), e)
+    check("... a chart whose sound is in a video has it", next(x for x in e if x.get("txt") == "songs/Sound.txt").get("audio") == "songs/Sound%20in%20it.mp4" and not any("txt" not in x and "Sound" in x["audio"] for x in e))
     s, b, h = ask("GET", "/songs/Karaoke/Abba%20-%20Three%20%28Karaoke%29.MP4", headers={**ME, "Range": "bytes=10-19"})
     check("... and plays in parts", s == 206 and b == audio[10:20] and h["Content-Type"] == "video/mp4", h)
     check("... and can be added", put("clip.mp4", b"x")[0] == 200)

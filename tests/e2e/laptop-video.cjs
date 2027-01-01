@@ -41,10 +41,10 @@ test('laptop-video', async ({ newPage, check, shot, sleep }) => {
       const put = []; const real = window.fetch; window.fetch = (u, o) => { if (o && o.method === 'PUT') { put.push(decodeURIComponent(String(u)).replace(/.*name=/, '')); return Promise.resolve(new Response('{}')); } return real(u, o); };
       const file = (n, t) => ({ isFile: true, name: n, file: (ok) => ok(new File([t], n)) });
       const folder = (n, kids) => ({ isDirectory: true, name: n, createReader: () => { let k = kids; return { readEntries: (ok) => { const now = k; k = []; ok(now); } }; } });
-      const roots = [folder('Chart', [file('notes.txt', '\uFEFF#TITLE:X\n'), file('x.mp3', 'x'), file('x.mp4', 'x')]), folder('Bought', [file('read me.txt', 'thanks\n'), file('y.mp4', 'x')])];
+      const roots = [folder('Chart', [file('notes.txt', '\uFEFF#TITLE:X\n'), file('x.mp3', 'x'), file('x.mp4', 'x')]), folder('Bought', [file('read me.txt', 'thanks\n'), file('y.mp4', 'x')]), folder('Sound', [file('s.txt', '#TITLE:S\n#MP3:Z.mp4\n'), file('z.mp4', 'x'), file('bg.mp4', 'x')])];
       const ev = new Event('drop', { bubbles: true, cancelable: true }); ev.dataTransfer = { items: roots.map((r) => ({ webkitGetAsEntry: () => r })), files: [] };
       document.dispatchEvent(ev); await new Promise((r) => setTimeout(r, 800)); window.fetch = real; return put.join();
     });
-    check('a dropped pack: only the video that is a song', names === 'notes.txt&folder=Chart,x.mp3&folder=Chart,read me.txt&folder=Bought,y.mp4&folder=Bought', names);
+    check('a dropped pack: only the video that is a song', names === 'notes.txt&folder=Chart,x.mp3&folder=Chart,read me.txt&folder=Bought,y.mp4&folder=Bought,s.txt&folder=Sound,z.mp4&folder=Sound', names);
   } finally { srv.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
 }, { noMic: true });

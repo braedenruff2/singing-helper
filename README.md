@@ -187,7 +187,7 @@ delay + 0.3 s after its end before the score, so the last note counts.
 doesn't list its extra audio (vocals-only, instrumental). Test: e2e `laptop-audio`.
 
 **Karaoke videos** (`.mp4`, `.m4v`, or `.webm` with a picture) fill the screen; the words are in the picture, so none are looked up, and there's
-no score. With an `.lrc` of the same name beside it, those words show over the picture. A chart's own background video isn't shown or listed. Test: e2e `laptop-video`.
+no score. With an `.lrc` of the same name beside it, those words show over the picture. A chart's own background video (its `#VIDEO:`, or the chart's name) isn't shown or listed; a chart whose `#MP3:` is a video plays its sound. Test: e2e `laptop-video`.
 
 **Sing with Spotify** (button on the song list; or open the karaoke screen from the practice page while Spotify plays): the screen
 follows whatever Spotify plays, on this laptop or another of his devices, from song to song: its timed words (LRCLIB) big, with the

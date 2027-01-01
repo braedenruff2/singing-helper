@@ -28,6 +28,14 @@ test('tv-singers', async ({ newPage, url, check, shot, sleep }) => {
   await p.keyboard.type('Cy'); await p.keyboard.press('Enter'); await shot(p, 'tv-singers.png');
   await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowRight'); await p.keyboard.press('Enter');
   check('Enter on a name takes it off', await t('#who-list') === 'Fay ✕Cy ✕' && await focus() === 'Cy ✕', await t('#who-list'));
+  await p.keyboard.type('Flo');
+  check('typing with a name\'s button focused: a new name, F is no full screen', await p.inputValue('#who') === 'Flo' && !(await p.evaluate(() => !!document.fullscreenElement)), await p.inputValue('#who'));
+  await p.click('#who-done'); await p.click('#singers-open');
+  check('Back to songs adds the name still in the box', await t('#who-list') === 'Fay ✕Cy ✕Flo ✕', await t('#who-list'));
+  await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowUp');
+  check('the arrows get back to the box', await focus() === 'who', await focus());
+  await p.click('#who-list button:has-text("Flo")'); await p.keyboard.press('Backspace');
+  check('Backspace doesn\'t leave the screen', await p.isVisible('#singers') && await t('#who-list') === 'Fay ✕Cy ✕');
   await p.keyboard.press('Escape');
   check('back on the list: whose turn it is', await p.isVisible('#library') && await h1() === 'Karaoke: Fay’s turn' && await t('#skip') === 'Next singer (Cy)', await h1());
   await p.focus('#songs button');

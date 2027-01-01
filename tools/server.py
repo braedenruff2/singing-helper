@@ -74,11 +74,10 @@ def chart_head(folder, name):
     return head if re.search(rb"^\s*(?:\xef\xbb\xbf|\xff\xfe|\xfe\xff)?\s*#\s*[A-Za-z0-9]+\s*:", head.replace(b"\0", b""), re.M) else None
 
 
-def find_audio(head, chart, files, root):
-    """The chart's audio in its own folder: the name it gives, else the same name as the .txt, else the only audio there."""
-    audio = [f for f in files if f.lower().endswith(AUDIO)]
+def named_files(head, *tags):
+    """The file names a chart gives for these tags (#MP3:x.mp3), without folders, in the order of the tags."""
     named = []
-    for tag in (b"AUDIO", b"MP3"):
+    for tag in tags:
         m = re.search(rb"^\s*(?:\xef\xbb\xbf)?#" + tag + rb":([^\r\n]*)", head, re.M | re.I)
         if m and m.group(1).strip():
             for enc in ("utf-8", "cp1252"):
@@ -87,8 +86,14 @@ def find_audio(head, chart, files, root):
                     break
                 except UnicodeDecodeError:
                     pass
-    for want in named:
-        for f in audio:
+    return named
+
+
+def find_audio(head, chart, files, root):
+    """The chart's audio in its own folder: the name it gives, else the same name as the .txt, else the only audio there."""
+    audio = [f for f in files if f.lower().endswith(AUDIO)]
+    for want in named_files(head, b"AUDIO", b"MP3"):
+        for f in audio + [f for f in files if f.lower().endswith(VIDEO)]:  # (a chart's sound can be its video's)
             if same(f) == same(want):
                 return f
     stem = same(os.path.splitext(chart)[0])
@@ -110,18 +115,19 @@ def list_songs(top):
             dirs[:] = []
         url = lambda f: "songs/" + "/".join(urllib.parse.quote(p) for p in parts + [f])  # noqa: E731
         files = sorted((f for f in files if not f.startswith(".")), key=same)
-        used = set()
+        used, background = set(), set()  # background: a chart's video, by its #VIDEO or its own name
         for f in files:
             head = chart_head(folder, f) if f.lower().endswith(".txt") else None
             if head is not None:
                 a = find_audio(head, f, files, not parts)
                 used.add(a)
+                background.update(same(n) for n in named_files(head, b"VIDEO") + [os.path.splitext(f)[0] + v for v in VIDEO])
                 out.append({"txt": url(f), **({"audio": url(a)} if a else {})})
         if parts and used:
             continue
         lrc = {same(os.path.splitext(f)[0]): f for f in files if f.lower().endswith(".lrc")}
         for f in files:
-            if f.lower().endswith(AUDIO + VIDEO) and f not in used:
+            if f.lower().endswith(AUDIO + VIDEO) and f not in used and same(f) not in background:
                 words = lrc.get(same(os.path.splitext(f)[0]))
                 out.append({"audio": url(f), **({"lrc": url(words)} if words else {})})
     return out
