@@ -202,7 +202,7 @@ def _build(audio_path, vocals, artist, title, opts, name=None):
     name = os.path.splitext(name or os.path.basename(audio_path))[0]
     mc.write_ultrastar(out, notes, texts, starts, artist, title or name, rap)
     with open(out, encoding="utf-8") as f:
-        return f.read(), len(notes), bool(lrc)
+        return f.read(), len(notes) - list(rap.values()).count("F"), bool(lrc)
 
 
 class Handler(SimpleHTTPRequestHandler):

@@ -193,7 +193,7 @@ how far it is, **Stop** ends it. A few minutes a song (about as long as the song
 It works on recordings with the singer in them: a karaoke version has no voice to follow, and says "no singing found" (not tried again).
 The first time it asks to download its parts (Demucs, CREPE, torch and an ffmpeg, so M4A works too): about 400 MB, 1.5 GB on the disk, into
 `%LOCALAPPDATA%\SingingHelper\notes` and nowhere else; deleting that folder undoes it. A chart made while offline has no words; they're
-looked up when it's sung. Code: `tools/song_notes.py` (queue and setup), `/api/songs/notes` in `tools/server.py`, "pitch bars for his own songs" in `tv.js`.
+looked up when it's sung. Words he had moved with left / right go into the chart at those times; the notes come from the sound, so they are on time by themselves. Code: `tools/song_notes.py` (queue and setup), `/api/songs/notes` in `tools/server.py`, "pitch bars for his own songs" in `tv.js`.
 Lyric lines no note was found for still show, on freestyle notes (`F`, not scored).
 Tests: `song_notes`, e2e `laptop-notes` (chart maker faked), and for real `tests/real-laptop-notes.py` (workflow "laptop-notes", on Windows with
 Python 3.13 and 3.14; not with Python from the Microsoft Store).

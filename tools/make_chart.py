@@ -178,6 +178,8 @@ def quicken(net):
     net.conv1 = Direct(net.conv1)
     for k in range(2, 7):
         setattr(net, f"conv{k}", Fourier(getattr(net, f"conv{k}")))
+    whole = net.forward  # 64 frames at a time: as quick, and 1024 at once took over 3 GB of memory
+    net.forward = lambda x, embed=False: torch.cat([whole(part, embed) for part in x.split(64)])
 
 
 def track_pitch(audio16k, model, device):
@@ -713,6 +715,7 @@ def main():
     ap.add_argument("--artist", default="")
     ap.add_argument("--title", default="")
     ap.add_argument("--lyrics", help="local .lrc file instead of looking it up on LRCLIB")
+    ap.add_argument("--shift", type=int, default=0, help="the lyrics' times are this many ms early (negative: late)")
     ap.add_argument("--no-separate", action="store_true", help="audio is already an isolated vocal")
     ap.add_argument("--demucs-model", default="htdemucs")
     ap.add_argument("--crepe-model", default="full", choices=["full", "tiny"])
@@ -729,9 +732,10 @@ def main():
             shutil.rmtree(os.path.dirname(os.path.dirname(os.path.dirname(vocals))), ignore_errors=True)
     lrc = read_lrc(a.lyrics) if a.lyrics else (
         find_lrc(a.artist, a.title, sound.shape[1] / 16000) if a.title else None)
-    notes, texts, starts, rap = chart(track_pitch(sound.mean(axis=0), a.crepe_model, a.device), sound, parse_lrc(lrc or ""))
+    notes, texts, starts, rap = chart(track_pitch(sound.mean(axis=0), a.crepe_model, a.device), sound,
+                                     [(max(0.0, t + a.shift), line) for t, line in parse_lrc(lrc or "")])
     n_rap = list(rap.values()).count("R")
-    print(f"{len(notes)} notes found" + (f", {n_rap} of them rap" if n_rap else ""), file=sys.stderr)
+    print(f"{len(notes) - list(rap.values()).count('F')} notes found" + (f", {n_rap} of them rap" if n_rap else ""), file=sys.stderr)
     if not notes:  # an instrumental (or silence): a chart with no notes would only be "not a valid UltraStar file"
         raise ChartError(NO_SINGING)
 

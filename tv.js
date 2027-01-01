@@ -177,8 +177,8 @@ $('find').oninput = filterSongs;
 function surprise() {
   const shown = S.songs.filter((s, i) => !songButton(i).parentNode.hidden), own = shown.filter((s) => !s.builtin), from = own.length ? own : shown.filter((s) => !s.warmup);
   if (!from.length) return;
-  const sung = sungLately().slice(0, Math.floor(from.length / 2)), fresh = from.filter((s) => !sung.includes(s.txt) && !sung.includes(s.audio));
-  start(fresh[Math.floor(Math.random() * fresh.length)]);
+  const sung = sungLately().slice(0, Math.floor(from.length / 2)), fresh = from.filter((s) => !sung.includes(s.txt) && !sung.includes(s.audio)), pick = fresh.length ? fresh : from;
+  start(pick[Math.floor(Math.random() * pick.length)]);
 }
 // Several singers: names once, then the list says whose turn it is; a song sung to its end gives its score to its singer and the turn
 // goes on (a song stopped with Escape doesn't count).
@@ -294,7 +294,7 @@ function start(song, who = turn()) {
   S.chart = song.words ? noNotes() : parseUltraStar(song.text);
   S.lines = song.words ? [] : duetLines(song.text, S.chart); // a duet shows both singers' words
   // words early or late against this song's audio: the shift he chose last time (left / right while singing)
-  S.offset = offsOr(store.get('offs_' + song.txt, song.audio ? store.get('offs_' + song.audio, 0) : 0)); // (or chosen before its chart was made)
+  S.offset = offsOr(store.get('offs_' + song.txt, 0)); // (not one from before its chart was made: that's in the chart's words, and its notes are on time)
   shiftChart(S.chart, S.lines, S.offset);
   S.endT = songEnd();
   S.scorer = song.words ? null : new Scorer(S.chart, { tolerance: LEVELS[S.level] || LEVELS.normal });
@@ -886,7 +886,7 @@ async function askMaker(body) {
   if (fresh) songsChanged();
   if (ok && (next.now || next.wait.length)) makerTimer = setTimeout(askMaker, 2000);
 }
-const askFor = (songs) => songs.map((s) => ({ audio: s.txt, artist: s.artist, title: s.title }));
+const askFor = (songs) => songs.map((s) => ({ audio: s.txt, artist: s.artist, title: s.title, shift: offsOr(store.get('offs_' + s.txt, 0)) }));
 $('notes').onclick = () => {
   if (!maker) return;
   if (maker.now || maker.wait.length) { askMaker({ stop: true }); return; }

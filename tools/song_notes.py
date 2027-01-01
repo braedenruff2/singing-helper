@@ -101,12 +101,14 @@ class Maker:
 
     # ---- what the page asks for
     def add(self, songs, setup=False, first=False):
-        """Puts songs ([{audio: url, artist, title}]) in the queue, or at its front; setup: gets what they need before them."""
+        """Puts songs ([{audio: url, artist, title, shift}]) in the queue, or at its front; setup: gets what they need before them."""
         bare, new = self.find(), []
         for s in songs:
             url = s.get("audio") if isinstance(s, dict) else None
             if isinstance(url, str) and url in bare and all(url != j["audio"] for j in new):
-                new.append({"audio": url, **{k: str(s.get(k) or "")[:200] for k in ("artist", "title")}})
+                shift = s.get("shift")
+                new.append({"audio": url, **{k: str(s.get(k) or "")[:200] for k in ("artist", "title")},
+                            "shift": int(shift) if isinstance(shift, (int, float)) and abs(shift) <= 10000 else 0})
         with self.lock:
             on = self.now and self.now["audio"]
             if setup and on != "setup":
@@ -203,7 +205,7 @@ class Maker:
         tmp = tempfile.mkdtemp(prefix="n_", dir=env["TEMP"])
         try:
             out = os.path.join(tmp, "chart.txt")
-            cmd = cmd + [audio, "-o", out, "--artist=" + job["artist"], "--title=" + job["title"]] + (["--lyrics", lrc] if lrc else [])
+            cmd = cmd + [audio, "-o", out, "--artist=" + job["artist"], "--title=" + job["title"], f"--shift={job['shift']}"] + (["--lyrics", lrc] if lrc else [])
 
             def seen(log):
                 at = log.rfind("Tracking pitch")
